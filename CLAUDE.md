@@ -571,8 +571,13 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   votes, the draw: most like you or the day's chance; "IMDb 8.7" under
   each). Your
   own rows show at 5 and ignore the two-rows cap.
-  Rebuilt on a new day or when the recent titles change (after watching;
-  every 6 h too was before), never while Home sits open. A build waits for every list, no
+  Rebuilt on a new day or when your ratings change (Not for Me), never
+  while Home sits open (decided 2026-11-29: after watching something new
+  too was before, too much; every 6 h before that). What you finish or
+  start watching leaves the rows that leave out what you've seen (the
+  picks, Because You Watched, the catalogue: `Row.fresh`) at once, as
+  their next build would, refilled from `spare` where there is one
+  (`HomeView.withoutWatched`, Hide Watched's way); Today's Pick stays. A build waits for every list, no
   deadline (8 s per list cut most of them on the Apple TV's cold
   builds, and the thin rows stuck for the day); title lookups through one
   gate (48 in flight, `TMDBService.bulkGate`), a 429 retried in

@@ -337,9 +337,9 @@ enum BillboardPicks {
 /// A taste is read from your watching (`Taste`); a catalogue of named
 /// rows (`catalogue`) is scored against it, with a daily seeded share of
 /// chance so rows rotate; each row's titles are ordered for you. Each tab
-/// has its own rows (`tabs`). Built on a new day or when your last titles
-/// changed (after watching), checked at launch, coming back to the app and
-/// back from the player, never while Home sits open; saved per profile, so
+/// has its own rows (`tabs`). Built on a new day or when your ratings
+/// change, checked at launch, coming back to the app and back from the
+/// player, never while Home sits open; saved per profile, so
 /// a launch paints the last ones at once.
 enum CueRows {
     typealias Title = TMDBService.CueTitle
@@ -371,6 +371,9 @@ enum CueRows {
         /// The titles next in line, for Hide Watched Titles to refill from
         /// (posters only: the other cards are made for their titles).
         var spare: [MetaItem]? = nil
+        /// Leaves out what you've seen (finished or being watched): what
+        /// you watch after the build leaves it at once on Home.
+        var fresh: Bool? = nil
     }
 
     /// A row's cards, by what the row is for: tall showcase cards for what's
@@ -453,7 +456,7 @@ enum CueRows {
     }
 
     /// Raised when a change to how rows are made should show at once.
-    static let version = 33
+    static let version = 34
     /// Today's Pick (the full-width card) doesn't show a title again for
     /// this long.
     static let spotlightRest: TimeInterval = 7 * 24 * 60 * 60
@@ -562,13 +565,19 @@ enum CueRows {
         }
     }
 
-    @MainActor static func seeds(_ history: BillboardPicks.History?) -> [String] {
-        (history?.recent ?? []).map(\.id) + TitleRatings.shared.signature
+    /// What the rows are made again for besides a new day: your ratings
+    /// (Not for Me). Your watching isn't (decided 2026-11-29: new rows
+    /// whenever you came back from watching something new were too much);
+    /// it reaches the rows the next day, and what you watch leaves the
+    /// rows that leave out what you've seen at once (`Row.fresh`, Home).
+    @MainActor static func seeds() -> [String] {
+        TitleRatings.shared.signature
     }
 
-    /// Time for new rows: none saved, degraded, from another day, or made
-    /// from other titles. (Every 6 hours too was before: a rebuild while you
-    /// browsed, the rows changing under you.)
+    /// Time for new rows: none saved, degraded, from another day, or other
+    /// ratings. (Every 6 hours too was before: a rebuild while you
+    /// browsed, the rows changing under you; after watching too, until
+    /// 2026-11-29.)
     static func due(_ saved: Saved?, seeds: [String], now: Date = Date()) -> Bool {
         guard let saved else { return true }
         return saved.degraded == true
@@ -1503,7 +1512,7 @@ enum CueRows {
                             badges: badges.isEmpty ? nil : badges,
                             art: showcase?.art, shape: ranked ? .ranked : showcase != nil ? .tall : shape,
                             subtitles: subtitles, whys: whys.isEmpty ? nil : whys,
-                            spare: spare.isEmpty ? nil : spare.map(\.item)))
+                            spare: spare.isEmpty ? nil : spare.map(\.item), fresh: fresh ? true : nil))
             why.append(Why(tab: tab, title: title, reason: reason, notes: notes))
             return true
         }

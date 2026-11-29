@@ -93,6 +93,9 @@ struct HomeRow: Identifiable {
     /// The titles next in line (`CueRows.Row.spare`): Hide Watched refills
     /// from them.
     var spare: [MetaItem] = []
+    /// Leaves out what you've seen (`CueRows.Row.fresh`): what you watch
+    /// leaves it at once (`HomeView.withoutWatched`).
+    var fresh = false
     /// Continue Watching: each card's entry, by title id (what Select, the
     /// hold menu and the card's state act on).
     var progress: [String: WatchProgress] = [:]
@@ -179,17 +182,17 @@ final class HomeViewModel: ObservableObject {
     /// the billboard's picks are made for it (`.task(id:)`), and a load with
     /// no new rows changes nothing else.
     @Published private(set) var loadedAt: Date?
-    /// The titles the rows were last loaded for (`CueRows.seeds`).
+    /// The ratings the rows were last loaded for (`CueRows.seeds`).
     private var loadedSeeds: [String]?
     /// New rows may be due (`CueRows.due`): a new day since the last load,
-    /// other recent titles (you watched something), or a retry's time.
+    /// other ratings, or a retry's time.
     /// Cheap: no disk, no network.
     var mightBeDue: Bool {
         guard let loadedAt else { return false }
         if let retryAt, Date() >= retryAt { return true }
         if CueRows.rebuildRequested { return true }
         return CueRows.dayKey(loadedAt) != CueRows.dayKey(Date())
-            || loadedSeeds != CueRows.seeds(cueHistory?())
+            || loadedSeeds != CueRows.seeds()
     }
     /// Cue's rows came back degraded (`CueRows.Saved.degraded`): made again
     /// from this time (`cueRetry` on).
@@ -291,9 +294,11 @@ final class HomeViewModel: ObservableObject {
                 if let still = episode.still { art[id] = still }
                 if let name = episode.name, !name.isEmpty { subtitles[id] = name }
             }
-            return HomeRow(id: row.id, title: row.title, items: row.items, subtitles: subtitles,
-                           tabs: row.tabs, badges: row.badges ?? [:], art: art,
-                           shape: row.shape ?? .poster, episodes: episodes, spare: row.spare ?? [])
+            var out = HomeRow(id: row.id, title: row.title, items: row.items, subtitles: subtitles,
+                              tabs: row.tabs, badges: row.badges ?? [:], art: art,
+                              shape: row.shape ?? .poster, episodes: episodes, spare: row.spare ?? [])
+            out.fresh = row.fresh ?? false
+            return out
         }
     }
 
@@ -315,7 +320,7 @@ final class HomeViewModel: ObservableObject {
             guard loadGeneration == generation else { return }
         }
         let history = cueHistory?()
-        let seeds = CueRows.seeds(history)
+        let seeds = CueRows.seeds()
         loadedSeeds = seeds
         CueRows.modelSource = {
             await CueRows.model(watches: history?.watches ?? [], standings: await CueRows.standings(history),
@@ -532,19 +537,28 @@ struct HomeView: View {
         return out
     }
 
-    /// Hide watched titles: the catalog rows without watched films and
-    /// finished shows, refilled from the titles next in line (`spare`) so
-    /// a row keeps its slot; one left empty goes.
+    /// What you've watched out of the rows, refilled from the titles next
+    /// in line (`spare`) so a row keeps its slot; one left empty goes. The
+    /// rows that leave out what you've seen (`fresh`: the picks, Because You
+    /// Watched, the catalogue) lose what you finish or start watching at
+    /// once, as their next build would (rows aren't made again after
+    /// watching); with Hide Watched Titles every catalog row loses what
+    /// you've finished.
     private func withoutWatched(_ rows: [HomeRow]) -> [HomeRow] {
-        guard hideWatched else { return rows }
+        let watching = Set(continueWatching.entries.map(\.metaID))
+        let finished = { (item: MetaItem) -> Bool in
+            item.isSeries ? continueWatching.finishedShows.contains(item.id) : watched.isWatched(contentID: item.id)
+        }
         return rows.compactMap { row in
             // A ranked list keeps its ten: left out, the ranks would skip.
             if row.id == Spotlight.featuredRowID || row.id == Spotlight.continueRowID
                 || row.id == Self.libraryRowID
                 || row.shape == .ranked { return row }
-            let unwatched = { (item: MetaItem) -> Bool in
-                item.isSeries ? !continueWatching.finishedShows.contains(item.id) : !watched.isWatched(contentID: item.id)
+            let hides = { (item: MetaItem) -> Bool in
+                (row.fresh && (watching.contains(item.id) || finished(item))) || (hideWatched && finished(item))
             }
+            guard row.fresh || hideWatched else { return row }
+            let unwatched = { (item: MetaItem) -> Bool in !hides(item) }
             var items = row.items.filter(unwatched)
             if items.count < row.items.count {
                 items += row.spare.filter(unwatched).prefix(row.items.count - items.count)
