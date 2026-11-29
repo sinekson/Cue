@@ -384,17 +384,18 @@ enum FixedFocusMetrics {
     /// smaller share — the tall cards `focusGrowth`, at most `focusGrowthCap`
     /// (the wide ones). (6 % of each card grew the tall ones 42, the squares
     /// 19; 33 pt on every card made the squares jump, 10 %.)
-    static let focusGrowth: CGFloat = 33
-    static let focusGrowthCap: CGFloat = 36
+    static let focusGrowth: CGFloat = 40
+    static let focusGrowthCap: CGFloat = 44
     /// That growth as a card's scale share.
     static func focusLift(_ size: CGSize) -> CGFloat {
         let side = max(size.width, size.height, 1)
         let points = min(focusGrowth * (side / max(showcaseCard.width, showcaseCard.height)).squareRoot(), focusGrowthCap)
         return points / side
     }
-    /// Pressed, half of it back; held (its hold menu open), half more.
+    /// Pressed, half of it back; held (its hold menu open), 65 % more
+    /// (half was before, with the focus growth's 33 pt).
     static func pressDrop(_ size: CGSize) -> CGFloat { focusLift(size) / 2 }
-    static func heldGrowth(_ size: CGSize) -> CGFloat { focusLift(size) / 2 }
+    static func heldGrowth(_ size: CGSize) -> CGFloat { focusLift(size) * 0.65 }
     /// The text under cards (captions, the box's description): the base
     /// size (22 looked too small); the second line this far below the first.
     static let captionSize: CGFloat = 24

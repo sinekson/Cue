@@ -178,9 +178,9 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
 - Cards: corners 22 pt continuous (`Spotlight.cornerRadius`), a 2 pt rim
   (`FixedFocusCardEdge`), focus the same edge bright plus a soft shadow, no
   ring, grown on its longer side by its square root, every card
-  everywhere (`FixedFocusMetrics.focusLift`: the tall cards 33 pt, 4.7 %;
-  square 22, 7 %; poster 25, 6.4 %; episode 30, 5.3 %; the wide ones at
-  most 36; 6 % of each card grew the tall ones 42, the squares 19; 33 pt
+  everywhere (`FixedFocusMetrics.focusLift`: the tall cards 40 pt, 5.7 %;
+  square 27, 8.5 %; poster 30, 7.8 %; episode 36, 6.4 %; the wide ones at
+  most 44 (2026-11-29; 33 and 36 were before, liked less); 6 % of each card grew the tall ones 42, the squares 19; 33 pt
   on every card made the squares jump; 8, 10 and 12 % were tried before). Every Home row has moving
   focus but the large rows (focus in place: below), its cards by what the row is for (`CueRows.CardShape`, on the
   row): tall showcase cards for what's chosen for you (Top Picks, New &
@@ -1395,7 +1395,7 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   `list.and.film`, watched `checkmark.circle`, unwatched `eye.slash`,
   Go to `info.circle`). No confirmations: a mark is undone by
   its row turning into "Mark … as Unwatched" (a confirm page was pointless).
-  A held card grows half its focus growth more, a press takes half back
+  A held card grows 65 % of its focus growth more (half was before, with 33 pt), a press takes half back
   (3 % of 6 % before; 2, 4, 5 tried); the menu sits 16 pt
   beside it (Today's Pick and Home's billboard card, too wide for a side: over its right, 32 pt in
   from its top and right, where its picture is; centred on screen, or
