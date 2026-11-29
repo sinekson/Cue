@@ -2893,3 +2893,191 @@ enum AnimeIDs {
         return out
     }
 }
+
+extension AnimeIDs {
+    /// IMDb's id to AniList's entries (a show's seasons and cours share
+    /// it; its films have their own).
+    @MainActor private static var byIMDb: Task<[String: [Int]], Never>?
+
+    @MainActor static func anilist(imdb: String) async -> [Int] {
+        if byIMDb == nil {
+            byIMDb = Task {
+                let all = await map()
+                return await Task.detached(priority: .utility) {
+                    var out: [String: [Int]] = [:]
+                    for (id, ref) in all where !ref.isMovie { if let imdb = ref.imdb { out[imdb, default: []].append(id) } }
+                    return out
+                }.value
+            }
+        }
+        return await byIMDb?.value[imdb] ?? []
+    }
+}
+
+/// An anime's franchise as AniList sees it (decided 2026-11-29): TMDB's
+/// "Ended" is the TV show's, while the story may go on (Demon Slayer's
+/// Infinity Castle films). Its entries (`AnimeIDs`) and the sequels after
+/// them, followed a few links on, in batches (AniList allows about 30
+/// requests a minute): something still to come keeps the show from
+/// reading as ended. Failing, TMDB's answer stands.
+@MainActor
+enum AnimeFranchise {
+    struct State: Codable, Equatable, Sendable {
+        /// "RETURNING": a part of the show itself to come (a cour, a
+        /// season); "CONTINUES": a sequel of its own (a film, a show IMDb
+        /// lists apart) airing or to come; "HIATUS": its latest part on
+        /// hiatus. Nil: nothing more (or not an anime).
+        var status: String?
+        /// The show's next part's first day (Returns Mar 4).
+        var next: Date?
+        /// Its next episode's air time (an airing part).
+        var airing: Date?
+    }
+
+    private struct Link: Sendable { let id: Int; let status: String?; let anime: Bool }
+    private struct Node: Sendable {
+        let id: Int
+        let status: String?
+        let format: String?
+        let start: Date?
+        let airing: Date?
+        let sequels: [Link]
+    }
+
+    /// Nil: AniList didn't answer (asked again next time).
+    static func state(imdb: String) async -> State? {
+        let own = await AnimeIDs.anilist(imdb: imdb)
+        guard !own.isEmpty else { return State() }
+        guard let ownNodes = await nodes(own) else { return nil }
+        let parts = own.compactMap { ownNodes[$0] }
+        var state = State()
+        let now = Date()
+        state.airing = parts.compactMap(\.airing).filter { $0 > now }.min()
+        let coming = parts.filter { $0.status == "NOT_YET_RELEASED" }
+        if !coming.isEmpty {
+            state.status = "RETURNING"
+            state.next = coming.compactMap(\.start).filter { $0 > now }.min()
+            return state
+        }
+        if parts.max(by: { ($0.start ?? .distantPast) < ($1.start ?? .distantPast) })?.status == "HIATUS" {
+            state.status = "HIATUS"
+            return state
+        }
+        // Its sequels outside the show, a few links on (a finished film
+        // leads to the next).
+        var seen = Set(own)
+        var frontier = parts.flatMap(\.sequels).filter { $0.anime && !seen.contains($0.id) }
+        for _ in 0..<3 where !frontier.isEmpty {
+            if frontier.contains(where: { ["RELEASING", "NOT_YET_RELEASED", "HIATUS"].contains($0.status ?? "") }) {
+                state.status = "CONTINUES"
+                return state
+            }
+            let next = Array(Set(frontier.map(\.id))).filter { !seen.contains($0) }
+            seen.formUnion(next)
+            guard let found = await nodes(next) else { return nil }
+            frontier = next.compactMap { found[$0] }.flatMap(\.sequels).filter { $0.anime && !seen.contains($0.id) }
+        }
+        return state
+    }
+
+    // MARK: Asking, in batches
+
+    private static var known: [Int: Node] = [:]
+    private static var knownSince = Date()
+    private static var pending = Set<Int>()
+    private static var waiting: [(ids: [Int], done: CheckedContinuation<[Int: Node]?, Never>)] = []
+    private static var flush: Task<Void, Never>?
+    private static var failed = Set<Int>()
+
+    /// The entries, from this run's answers or the next batch (gathered
+    /// for 0.4 s, 50 a request).
+    private static func nodes(_ ids: [Int]) async -> [Int: Node]? {
+        // Answers kept a few hours (the records ask once a day).
+        if Date().timeIntervalSince(knownSince) > 6 * 60 * 60 { known = [:]; knownSince = Date() }
+        let missing = ids.filter { known[$0] == nil }
+        if missing.isEmpty { return known.filter { ids.contains($0.key) } }
+        pending.formUnion(missing)
+        if flush == nil {
+            flush = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(400))
+                await send()
+            }
+        }
+        return await withCheckedContinuation { waiting.append((ids, $0)) }
+    }
+
+    private static func send() async {
+        let ids = Array(pending)
+        pending = []
+        let waiters = waiting
+        waiting = []
+        flush = nil
+        failed = []
+        for chunk in stride(from: 0, to: ids.count, by: 50).map({ Array(ids[$0..<min($0 + 50, ids.count)]) }) {
+            if let found = await fetch(chunk) {
+                for node in found { known[node.id] = node }
+            } else {
+                failed.formUnion(chunk)
+            }
+        }
+        for waiter in waiters {
+            if waiter.ids.contains(where: failed.contains) { waiter.done.resume(returning: nil); continue }
+            waiter.done.resume(returning: known.filter { waiter.ids.contains($0.key) })
+        }
+    }
+
+    private static func fetch(_ ids: [Int]) async -> [Node]? {
+        struct Body: Decodable {
+            struct DataPart: Decodable { let Page: PagePart }
+            struct PagePart: Decodable { let media: [Media] }
+            struct Day: Decodable { let year: Int?; let month: Int?; let day: Int? }
+            struct Airing: Decodable { let airingAt: Int }
+            struct Edge: Decodable { let relationType: String?; let node: Target }
+            struct Target: Decodable { let id: Int; let type: String?; let status: String? }
+            struct Relations: Decodable { let edges: [Edge] }
+            struct Media: Decodable {
+                let id: Int
+                let status: String?
+                let format: String?
+                let startDate: Day?
+                let nextAiringEpisode: Airing?
+                let relations: Relations?
+            }
+            let data: DataPart
+        }
+        let query = """
+        query($ids: [Int]) { Page(perPage: 50) { media(id_in: $ids, type: ANIME) {
+          id status format startDate { year month day } nextAiringEpisode { airingAt }
+          relations { edges { relationType node { id type status } } } } } }
+        """
+        var request = URLRequest(url: URL(string: "https://graphql.anilist.co")!)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try? JSONSerialization.data(withJSONObject: ["query": query, "variables": ["ids": ids]])
+        for attempt in 0..<2 {
+            guard let (data, response) = try? await URLSession.shared.data(for: request) else { return nil }
+            if (response as? HTTPURLResponse)?.statusCode == 429, attempt == 0 {
+                let wait = Double((response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After") ?? "") ?? 30
+                try? await Task.sleep(for: .seconds(min(wait, 60)))
+                continue
+            }
+            guard let body = try? JSONDecoder().decode(Body.self, from: data) else {
+                AppProbe.warn("anilist", "franchise \(ids.count) ids failed")
+                return nil
+            }
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = TimeZone(identifier: "UTC") ?? .current
+            return body.data.Page.media.map { media in
+                let start = media.startDate.flatMap { day -> Date? in
+                    guard let year = day.year, let month = day.month, let date = day.day else { return nil }
+                    return calendar.date(from: DateComponents(year: year, month: month, day: date))
+                }
+                return Node(id: media.id, status: media.status, format: media.format, start: start,
+                            airing: media.nextAiringEpisode.map { Date(timeIntervalSince1970: TimeInterval($0.airingAt)) },
+                            sequels: (media.relations?.edges ?? []).filter { $0.relationType == "SEQUEL" }
+                                .map { Link(id: $0.node.id, status: $0.node.status, anime: $0.node.type == "ANIME") })
+            }
+        }
+        return nil
+    }
+}

@@ -227,7 +227,18 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   below the bar looked odd). Every landscape card, the player's shelf and
   the Top Shelf alike.
   Badges (`FixedFocusBadges`, chosen by `HomeRow.badges(for:)`, set at
-  configure, never late): top left, a series' status first, Netflix's:
+  configure, never late): top left, a series' status first (`TitleRecords.status`, TMDB's
+  alone, from its facts request: Airing, an episode aired or due within
+  10 days; an anime's franchise by AniList over TMDB's word
+  (`AnimeFranchise`, end of `TMDBBrowseView.swift`: its entries by
+  Fribb's ids and the sequels after them, three links on, batched, a
+  day: Returning, a part of the show to come; Continues, a sequel of its
+  own, Demon Slayer's films; On hiatus; nothing, TMDB's); Ended and its
+  last episode's year; Returning; none until
+  known, nor before anything aired; Cinemeta's episode dates and a guess
+  from the catalog's years were before, 2026-11-29: unreliable; the show
+  info only maps TMDB's latest episode to the app's numbering by its day,
+  for New episode's watched check), Netflix's:
   a symbol (21 pt semibold; Cue's red is the icon's FF3873 P3, grey at
   body; `FixedFocusBadges.symbol(_:)`), by shape: red for an emblem, a
   compact solid mark; two-tone where a drawing has a natural accent (news a bell with a red dot, Top 10 a rising red line, Airing radio waves round a red dot); grey for a drawing or a line glyph (in red they read
@@ -254,7 +265,7 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   fades, 30 % and 75 % of the drift, drifting with the picture: on a pane
   over it). Only on tall cards and the open large card (New & Notable: its own badge
   alone); posters have none. Two at most: a show's news first
-  (`TitleRecords.news`: New episode, out in 14 days, unwatched, one of the
+  (`TitleRecords.news`, TMDB's dates: New episode, out in 14 days, unwatched, one of the
   three before it watched; Season N, begun in 14 days; Returns Mar 4,
   within 90), then one more. Top Picks: always a reason, made with the rows
   (`CueRows.reason`): someone in your taste ("With …" cast, "From …"

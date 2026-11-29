@@ -95,17 +95,6 @@ enum TitleBlock {
         return genres.first { !genericGenres.contains($0) } ?? genres.first
     }
 
-    /// A series' status from the catalog's year field (there at once, no
-    /// request): "2016-" → RETURNING, "2016-2020" → ENDED 2020. Nil for
-    /// movies and anything that isn't a clear range. Only the stand-in until
-    /// the real status is known (`FixedFocusShowInfo.status`): the catalog's
-    /// last year is when episodes last aired, so a show between seasons can
-    /// read as ended here.
-    static func catalogStatus(_ item: MetaItem) -> String? {
-        guard let years = catalogYears(item) else { return nil }
-        return years.end.map { "ENDED \($0)" } ?? "RETURNING"
-    }
-
     /// A series' years from the catalog: its first, and its last if the
     /// range is closed (nil: open). Nil when the field isn't a clear range.
     static func catalogYears(_ item: MetaItem) -> (start: String, end: String?)? {

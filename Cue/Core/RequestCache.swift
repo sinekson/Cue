@@ -274,20 +274,23 @@ final class TitleRecords {
     struct Record: Codable, Equatable {
         /// A series' seasons and episodes (specials left out).
         var size: TMDBService.ShowSize?
-        /// The latest episode aired when the list was read, and the ones
-        /// still to come: AIRING is read from them when shown, so it can't
-        /// go stale between lookups.
-        var lastAired: Date?
-        var upcoming: [Date]?
-        /// For the cards' news (`news`): each season's first episode's
-        /// date, the latest aired episode (season, episode), and the next
-        /// season's first date once it's listed.
-        var seasonStarts: [Int: Date]?
-        var latestEpisode: [Int]?
-        var returns: Date?
+        /// The show info's episodes aired lately, by day ("2026-11-28":
+        /// [season, episode]): TMDB's latest episode in the app's numbering
+        /// (TMDB numbers some shows otherwise: Frieren's S2:E3 is its
+        /// S1:E31), for "New episode"'s watched check.
+        var recentNumbers: [String: [Int]]?
         var showAt: Date?
-        /// TMDB's: "ENDED", "ONGOING"…, and the tagline.
-        var tmdbStatus: String?
+        /// A series' state, all TMDB's (`status`, `news`): its status
+        /// ("Returning Series", "Ended", "In Production"…), last aired and
+        /// next episode, each season's first day.
+        var tvStatus: String?
+        var lastEpisode: TMDBService.TitleFacts.EpisodeMark?
+        var nextEpisode: TMDBService.TitleFacts.EpisodeMark?
+        var seasonDays: [Int: Date]?
+        /// An anime's franchise, AniList's (`AnimeFranchise`): a part or a
+        /// sequel to come keeps it from reading as ended.
+        var anime: AnimeFranchise.State?
+        var animeAt: Date?
         var tagline: String?
         /// The badges' facts (`fact`), TMDB's, with the rest of its facts.
         var finale: Date?
@@ -357,45 +360,71 @@ final class TitleRecords {
         return .some(record.ratings)
     }
 
+    /// The latest episode aired, by TMDB (the next one, once its day has
+    /// passed, though the record is from before it).
+    private func latestAired(_ record: Record, now: Date) -> TMDBService.TitleFacts.EpisodeMark? {
+        [record.lastEpisode, record.nextEpisode].compactMap { $0 }.filter { $0.aired <= now }
+            .max { $0.aired < $1.aired }
+    }
+
+    /// A series' state, TMDB's alone (its status and its last and next
+    /// episodes, from the one request for its facts):
     /// - AIRING: an episode aired within `airingWindow`, or the next is due
     ///   within it.
-    /// - ENDED + the year of its last episode: TMDB says ended or cancelled.
-    /// - RETURNING: neither — between seasons (TMDB "Returning Series").
-    /// Without TMDB (or until it's known), the catalog's years.
+    /// - An anime's franchise going on (AniList's, `AnimeFranchise`):
+    ///   RETURNING (a part of it to come), CONTINUES (a sequel of its own,
+    ///   a film), HIATUS; over TMDB's word for it.
+    /// - ENDED + the year of its last episode: ended or cancelled.
+    /// - RETURNING: between seasons ("Returning Series"; "In Production",
+    ///   "Planned", "Pilot" once something has aired).
+    /// - None: not known yet, or nothing aired and none due (no guess from
+    ///   the catalog's years: they made cards change their badge).
     func status(_ item: MetaItem) -> String? {
-        guard item.isSeries, let record = records[item.id] else { return TitleBlock.catalogStatus(item) }
+        guard item.isSeries, let record = records[item.id], let status = record.tvStatus else { return nil }
         let now = Date()
         let window = FixedFocusShowInfo.airingWindow
-        let upcoming = record.upcoming ?? []
-        let lastAired = ([record.lastAired].compactMap { $0 } + upcoming.filter { $0 <= now }).max()
-        let nextDue = upcoming.filter { $0 > now }.min()
-        if let lastAired, now.timeIntervalSince(lastAired) <= window { return "AIRING" }
-        if let nextDue, nextDue.timeIntervalSince(now) <= window { return "AIRING" }
-        switch record.tmdbStatus {
-        case "ENDED":
-            let year = lastAired.map { String(Calendar.current.component(.year, from: $0)) }
-                ?? TitleBlock.catalogYears(item)?.end
-            return year.map { "ENDED \($0)" } ?? "ENDED"
-        case "ONGOING":
+        let last = latestAired(record, now: now)
+        if let last, now.timeIntervalSince(last.aired) <= window { return "AIRING" }
+        if let next = record.nextEpisode, next.aired > now, next.aired.timeIntervalSince(now) <= window {
+            return "AIRING"
+        }
+        if let airing = record.anime?.airing, airing > now, airing.timeIntervalSince(now) <= window {
+            return "AIRING"
+        }
+        // An anime: AniList knows its franchise (a film after its last
+        // season, a cour TMDB hasn't listed, a hiatus).
+        if let anime = record.anime?.status { return anime }
+        switch status {
+        case "Ended", "Canceled":
+            return last.map { "ENDED \(Calendar.current.component(.year, from: $0.aired))" } ?? "ENDED"
+        case "Returning Series":
             return "RETURNING"
         default:
-            return TitleBlock.catalogStatus(item)
+            return last == nil ? nil : "RETURNING"
         }
     }
 
     /// A card's first badge (`FixedFocusBadges`): a show's news, the first
-    /// that holds — nil for films and quiet shows.
+    /// that holds — nil for films and quiet shows. TMDB's dates:
     /// - New episode: the latest aired in the last `newsWindow`, unwatched,
-    ///   one of the three before it watched.
-    /// - Season 3: a season (not the first) began within it.
-    /// - Returns Mar 4: the next season's first date, within `returnsWithin`.
+    ///   one of the three before it watched (in the app's numbering:
+    ///   `recentNumbers`).
+    /// - Season 3: the latest episode's season (not the first) began
+    ///   within it.
+    /// - Returns Mar 4: the next season's first day, within `returnsWithin`
+    ///   (an anime's next part, AniList's, where it knows one sooner).
     func news(_ item: MetaItem) -> CardBadge? {
         guard item.isSeries, let record = records[item.id] else { return nil }
         let now = Date()
-        if let latest = record.latestEpisode, latest.count == 2, let watched,
-           let date = record.lastAired,
-           now.timeIntervalSince(date) <= Self.newsWindow {
-            let (season, episode) = (latest[0], latest[1])
+        let latest = latestAired(record, now: now)
+        // The app's numbering: the show info's episode aired that day.
+        let numbers: [Int]? = latest.map { latest in
+            let days = [0, -1, 1].map { Self.dayKey(latest.aired.addingTimeInterval(Double($0) * 86_400)) }
+            return days.lazy.compactMap { record.recentNumbers?[$0] }.first ?? [latest.season, latest.episode]
+        }
+        if let latest, let numbers, numbers.count == 2, let watched,
+           now.timeIntervalSince(latest.aired) <= Self.newsWindow {
+            let (season, episode) = (numbers[0], numbers[1])
             if !watched.isWatched(contentID: item.id, season: season, episode: episode),
                (max(1, episode - 3)..<episode).contains(where: {
                    watched.isWatched(contentID: item.id, season: season, episode: $0)
@@ -403,15 +432,27 @@ final class TitleRecords {
                 return CardBadge(kind: .news, text: "New episode")
             }
         }
-        if let season = record.latestEpisode?.first, season > 1,
-           let start = record.seasonStarts?[season], start <= now,
+        if let latest, let season = numbers?.first, season > 1,
+           let start = record.seasonDays?[latest.season], start <= now,
            now.timeIntervalSince(start) <= Self.newsWindow {
             return CardBadge(kind: .news, text: "Season \(season)")
         }
-        if let returns = record.returns, returns.timeIntervalSince(now) <= Self.returnsWithin {
+        let latestSeason = latest?.season ?? 0
+        let returns = ((record.seasonDays ?? [:]).filter { $0.key > latestSeason && $0.value > now }.map(\.value)
+            + [record.nextEpisode].compactMap { $0 }.filter { $0.episode == 1 && $0.aired > now }.map(\.aired)
+            + [record.anime?.next].compactMap { $0 }.filter { $0 > now }).min()
+        if let returns, returns.timeIntervalSince(now) <= Self.returnsWithin {
             return CardBadge(kind: .returns, text: "Returns " + Self.newsDate.string(from: returns))
         }
         return nil
+    }
+
+    /// A day as TMDB writes it (its dates are days, read as UTC).
+    private static func dayKey(_ date: Date) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC") ?? .current
+        let parts = calendar.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
     }
 
     /// The title's facts worth a badge, in their order (the card shows the
@@ -467,11 +508,15 @@ final class TitleRecords {
         let stale = { (at: Date?) in at.map { Date().timeIntervalSince($0) > Self.maxAge } ?? true }
         let settings = MDBListSettingsStore.current
         await withTaskGroup(of: Void.self) { group in
-            if parts.contains(.show), item.isSeries, stale(record.showAt) || record.seasonStarts == nil {
+            if parts.contains(.show), item.isSeries, stale(record.showAt) || record.recentNumbers == nil {
                 group.addTask { await self.once(item.id + ":show") { await self.askShow(item) } }
             }
-            if parts.contains(.facts), TMDBService.hasAPIKey, stale(record.factsAt) || record.limited == nil {
+            if parts.contains(.facts), TMDBService.hasAPIKey,
+               stale(record.factsAt) || record.limited == nil || (item.isSeries && record.seasonDays == nil) {
                 group.addTask { await self.once(item.id + ":facts") { await self.askFacts(item) } }
+            }
+            if parts.contains(.facts), item.isSeries, item.id.hasPrefix("tt"), stale(record.animeAt) {
+                group.addTask { await self.once(item.id + ":anime") { await self.askAnime(item) } }
             }
             if parts.contains(.ratings), settings.isConfigured, settings.showsRatings(onDetails: false),
                stale(record.ratingsAt) {
@@ -487,8 +532,9 @@ final class TitleRecords {
             scheduleSave()
         }
         return before == nil || after?.size != before?.size || after?.ratings != before?.ratings
-            || after?.tagline != before?.tagline || after?.tmdbStatus != before?.tmdbStatus
-            || after?.lastAired != before?.lastAired || after?.upcoming != before?.upcoming
+            || after?.tagline != before?.tagline || after?.tvStatus != before?.tvStatus
+            || after?.lastEpisode != before?.lastEpisode || after?.nextEpisode != before?.nextEpisode
+            || after?.seasonDays != before?.seasonDays || after?.anime != before?.anime || after?.recentNumbers != before?.recentNumbers
             || after?.finale != before?.finale || after?.limited != before?.limited
     }
 
@@ -506,23 +552,17 @@ final class TitleRecords {
         // (No list: asked again next time, what's known kept.)
         guard let size = SeriesEpisodes.size(of: meta) else { return }
         let now = Date()
-        let dates = (meta.videos ?? []).filter { ($0.season ?? 0) > 0 }.compactMap(\.airedDate)
         var record = records[item.id] ?? Record()
         record.size = size
-        record.lastAired = dates.filter { $0 <= now }.max()
-        record.upcoming = dates.filter { $0 > now }.sorted()
-        let episodes = (meta.videos ?? []).filter { ($0.season ?? 0) > 0 && $0.episode != nil }
-        var starts: [Int: Date] = [:]
-        for video in episodes {
-            guard let season = video.season, let date = video.airedDate else { continue }
-            if starts[season].map({ date < $0 }) ?? true { starts[season] = date }
+        // Only the numbers by day (TMDB's dates are the ones shown): the
+        // last 30 days' and the next week's.
+        var numbers: [String: [Int]] = [:]
+        for video in meta.videos ?? [] {
+            guard let season = video.season, season > 0, let episode = video.episode,
+                  let aired = video.airedDate, abs(now.timeIntervalSince(aired)) <= 30 * 86_400 else { continue }
+            numbers[Self.dayKey(aired)] = [season, episode]
         }
-        record.seasonStarts = starts
-        let aired = episodes.filter { ($0.airedDate ?? .distantFuture) <= now }
-        let latest = aired.max { ($0.season ?? 0, $0.episode ?? 0) < ($1.season ?? 0, $1.episode ?? 0) }
-        record.latestEpisode = latest.map { [$0.season ?? 0, $0.episode ?? 0] }
-        let latestSeason = latest?.season ?? 0
-        record.returns = starts.filter { $0.key > latestSeason && $0.value > now }.map(\.value).min()
+        record.recentNumbers = numbers
         record.showAt = now
         records[item.id] = record
     }
@@ -530,12 +570,23 @@ final class TitleRecords {
     private func askFacts(_ item: MetaItem) async {
         guard let facts = await TMDBService.facts(for: item) else { return }
         var record = records[item.id] ?? Record()
-        record.tmdbStatus = facts.status
+        record.tvStatus = facts.tvStatus
+        record.lastEpisode = facts.lastEpisode
+        record.nextEpisode = facts.nextEpisode
+        record.seasonDays = facts.seasonStarts
         record.tagline = facts.tagline
         record.finale = facts.finale
         record.finaleEndsShow = facts.finaleEndsShow
         record.limited = facts.limited
         record.factsAt = Date()
+        records[item.id] = record
+    }
+
+    private func askAnime(_ item: MetaItem) async {
+        guard let state = await AnimeFranchise.state(imdb: item.id) else { return }
+        var record = records[item.id] ?? Record()
+        record.anime = state.status == nil && state.next == nil && state.airing == nil ? nil : state
+        record.animeAt = Date()
         records[item.id] = record
     }
 
@@ -625,7 +676,7 @@ enum CacheStorage {
         caches.appendingPathComponent(Bundle.main.bundleIdentifier ?? "app.cue.tv", isDirectory: true)
     }
     private static let addonFiles = ["meta"]
-    private static let tmdbFiles = ["tmdb-raw", "tmdb-imdb-ids", "tmdb-facts", "tmdb-traits", "cue-rows"]
+    private static let tmdbFiles = ["tmdb-raw", "tmdb-imdb-ids", "tmdb-facts-v2", "tmdb-traits", "cue-rows"]
     private static let ratingFiles = ["title-records.json", "mdblist-ratings-v2", "imdb-ratings.bin", "marks", "faces.json"]
     private static let trailerFiles = ["trailers.json"]
     /// AniList's ids to IMDb's and TMDB's (Upcoming's anime, `AnimeIDs`).
@@ -725,10 +776,10 @@ enum CacheStorage {
     /// which the oldest go. Folders no longer used are removed.
     private static let tidyRules: [(name: String, days: Double, cap: Int64?)] = [
         ("tmdb-raw", 60, 128 << 20), ("meta", 30, 64 << 20), ("tmdb-imdb-ids", 90, nil),
-        ("tmdb-traits", 30, nil), ("tmdb-card-pictures", 30, nil), ("tmdb-facts", 2, nil),
+        ("tmdb-traits", 30, nil), ("tmdb-card-pictures", 30, nil), ("tmdb-facts-v2", 2, nil),
         ("tmdb-news", 2, nil), ("mdblist-ratings-v2", 14, nil),
     ]
-    private static let retired = ["tmdb-wide-pictures"]
+    private static let retired = ["tmdb-wide-pictures", "tmdb-facts"]
 
     /// The disk caches kept to their rules (`tidyRules`; unbounded they had
     /// grown to ~430 MB, tens of thousands of files): once a day, as the app

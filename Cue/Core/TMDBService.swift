@@ -1134,6 +1134,21 @@ enum TMDBService {
         var finale: Date?
         var finaleEndsShow: Bool?
         var limited: Bool?
+        /// A series' state, all TMDB's (the status and news badges,
+        /// `TitleRecords.status`/`news`): its status as TMDB words it
+        /// ("Returning Series", "Ended", "In Production"…), its last aired
+        /// and next episode, and each season's first day.
+        var tvStatus: String?
+        var lastEpisode: EpisodeMark?
+        var nextEpisode: EpisodeMark?
+        var seasonStarts: [Int: Date]?
+
+        /// An episode by TMDB's numbering and its day.
+        struct EpisodeMark: Equatable, Codable, Sendable {
+            let season: Int
+            let episode: Int
+            let aired: Date
+        }
 
         /// Series: "Creator: …" (TMDB's creators, else writers, else
         /// directors). Movies: "Director: …" (else "Writer: …"). Two names
@@ -1166,7 +1181,7 @@ enum TMDBService {
         factsLock.lock(); defer { factsLock.unlock() }
         return factsCache[key]
     }
-    private static let factsDisk = DiskCache<TitleFacts>(name: "tmdb-facts")
+    private static let factsDisk = DiskCache<TitleFacts>(name: "tmdb-facts-v2")
 
     private static func storeFacts(_ facts: TitleFacts, for key: String) {
         factsLock.lock(); defer { factsLock.unlock() }
@@ -1210,10 +1225,17 @@ enum TMDBService {
             let release_dates: ReleaseDates?
             let content_ratings: ContentRatings?
             let tagline: String?
-            struct Episode: Decodable { let air_date: String?; let episode_type: String? }
+            struct Episode: Decodable {
+                let air_date: String?
+                let episode_type: String?
+                let season_number: Int?
+                let episode_number: Int?
+            }
             let last_episode_to_air: Episode?
             let next_episode_to_air: Episode?
             let type: String?
+            struct Season: Decodable { let season_number: Int; let air_date: String? }
+            let seasons: [Season]?
         }
         let path = isMovie ? "/movie/\(tmdbID)" : "/tv/\(tmdbID)"
         guard let body: Response = try? await get(path, query: [
@@ -1238,6 +1260,23 @@ enum TMDBService {
         facts.finale = finale?.air_date.flatMap { isoDateOnly.date(from: $0) }
         facts.finaleEndsShow = ["Ended", "Canceled"].contains(body.status ?? "")
         facts.limited = body.type == "Miniseries"
+        if !isMovie {
+            func mark(_ episode: Response.Episode?) -> TitleFacts.EpisodeMark? {
+                guard let episode, let season = episode.season_number, let number = episode.episode_number,
+                      let aired = episode.air_date.flatMap({ isoDateOnly.date(from: $0) }) else { return nil }
+                return TitleFacts.EpisodeMark(season: season, episode: number, aired: aired)
+            }
+            facts.tvStatus = body.status
+            facts.lastEpisode = mark(body.last_episode_to_air)
+            facts.nextEpisode = mark(body.next_episode_to_air)
+            var starts: [Int: Date] = [:]
+            for season in body.seasons ?? [] where season.season_number > 0 {
+                if let start = season.air_date.flatMap({ isoDateOnly.date(from: $0) }) {
+                    starts[season.season_number] = start
+                }
+            }
+            facts.seasonStarts = starts
+        }
         if isMovie {
             let countries = body.release_dates?.results ?? []
             let us = countries.first { $0.iso_3166_1 == "US" } ?? countries.first

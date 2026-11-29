@@ -2282,11 +2282,14 @@ final class FixedFocusBadges: UIView {
         }
     }
 
-    /// A series' status ("AIRING", "RETURNING", "ENDED 2019") as a badge,
+    /// A series' status ("AIRING", "RETURNING", "CONTINUES", "HIATUS",
+    /// "ENDED 2019") as a badge,
     /// in sentence case as the others ("Ended 2019").
     static func status(_ text: String) -> Badge {
+        if text == "HIATUS" { return Badge(symbol: Symbol("pause.circle", .grey), text: "On hiatus") }
         let symbol = text.hasPrefix("AIRING") ? Symbol("dot.radiowaves.left.and.right", .accent)
             : text.hasPrefix("RETURNING") ? Symbol("arrow.triangle.2.circlepath", .grey)
+            : text.hasPrefix("CONTINUES") ? Symbol("arrow.forward.circle", .grey)
             : text.hasPrefix("ENDED") ? Symbol("checkmark", .grey) : Symbol("tv.fill", .grey)
         let parts = text.split(separator: " ", maxSplits: 1)
         let words = ([parts.first.map { $0.capitalized } ?? text] + parts.dropFirst().map(String.init))
