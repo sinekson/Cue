@@ -1935,6 +1935,8 @@ final class LaunchPreloader: ObservableObject {
         ready = false
         status = Self.lines.randomElement() ?? Self.lines[0]
         stepsStarted = CACurrentMediaTime()
+        Task { await FixedFocusBadges.prepareMarks() }
+        LateLoads.warmUp()
         Task { await steps(firstLaunch: firstLaunch, generation: current) }
         Task {
             try? await Task.sleep(for: .seconds(Self.ceiling))
@@ -1975,6 +1977,7 @@ final class LaunchPreloader: ObservableObject {
     func lift() {
         guard curtain else { return }
         curtain = false
+        LateLoads.watch()
         // The focus engine doesn't pick a focus by itself — the first press
         // only woke it. Asked to, once the page is enabled.
         Task {

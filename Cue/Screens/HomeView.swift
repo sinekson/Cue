@@ -58,6 +58,8 @@ struct HomeRow: Identifiable {
         items.map { item in
             "\(item.id)|\(art[item.id] ?? item.background ?? "")" + (progress[item.id].map { entry in
                 "|\(entry.id)|\(Int(entry.positionSeconds))|\(entry.newEpisodeCount ?? 0)|\(entry.airsAt?.timeIntervalSince1970 ?? 0)"
+            } ?? "") + (states[item.id].map { state in
+                "|\(state.label ?? "")|\(state.fraction.map { Int($0 * 1000) } ?? -1)|\(state.right ?? "")|\(state.blurred)"
             } ?? "")
         }
     }
@@ -94,24 +96,31 @@ struct HomeRow: Identifiable {
     /// Continue Watching: each card's entry, by title id (what Select, the
     /// hold menu and the card's state act on).
     var progress: [String: WatchProgress] = [:]
+    /// A landscape card's state line on its picture (Details' episodes,
+    /// Home's episode rows), by title id. In the row, as Continue Watching's
+    /// entries: a change to it alone redraws the card (passed beside the
+    /// rows, a watched mark or a new position waited for the card to be
+    /// drawn again).
+    var states: [String: FixedFocusCardState] = [:]
 
-    /// The episode rows' state lines, as Continue Watching's: "S2:E5" and
-    /// its day ("Today", "Yesterday", the weekday within a week, else the
-    /// date); with Hide Spoilers, an episode not watched yet blurred, as
-    /// Details'.
-    @MainActor static func episodeStates(_ rows: [HomeRow], hideSpoilers: Bool = false,
-                              watched: WatchedStore? = nil) -> [String: FixedFocusCardState] {
-        var out: [String: FixedFocusCardState] = [:]
-        for row in rows where row.shape == .episode {
-            for (id, episode) in row.episodes where out[id] == nil {
+    /// The episode rows with their state lines, as Continue Watching's:
+    /// "S2:E5" and its day ("Today", "Yesterday", the weekday within a week,
+    /// else the date); with Hide Spoilers, an episode not watched yet
+    /// blurred, as Details'.
+    @MainActor static func withEpisodeStates(_ rows: [HomeRow], hideSpoilers: Bool = false,
+                                             watched: WatchedStore? = nil) -> [HomeRow] {
+        rows.map { row in
+            guard row.shape == .episode else { return row }
+            var row = row
+            for (id, episode) in row.episodes {
                 let seen = watched?.isWatched(contentID: id, season: episode.season, episode: episode.episode) ?? false
-                out[id] = FixedFocusCardState(label: "S\(episode.season):E\(episode.episode)",
-                                              right: episode.aired.map(day),
-                                              blurred: hideSpoilers && !seen,
-                                              rightSymbol: FixedFocusBadges.symbol(.returns))
+                row.states[id] = FixedFocusCardState(label: "S\(episode.season):E\(episode.episode)",
+                                                     right: episode.aired.map(day),
+                                                     blurred: hideSpoilers && !seen,
+                                                     rightSymbol: FixedFocusBadges.symbol(.returns))
             }
+            return row
         }
-        return out
     }
 
     private static func day(_ date: Date) -> String {
@@ -1006,7 +1015,8 @@ struct HomeUIKitView: View {
     private var homeLayers: some View {
         ZStack(alignment: .topLeading) {
             ATVBackground()
-            FixedFocusRows(rows: rows, featuredRowID: featuredRowID, continueRowID: continueRowID,
+            FixedFocusRows(rows: HomeRow.withEpisodeStates(rows, hideSpoilers: hideSpoilers, watched: watchedStore),
+                           featuredRowID: featuredRowID, continueRowID: continueRowID,
                            active: active,
                            // Episode rows: Continue Watching's cards.
                            landscapeRowIDs: Set(rows.filter { $0.shape == .episode }.map(\.id)),
@@ -1039,7 +1049,6 @@ struct HomeUIKitView: View {
                            // hold: the card's menu). (Its buttons, as
                            // Details', were before.)
                            externalBillboard: false,
-                           cardStates: HomeRow.episodeStates(rows, hideSpoilers: hideSpoilers, watched: watchedStore),
                            // The billboard paging (its buttons, and by itself
                            // — Settings → Appearance → Billboard pages by itself).
                            command: billboardCommand,

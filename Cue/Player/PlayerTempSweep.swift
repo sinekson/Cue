@@ -1,4 +1,5 @@
 import AVFoundation
+import MachO
 import Foundation
 import Network
 import SwiftUI
@@ -736,6 +737,50 @@ final class LogServer {
 /// - Every 10 s in the foreground a `tick` line: memory, CPU, thermal state.
 /// - The lifecycle (active, background…) and memory warnings, at once: the
 ///   state the app went away in is what the next launch reads (`CueLog`).
+/// Libraries loaded after the launch's curtain lifts, to the Log ("dyld"):
+/// a system framework soft-linked on a press costs the main thread its
+/// whole load (the first press into Search's keyboard: 1.7 s on the TV).
+/// What shows up here belongs in `warm`, loaded off the main thread under
+/// the curtain.
+enum LateLoads {
+    /// System libraries UIKit loads lazily on first use, loaded ahead.
+    private static let warm = [
+        "/System/Library/PrivateFrameworks/TextInputUI.framework/TextInputUI",
+        "/System/Library/PrivateFrameworks/TextComposer.framework/TextComposer",
+        "/System/Library/PrivateFrameworks/Sage.framework/Sage",
+        "/System/Library/PrivateFrameworks/AssistantServices.framework/AssistantServices",
+        "/System/Library/Frameworks/Speech.framework/Speech",
+        "/System/Library/PrivateFrameworks/TextToSpeech.framework/TextToSpeech",
+    ]
+    nonisolated(unsafe) private static var armed = false
+
+    /// Under the curtain, on a background thread.
+    static func warmUp() {
+        DispatchQueue.global(qos: .utility).async {
+            let start = CACurrentMediaTime()
+            let loaded = warm.filter { dlopen($0, RTLD_LAZY | RTLD_GLOBAL) != nil }
+            let ms = Int((CACurrentMediaTime() - start) * 1000)
+            AppProbe.life("warmed \(loaded.count) of \(warm.count) libraries in \(ms) ms")
+        }
+    }
+
+    /// From the curtain's lift on: each new library, and on which thread.
+    static func watch() {
+        guard !armed else { return }
+        _dyld_register_func_for_add_image { header, _ in
+            guard LateLoads.armed, let header else { return }
+            var info = Dl_info()
+            let path = dladdr(header, &info) != 0 && info.dli_fname != nil
+                ? String(cString: info.dli_fname) : "?"
+            let main = Thread.isMainThread
+            DispatchQueue.global(qos: .utility).async {
+                PlayerProbe.event("dyld", "\((path as NSString).lastPathComponent)\(main ? " · main thread" : "")")
+            }
+        }
+        armed = true
+    }
+}
+
 enum Watchdog {
     private static let beat: TimeInterval = 0.25
     private static let check: TimeInterval = 0.5

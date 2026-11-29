@@ -28,6 +28,14 @@ Server-facing values (`nuvio_tvos_preferences`, `syncSource: "nuvio"`) must not 
   piece that every place calls, never a copy per screen: copies drift
   (Details' episode pictures changed, the player's and Continue Watching's
   didn't). Before building one, look for the existing one; extend it.
+- **The main thread is for UIKit only:** disk, parsing, big sorts, image
+  drawing and decoding, and the network go elsewhere, their result handed
+  back. A lock the main thread can wait on guards only quick in-memory
+  changes (never a write, a UserDefaults set or a callback under it: the
+  trailers' froze the app). A first-use cost (a framework UIKit loads
+  lazily, Metal for SwiftUI's renderer) is paid under the launch curtain,
+  off the main thread (`LateLoads`; the rating marks drawn once per build,
+  `FixedFocusBadges.prepareMarks`). A HANG in the Log names what's left.
 - No placeholders: things that belong together appear together.
 - No speed/length multipliers for tuning: change the real values.
 - Don't reintroduce anything listed under "Removed / rejected".
@@ -75,7 +83,9 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   (tvOS writes nowhere else: Application Support can't be made on the box) (a week, 50 MB), the player's own events (`play`: links,
   first frame, stalls, failovers), a `tick` every 10 s (with the frames
   dropped in it), DROP for each stretch of dropped main-thread frames (how
-  many, the worst, the tab or page, the press before: `FrameDrops`), HANG past 1 s on
+  many, the worst, the tab or page, the press before: `FrameDrops`), "dyld" for each library loaded after
+  the curtain (`LateLoads`: one on the main thread belongs in its
+  warm-up list), HANG past 1 s on
   the main thread (with main's stacks, sampled each 0.5 s while stuck:
   `MainStack`; Debug names the frames, Release gives image + offset), CRASH from an uncaught exception or fatal signal (tvOS
   has no MetricKit), EXIT for a foreground death caught at the next
@@ -1025,7 +1035,9 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   lists (`SeriesEpisodes.known`, fetched for what's missing, again hourly)
   off the main thread, the changes of one action counted once: finishing
   swaps the card for the next in one change. Each card's entry travels in
-  its row (`HomeRow.progress`), so a held row acts on what it shows. A
+  its row (`HomeRow.progress`), so a held row acts on what it shows; the
+  landscape cards' state lines too (`HomeRow.states`: Details' episodes,
+  Home's episode rows), so a watched mark redraws its card at once. A
   removal is one record per show (`removedShowIDs`, on the device, lifted
   by watching it again); a finished episode is kept out by its watched mark
   (`episodeWatchedAfter`); a pull leaves out what the sync is still
@@ -1697,7 +1709,9 @@ and only slides: keep it at the larger size and move a mask view
 of it); two identical
 layers crossfading dip (flicker); a SwiftUI hosting view's own opacity darkens
 the screen mid-fade, so fade a plain view holding it; never draw text twice;
-`CATransaction.flush()` or CA starts a runloop late; Core Image adds an image premultiplied, so noise with alpha 0 adds nothing (the backgrounds' grain was lost, their bands' steps plain): a colour kernel adds it (`BandsPicture.grained`); a view going out is frozen,
+`CATransaction.flush()` or CA starts a runloop late; never write
+UserDefaults under a lock (it tells its observers on that thread: the
+trailers' lock froze the app for good, main waiting on it); Core Image adds an image premultiplied, so noise with alpha 0 adds nothing (the backgrounds' grain was lost, their bands' steps plain): a colour kernel adds it (`BandsPicture.grained`); a view going out is frozen,
 environment changes only reach it through its transition; SwiftUI's
 opacity on a stack fades each layer apart (a grey wash where they overlap):
 `.compositingGroup()` first; a wholly covered page

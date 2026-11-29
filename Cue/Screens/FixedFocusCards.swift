@@ -1,4 +1,5 @@
 import SwiftUI
+import Metal
 
 extension UICollectionViewCell {
     /// Its place now, asked of its collection view. A card slid to a new
@@ -2184,16 +2185,72 @@ final class FixedFocusBadges: UIView {
     /// A source's mark (`RatingMark`, Details' and the billboard's) as a
     /// picture, drawn as tall as the badges' symbols (the billboard's 18 pt
     /// looked small beside them), sharp: drawn at the larger scale.
+    /// Drawn once per build into PNGs (`CueCache/marks`) and read from
+    /// there off the main thread at launch (`prepareMarks`): SwiftUI's
+    /// renderer starts Metal on the main thread the first time, 2.3 s on
+    /// the TV under the curtain.
     private static let markHeight: CGFloat = 22
     private static var marks: [MDBListProvider: UIImage] = [:]
     static func mark(_ provider: MDBListProvider) -> UIImage? {
         if let known = marks[provider] { return known }
+        let image = drawMark(provider)
+        marks[provider] = image
+        return image
+    }
+
+    private static func drawMark(_ provider: MDBListProvider) -> UIImage? {
         let screen = UIScreen.main.scale
         let renderer = ImageRenderer(content: RatingMark(provider: provider))
         renderer.scale = screen * markHeight / RatingMark.size
-        let image = renderer.cgImage.map { UIImage(cgImage: $0, scale: screen, orientation: .up) }
-        marks[provider] = image
-        return image
+        return renderer.cgImage.map { UIImage(cgImage: $0, scale: screen, orientation: .up) }
+    }
+
+    /// The marks from disk, off the main thread; those missing (a new
+    /// build) drawn once, Metal started off the main thread first.
+    @MainActor static func prepareMarks() async {
+        let screen = UIScreen.main.scale
+        let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("CueCache/marks", isDirectory: true)
+        let build: String = {
+            let exe = Bundle.main.executableURL.flatMap { try? FileManager.default.attributesOfItem(atPath: $0.path) }
+            let date = (exe?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+            return "\(Int(date))"
+        }()
+        let names = Dictionary(uniqueKeysWithValues: MDBListProvider.allCases.map {
+            ($0, "\($0.rawValue)@\(Int(screen))x-\(build).png")
+        })
+        let found: [MDBListProvider: UIImage] = await Task.detached(priority: .userInitiated) {
+            var found: [MDBListProvider: UIImage] = [:]
+            for (provider, name) in names {
+                guard let data = try? Data(contentsOf: folder.appendingPathComponent(name)),
+                      let image = UIImage(data: data, scale: screen)?.preparingForDisplay() else { continue }
+                found[provider] = image
+            }
+            return found
+        }.value
+        for (provider, image) in found where marks[provider] == nil { marks[provider] = image }
+        let missing = MDBListProvider.allCases.filter { found[$0] == nil }
+        guard !missing.isEmpty else { return }
+        if missing.contains(where: { marks[$0] == nil }) {
+            await Task.detached(priority: .userInitiated) { _ = MTLCreateSystemDefaultDevice() }.value
+        }
+        // A card may have drawn one already: saved too.
+        var drawn: [(String, Data)] = []
+        for provider in missing {
+            if marks[provider] == nil { marks[provider] = drawMark(provider) }
+            if let png = marks[provider]?.pngData(), let name = names[provider] { drawn.append((name, png)) }
+        }
+        let written = drawn
+        Task.detached(priority: .utility) {
+            let fm = FileManager.default
+            // Another build's marks go.
+            for old in (try? fm.contentsOfDirectory(atPath: folder.path)) ?? [] where !old.contains("-\(build).png") {
+                try? fm.removeItem(at: folder.appendingPathComponent(old))
+            }
+            try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            for (name, png) in written { try? png.write(to: folder.appendingPathComponent(name)) }
+        }
+        AppProbe.life("rating marks drawn: \(missing.count)")
     }
 
     /// A symbol and its colours. Red for an emblem (a compact solid mark:

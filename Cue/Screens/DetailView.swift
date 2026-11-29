@@ -809,7 +809,6 @@ struct DetailView: View {
                            },
                            onDepth: { rowsDepth.depth = $0 },
                            externalBillboard: true,
-                           cardStates: episodeCardStates,
                            onSelectInRow: { item, rowID in
                                // A network or studio: its titles.
                                if rowID == Self.studiosRowID,
@@ -1135,8 +1134,10 @@ struct DetailView: View {
         if viewModel.meta.isSeries {
             // ONE row: every episode; in the row, the season buttons.
             let data = rowData
-            rows.append(HomeRow(id: Self.episodesRowID, title: "Episodes",
-                                items: data.rowItems, subtitles: data.subtitles))
+            var row = HomeRow(id: Self.episodesRowID, title: "Episodes",
+                              items: data.rowItems, subtitles: data.subtitles)
+            row.states = data.cardStates
+            rows.append(row)
         }
         // A film's series first — its next part is the likeliest next watch:
         // tall cards in release order, the film itself in it, marked.
@@ -1221,9 +1222,6 @@ struct DetailView: View {
             .environmentObject(mdblist)
             .environmentObject(tmdbSettings).environmentObject(layout))
     }
-
-    /// Each episode's state line on its card (Continue Watching's).
-    private var episodeCardStates: [String: FixedFocusCardState] { rowData.cardStates }
 
     /// The billboard's buttons.
     private var headerExtras: some View {

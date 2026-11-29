@@ -72,8 +72,6 @@ struct FixedFocusRows: UIViewControllerRepresentable {
     /// Details: the billboard's focus is OUTSIDE the rows (its buttons) —
     /// its invisible cards take focus only on the way back up.
     var externalBillboard = false
-    /// A card's state line on its picture (Details' episodes).
-    var cardStates: [String: FixedFocusCardState] = [:]
     /// Select on a card, before anything else (true: handled) — Details plays
     /// its episodes.
     var onSelectInRow: ((MetaItem, String) -> Bool)? = nil
@@ -203,7 +201,6 @@ struct FixedFocusRows: UIViewControllerRepresentable {
         controller.onFocusItem = onFocusItem
         controller.onDepth = onDepth
         controller.externalBillboard = externalBillboard
-        controller.cardStates = cardStates
         controller.onSelectInRow = onSelectInRow
         controller.upExitRowIDs = upExitRowIDs
         controller.onUpExit = onUpExit
@@ -775,7 +772,6 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
     /// Back's way up (`passUp`): the rows go up to the billboard, focus
     /// held on its hidden cards (never its buttons), then handed on.
     private var passingUp: (() -> Void)?
-    var cardStates: [String: FixedFocusCardState] = [:]
     var onSelectInRow: ((MetaItem, String) -> Bool)?
 
     var startsOverOnChange = false
@@ -4350,7 +4346,7 @@ final class FixedFocusRowCell: UICollectionViewCell, UICollectionViewDataSource,
                            progress: controller.isContinue(rowIndex) ? row.progress[item.id] : nil,
                            // The episode rows' state by title: not Continue Watching's (its own progress).
                            cardState: controller.isLandscape(rowIndex) && !controller.isContinue(rowIndex)
-                               ? controller.cardStates[item.id] : nil,
+                               ? row.states[item.id] : nil,
                            art: row.art[item.id],
                            isLogo: controller.isLogo(rowIndex),
                            captionOnCard: controller.captionsOnCards(rowIndex))

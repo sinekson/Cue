@@ -626,7 +626,7 @@ enum CacheStorage {
     }
     private static let addonFiles = ["meta"]
     private static let tmdbFiles = ["tmdb-raw", "tmdb-imdb-ids", "tmdb-facts", "tmdb-traits", "cue-rows"]
-    private static let ratingFiles = ["title-records.json", "mdblist-ratings-v2", "imdb-ratings.bin"]
+    private static let ratingFiles = ["title-records.json", "mdblist-ratings-v2", "imdb-ratings.bin", "marks"]
     private static let trailerFiles = ["trailers.json"]
     /// AniList's ids to IMDb's and TMDB's (Upcoming's anime, `AnimeIDs`).
     private static let animeFiles = ["anime-ids.json"]

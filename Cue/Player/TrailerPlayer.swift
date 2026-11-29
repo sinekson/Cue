@@ -479,19 +479,25 @@ enum TrailerResolver {
     /// (NuvioTV's); a success clears it (30 min after any three failures
     /// was before: a minute of browsing took trailers away for half an hour).
     private static func holdOff(_ reason: String) {
-        let (pause, strike): (TimeInterval, Int) = backdropCacheLock.withLock {
+        let (pause, strike, until): (TimeInterval, Int, Date) = backdropCacheLock.withLock {
             strikes += 1
             let pause = min(holdOffMax, holdOffBase * pow(2, Double(strikes - 1)))
             heldOffUntil = Date().addingTimeInterval(pause)
-            return (pause, strikes)
+            return (pause, strikes, heldOffUntil ?? Date())
         }
+        keepHeldOff(until)
         trailerLog("%@ — no trailers for %.0f min (strike %d)", reason, pause / 60, strike)
     }
     /// Kept in the defaults: a relaunch (or a new build) mustn't start
-    /// asking again at once.
-    private static var heldOffUntil: Date? {
-        get { UserDefaults.standard.object(forKey: "cue.trailers.heldOffUntil") as? Date }
-        set { UserDefaults.standard.set(newValue, forKey: "cue.trailers.heldOffUntil") }
+    /// asking again at once. In memory under `backdropCacheLock`, written to
+    /// the defaults outside it (`keepHeldOff`): a defaults write tells its
+    /// observers on the writing thread, and one under the lock froze the app
+    /// for good (2026-11-29: main waiting on the lock in a trailer's cancel,
+    /// CPU at 0 until it was killed).
+    private static var heldOffUntil: Date? = UserDefaults.standard.object(forKey: heldOffKey) as? Date
+    private static let heldOffKey = "cue.trailers.heldOffUntil"
+    private static func keepHeldOff(_ until: Date?) {
+        storeQueue.async { UserDefaults.standard.set(until, forKey: heldOffKey) }
     }
     private static let holdOffBase: TimeInterval = 60
     private static let holdOffMax: TimeInterval = 15 * 60
@@ -499,10 +505,13 @@ enum TrailerResolver {
 
     /// A key extracted: YouTube answers this address again.
     private static func noteSuccess() {
-        backdropCacheLock.withLock {
+        let cleared: Bool = backdropCacheLock.withLock {
             strikes = 0
+            guard heldOffUntil != nil else { return false }
             heldOffUntil = nil
+            return true
         }
+        if cleared { keepHeldOff(nil) }
     }
 
     /// Remember that a key won't do (for its `Refusal.life`).
