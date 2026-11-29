@@ -112,7 +112,7 @@ enum BillboardPicks {
         }
 
         init(progress: ProgressStore, watched: WatchedStore, library: LibraryStore) {
-            let started = progress.continueWatching
+            let started = progress.latestUnfinished
             // Most recent first: started titles and watched ones, by date.
             var events: [(id: String, type: String, name: String, date: Date, item: MetaItem?)] = []
             for entry in started {

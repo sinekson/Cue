@@ -1,5 +1,13 @@
 import SwiftUI
 
+extension UICollectionViewCell {
+    /// Its place now, asked of its collection view. A card slid to a new
+    /// spot by an insert or removal keeps the index it was configured with:
+    /// the hold menu acted on the title that was there before, and focus
+    /// coming in on an index past the row's end didn't scroll to the row.
+    var liveIndex: Int? { (superview as? UICollectionView)?.indexPath(for: self)?.item }
+}
+
 /// A card in a destination row, as the controller sees it: its row and
 /// its place in it.
 protocol FixedFocusDestinationItem: UIView {
@@ -13,7 +21,8 @@ protocol FixedFocusDestinationItem: UIView {
 /// chips, the facts and the tagline — at its sizes, only the logo shorter.
 /// Focused: Cue's outline and a shadow.
 final class FixedFocusBannerCell: UICollectionViewCell, FixedFocusDestinationItem {
-    private(set) var itemIndex = 0
+    private var configuredIndex = 0
+    var itemIndex: Int { liveIndex ?? configuredIndex }
     private(set) weak var rowCell: FixedFocusRowCell?
     private let card = UIView()
     private let backdrop = UIImageView()
@@ -103,7 +112,7 @@ final class FixedFocusBannerCell: UICollectionViewCell, FixedFocusDestinationIte
     var environment: (AnyView) -> AnyView = { $0 }
 
     func configure(_ item: MetaItem, index: Int, rowCell: FixedFocusRowCell?) {
-        itemIndex = index
+        configuredIndex = index
         self.rowCell = rowCell
         if self.item?.id != item.id {
             FixedFocusImages.load(item.background ?? item.poster, into: backdrop,
@@ -210,7 +219,8 @@ final class FixedFocusBannerCell: UICollectionViewCell, FixedFocusDestinationIte
 /// the card's width changing (a clip, nothing stretched), the poster fading
 /// off the backdrop as it opens, back as it closes.
 final class FixedFocusShowcaseCell: UICollectionViewCell, FixedFocusDestinationItem, TrailerHost {
-    private(set) var itemIndex = 0
+    private var configuredIndex = 0
+    var itemIndex: Int { liveIndex ?? configuredIndex }
     private(set) weak var rowCell: FixedFocusRowCell?
     private(set) var item: MetaItem?
     private let card = UIView()
@@ -356,7 +366,7 @@ final class FixedFocusShowcaseCell: UICollectionViewCell, FixedFocusDestinationI
     func configure(_ item: MetaItem, index: Int, rowCell: FixedFocusRowCell?, art poster: String?,
                    badges shown: [CardBadge], rank: Int? = nil, feature: Bool = false, spotlight: Bool = false) {
         self.spotlight = spotlight
-        itemIndex = index
+        configuredIndex = index
         self.rowCell = rowCell
         self.rank = rank
         let featureChanged = feature != self.feature
@@ -1007,7 +1017,8 @@ final class LeftAlignedImageView: UIView {
 /// tvOS's lift — `FixedFocusMetrics.destinationSystemLift`); under it the
 /// name and a second line (when it was saved, how many catalogs).
 final class FixedFocusDestinationCell: UICollectionViewCell, FixedFocusDestinationItem {
-    private(set) var itemIndex = 0
+    private var configuredIndex = 0
+    var itemIndex: Int { liveIndex ?? configuredIndex }
     private(set) weak var rowCell: FixedFocusRowCell?
     private let picture = UIImageView()
     /// The card's edge and the focus outline, as on
@@ -1411,17 +1422,10 @@ final class FixedFocusDestinationCell: UICollectionViewCell, FixedFocusDestinati
         }
     }
 
-    /// New progress for the title it already shows.
-    func showProgress(_ progress: WatchProgress) {
-        detail.text = progress.episodeTitle ?? detail.text
-        state.show(progress)
-        stateShade.isHidden = !state.hasBar
-    }
-
     func configure(_ item: MetaItem, subtitle: String?, index: Int, rowCell: FixedFocusRowCell?, card: CGSize,
                    progress: WatchProgress? = nil, cardState: FixedFocusCardState? = nil,
                    art override: String? = nil, isLogo: Bool = false, captionOnCard: Bool = false) {
-        itemIndex = index
+        configuredIndex = index
         self.captionOnCard = captionOnCard
         onCardName.text = item.name
         onCardDetail.text = subtitle
@@ -1631,11 +1635,12 @@ final class FixedFocusDestinationCell: UICollectionViewCell, FixedFocusDestinati
 /// The billboard's focus targets: one per title, nothing drawn (the
 /// billboard's picture and text show the focused one).
 final class FixedFocusPosterCell: UICollectionViewCell {
-    private(set) var itemIndex = 0
+    private var configuredIndex = 0
+    var itemIndex: Int { liveIndex ?? configuredIndex }
     private(set) weak var rowCell: FixedFocusRowCell?
 
     func configure(index: Int, rowCell: FixedFocusRowCell) {
-        itemIndex = index
+        configuredIndex = index
         self.rowCell = rowCell
         contentView.isHidden = true
     }

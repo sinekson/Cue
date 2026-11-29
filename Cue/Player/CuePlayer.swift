@@ -3555,8 +3555,6 @@ final class PlayerController: UIViewController, UIGestureRecognizerDelegate {
     private var exactWanted = false
     private var exactStale: OSAllocatedUnfairLock<Bool>?
 
-    /// Without an outro from IntroDB, the next episode comes up this long before the end.
-    private static let nextLeadSeconds: Double = 120
     /// Its link is looked for this much before it comes up.
     private static let nextSearchSeconds: Double = 60
     /// Between the end of the file and the next episode playing by itself.
@@ -4227,15 +4225,19 @@ final class PlayerController: UIViewController, UIGestureRecognizerDelegate {
     }
 
     /// Publishes, and `update` pushes. The end counts however little was played;
-    /// going on to the next episode is the end.
+    /// going on to the next episode is the end, and so is leaving past the
+    /// finish point (the credits, the Next Episode card: `finishPoint`).
     private func saveFinal(finished: Bool = false) {
         guard let engine, hasPlayed, !isDemo else { return }
-        let ended = finished || engine.state == .ended
+        let past = engine.duration > 0 && position >= WatchProgress.finishPoint(
+            duration: engine.duration, outro: segments?.outro?.lowerBound, episode: video != nil)
+        let ended = finished || engine.state == .ended || past
         guard ended || counts else { return }
         progress.update(
             meta: meta, video: video, streamURL: entry.stream.url,
             position: ended ? engine.duration : position, duration: engine.duration,
-            signature: entry.stream.signature(addonName: entry.addonName)
+            signature: entry.stream.signature(addonName: entry.addonName),
+            finished: ended
         )
     }
 
@@ -4623,7 +4625,7 @@ final class PlayerController: UIViewController, UIGestureRecognizerDelegate {
 
     /// Where the next episode comes up: the outro, else two minutes before the end.
     private func nextStart(_ engine: AetherEngine) -> Double {
-        segments?.outro?.lowerBound ?? engine.duration - Self.nextLeadSeconds
+        WatchProgress.finishPoint(duration: engine.duration, outro: segments?.outro?.lowerBound, episode: true)
     }
 
     private func findNext(_ engine: AetherEngine) {
@@ -4917,7 +4919,7 @@ final class PlayerController: UIViewController, UIGestureRecognizerDelegate {
         return show.episodes.map { episode in
             let saved = progress.progress(for: ProgressStore.key(metaID: show.meta.id, video: episode))
             let playing = episode.id == video?.id
-            let watched = saved.map { $0.fraction >= 0.95 } ?? false
+            let watched = saved?.isFinished ?? false
             let started = saved?.isStarted == true
             let state = FixedFocusCardState(
                 label: episode.seasonEpisodeCode, fraction: started ? saved?.fraction : nil,

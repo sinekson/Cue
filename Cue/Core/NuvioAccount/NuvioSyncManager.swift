@@ -323,10 +323,10 @@ final class NuvioSyncManager: ObservableObject {
             // `notify: false` / the remote-merge paths: none of these may fire
             // the store's local-change callbacks, or the retirement itself would
             // arm a push of what it is retiring.
-            // `tombstone: false` throughout: a tombstone stops a PULL bringing
-            // back something the user deleted, but here it would suppress the
-            // INCOMING account's rows for the whole grace period instead.
-            progressStore.clearAllProgress(notify: false, tombstone: false)
+            // `tombstone: false` / `keepRemovals: false` throughout: they stop
+            // a PULL bringing back something the user deleted, but here they
+            // would suppress the INCOMING account's rows instead.
+            progressStore.clearAllProgress(notify: false, keepRemovals: false)
             // A real clear, not `mergeRemote([], reconcile: true)`: that path
             // honours a 120s deletion grace, so anything saved in the last two
             // minutes survived and could still be pushed to the new account.
@@ -1434,25 +1434,20 @@ final class NuvioSyncManager: ObservableObject {
         Task { [weak self] in await self?.drainPendingDeletes(profile: profile) }
     }
 
-    /// Reassert tombstones for Continue Watching removals the server hasn't
-    /// confirmed, THEN flush them — so a full-snapshot pull can't resurrect a
-    /// card whose delete is still retrying. The in-memory tombstone expires
-    /// after 3 minutes while the persisted queue does not, so a delete that
-    /// keeps failing would otherwise let the row reappear once the grace ran
-    /// out. Must run before every progress pull.
+    /// Flush the Continue Watching deletes the server hasn't confirmed
+    /// before a pull; what's still pending is left out of the pull itself
+    /// (`pullWatchProgress`), so a delete still retrying can't bring a card
+    /// back. Must run before every progress pull.
     private func reconcileProgressDeletesBeforePull(profile: Int) async {
         guard pid == profile else { return }
         dropPendingDeletesHeldLocally(profile: profile)
-        let pending = loadPendingDeletes(profile: profile)
-        if !pending.isEmpty { progressStore.tombstone(Array(pending)) }
         await drainPendingDeletes(profile: profile)
     }
 
     /// A queued delete for an episode this device HAS again — finished, then
     /// played again before the delete went out (it waits for the network) — is
     /// void. Now that deletes name the account's row, sending it removed the
-    /// fresh row from the account, and the tombstone reasserted before the pull
-    /// dropped the local one too. Active profile only: the store holds no other.
+    /// fresh row from the account, and the pull then left the local one out too. Active profile only: the store holds no other.
     private func dropPendingDeletesHeldLocally(profile: Int) {
         guard pid == profile else { return }
         let pending = loadPendingDeletes(profile: profile)
@@ -1774,6 +1769,12 @@ final class NuvioSyncManager: ObservableObject {
         let converted = Self.progressRows(fromAccount: rows)
         var pulled = converted.rows
         let accountKeyByLocalID = converted.accountKeyByLocalID
+        // Rows this device asked the account to delete, not confirmed yet
+        // (retrying, or lost a race with a push): not taken back.
+        let pendingDeletes = loadPendingDeletes(profile: profile)
+        if !pendingDeletes.isEmpty {
+            pulled.removeAll { pendingDeletes.contains(accountKeyByLocalID[$0.id] ?? $0.id) || pendingDeletes.contains($0.id) }
+        }
         // NOTE: no clear-horizon filter here, deliberately. An earlier version
         // dropped every account row older than the watch-history clear AND
         // queued its deletion. That was a permanent rule applied to every
@@ -1810,14 +1811,14 @@ final class NuvioSyncManager: ObservableObject {
         // it must still be going to the profile these rows came from.
         pulled = await enrichMetadata(pulled)
         try ensureProfile(profile)
-        let before = progressStore.continueWatching(sortMode: .recentlyWatched).count
+        let before = progressStore.latestUnfinished.count
         progressStore.replaceWithNuvioSnapshot(pulled, preserveLocalAdditions: !seeded)
         if !pulled.isEmpty { setSeeded("progress", profile: profile) }
         // Catch-all: any Continue Watching card still labelled with its raw
         // "tt…" id — from THIS pull or any other source — resolves now, so a
         // synced row is never shown as its IMDb id.
         await enrichRawContinueWatchingTitles(profile: profile)
-        let after = progressStore.continueWatching(sortMode: .recentlyWatched).count
+        let after = progressStore.latestUnfinished.count
         NSLog("[NuvioCWSync] pullWatchProgress: %d rows from account, continue-watching %d -> %d",
               rows.count, before, after)
     }
@@ -1827,7 +1828,7 @@ final class NuvioSyncManager: ObservableObject {
     /// push, no position change). Bounded by `enrichMetadata`'s own cap.
     private func enrichRawContinueWatchingTitles(profile: Int) async {
         guard pid == profile else { return }
-        let raw = progressStore.continueWatching(sortMode: .recentlyWatched)
+        let raw = progressStore.latestUnfinished
             .filter { Self.isRawSyncTitle($0.name, id: $0.metaID) }
         guard !raw.isEmpty else { return }
         let enriched = await enrichMetadata(raw)
@@ -1848,9 +1849,9 @@ final class NuvioSyncManager: ObservableObject {
         // Rows synced from another device arrive with no title or art (a raw
         // "tt…" id is never an acceptable card title); locally-watched rows
         // already carry both.
-        // Match ProgressStore.continueWatching: any started, unfinished item is
+        // Match ProgressStore.latestUnfinished: any started, unfinished item is
         // visible (no lower bound), so all of them need title/artwork.
-        let visible = entries.filter { $0.fraction < 0.95 }
+        let visible = entries.filter { !$0.isFinished }
         // Skip metaIDs already displayed locally (they carry a name/art) — the
         // 30s Home poll must not re-hit meta addons for cards already on
         // screen; only genuinely new rows (added on another device) enrich.

@@ -403,6 +403,9 @@ struct RootView: View {
                 AppProbe.nav(gone ? "stage leaving (fading off)" : "stage scene set")
             }
             .onOpenURL { handleDeepLink($0) }
+            .onChange(of: homeCatalogSettings.continueWatchingSortMode) { _, _ in
+                ContinueWatching.shared.refresh("order")
+            }
             .onAppear {
                 NSLog("[CuePlayer] RootView content onAppear")
                 FocusTrace.installIfRequested()
@@ -413,6 +416,10 @@ struct RootView: View {
                     start: { meta, video, entry, all, fromStart in
                         play(meta, video, entry, all, fromStart: fromStart)
                     }))
+                ContinueWatching.shared.attach(progress: progressStore, watched: watched,
+                                               addons: addonManager) { [homeCatalogSettings] in
+                    homeCatalogSettings.continueWatchingSortMode
+                }
                 TitleMenu.shared.configure(library: library, watched: watched, progress: progressStore,
                                            addonManager: addonManager)
                 TitleMenu.shared.openDiscover = { discoverLike($0) }
@@ -2196,9 +2203,9 @@ final class LaunchPreloader: ObservableObject {
             }
         }
         if let progress, let homeSettings {
-            let watching = Array(progress.continueWatching(sortMode: homeSettings.continueWatchingSortMode).prefix(6))
             jobs.append(.init(key: "stills", kind: "stills", lane: .data, band: .launch,
                               order: jobs.count, source: "launch") {
+                let watching = Array(await ContinueWatching.shared.current().prefix(6))
                 let stills = await EpisodePictures.shared.load(watching)
                 await withTaskGroup(of: Void.self) { group in
                     for url in stills {

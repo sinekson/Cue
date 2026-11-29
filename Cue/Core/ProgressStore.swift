@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 
 enum WatchHistoryClearState {
     private static let clearedAtKey = "cue.watchHistoryClearedAt.v1"
@@ -94,15 +95,31 @@ struct WatchProgress: Codable, Identifiable, Hashable {
         return min(max(positionSeconds / durationSeconds, 0), 1)
     }
 
+    /// When a title counts as watched, one rule for the store and the
+    /// player (2026-11-29): its credits (IntroDB's outro, when it sits in
+    /// the second half), else an episode 2 min before its end — where the
+    /// Next Episode card comes up (never before 80 %) — and a film 95 %.
+    /// Closing on the Next Episode card left the episode at "2m left".
+    nonisolated static func finishPoint(duration: Double, outro: Double? = nil, episode: Bool) -> Double {
+        if let outro, outro >= duration * 0.5, outro < duration { return outro }
+        return episode ? max(duration - 120, duration * 0.8) : duration * 0.95
+    }
+
+    /// Past its finish point (`finishPoint`, credits unknown here).
+    var isFinished: Bool {
+        durationSeconds > 0
+            && positionSeconds >= Self.finishPoint(duration: durationSeconds, episode: season != nil)
+    }
+
     /// Past 30 s and not finished. Under that it's unstarted: "Up Next", no bar.
-    var isStarted: Bool { positionSeconds >= 30 && fraction < 0.95 }
+    var isStarted: Bool { positionSeconds >= 30 && !isFinished }
 
     var remainingTimeText: String? {
         guard durationSeconds.isFinite,
               positionSeconds.isFinite,
               durationSeconds > positionSeconds,
               fraction > 0,
-              fraction < 0.95 else { return nil }
+              !isFinished else { return nil }
         let minutes = max(1, Int(((durationSeconds - positionSeconds) / 60).rounded(.up)))
         if minutes >= 60 {
             let hours = minutes / 60
@@ -148,18 +165,15 @@ struct WatchProgress: Codable, Identifiable, Hashable {
 final class ProgressStore: ObservableObject {
     @Published private(set) var items: [String: WatchProgress] = [:] {
         didSet {
-            continueWatchingMemo.removeAll(keepingCapacity: true)
+            latestUnfinishedMemo = nil
             revision &+= 1
         }
     }
     /// Bumped on every `items` change: a cheap key for memos built from it.
     private(set) var revision = 0
 
-    /// Memoized `continueWatching(sortMode:)` results, cleared on any items
-    /// change. The derivation builds a per-show dictionary and sorts, and
-    /// Home's body touches it more than once per pass — one sort per mutation
-    /// instead of several per render.
-    private var continueWatchingMemo: [ContinueWatchingSortMode: [WatchProgress]] = [:]
+    /// `latestUnfinished`, cleared on any items change.
+    private var latestUnfinishedMemo: [WatchProgress]?
 
     /// Rows written by `updateTransient` (the periodic in-playback save) that
     /// are NOT yet reflected in `items` — by design, since publishing them
@@ -213,36 +227,12 @@ final class ProgressStore: ObservableObject {
     /// may put it back.
     ///
     /// Finishing retires the row here, but copies elsewhere outlive it: the
-    /// account row the periodic pushes wrote handed the episode back once the
-    /// three-minute tombstone lapsed, at the position it had reached before the credits,
-    /// and Continue Watching went back to an episode already watched. The
-    /// watched mark is the record that outlives them all.
+    /// account row the periodic pushes wrote handed the episode back at the
+    /// position it had reached before the credits, and Continue Watching
+    /// went back to an episode already watched. The watched mark is the
+    /// record that outlives them all.
     var episodeWatchedAfter: ((WatchProgress) -> Bool)?
     private var suppressChange = false
-
-    /// Recently-removed progress keys → removal time. A pull's server snapshot
-    /// can still contain a just-removed item (its server delete is slower than
-    /// the 30s Home poll), so without this the next poll would resurrect the
-    /// card the user just removed. mergeRemote refuses to re-add a tombstoned
-    /// id until the grace passes (by which point the delete has landed and the
-    /// server no longer returns it). A local re-watch clears the tombstone.
-    private var tombstones: [String: Date] = [:]
-    private static let tombstoneGrace: TimeInterval = 180
-
-    private func pruneTombstones() {
-        let cutoff = Date().addingTimeInterval(-Self.tombstoneGrace)
-        tombstones = tombstones.filter { $0.value >= cutoff }
-    }
-
-    /// Reassert tombstones from outside — the sync manager calls this before a
-    /// pull for removals whose server delete hasn't been confirmed yet, so a
-    /// full-snapshot pull can't resurrect them while the delete is still
-    /// pending/retrying. Renewing the timestamp keeps them protected across the
-    /// 30s poll for as long as the delete is outstanding.
-    func tombstone(_ ids: [String]) {
-        let now = Date()
-        for id in ids { tombstones[id] = now }
-    }
 
     /// Active profile scope. Profile 1 uses the original (unsuffixed) key so
     /// existing data is preserved; other profiles get a suffixed namespace.
@@ -257,46 +247,11 @@ final class ProgressStore: ObservableObject {
         profileID == 1 ? "cue.progress.v1" : "cue.progress.v1.p\(profileID)"
     }
 
-    /// Shows the user dismissed from the Next Up row.
-    ///
-    /// Home synthesises Next Up cards from WATCHED history, not from stored
-    /// progress, so "Remove from Continue Watching" on one had no rows to delete
-    /// and `removeShow` returned having done nothing — the card stayed put with
-    /// no way to get rid of it. The same gap let a show the user DID remove come
-    /// straight back as a Next Up suggestion a moment later.
-    ///
-    /// Cleared as soon as the show gets real progress again, so it can never
-    /// become a permanent blocklist.
-    @Published private(set) var dismissedNextUpShows: Set<String> = []
-    private var dismissedNextUpKey: String {
-        profileID == 1 ? "cue.nextUp.dismissed.v1" : "cue.nextUp.dismissed.v1.p\(profileID)"
-    }
-
-    /// Stop offering this show in the Next Up row.
-    func dismissNextUp(metaID: String) {
-        guard !dismissedNextUpShows.contains(metaID) else { return }
-        dismissedNextUpShows.insert(metaID)
-        UserDefaults.standard.set(Array(dismissedNextUpShows), forKey: dismissedNextUpKey)
-    }
-
-    /// Playing the show again undoes the dismissal.
-    private func clearNextUpDismissal(metaID: String) {
-        clearRemoval(metaID: metaID)
-        guard dismissedNextUpShows.remove(metaID) != nil else { return }
-        if dismissedNextUpShows.isEmpty {
-            UserDefaults.standard.removeObject(forKey: dismissedNextUpKey)
-        } else {
-            UserDefaults.standard.set(Array(dismissedNextUpShows), forKey: dismissedNextUpKey)
-        }
-    }
-
     // MARK: - Removed from Continue Watching (persisted, per profile)
 
     /// Shows the user removed from Continue Watching → when they removed them.
     ///
-    /// The per-key tombstones above protect a removal for three minutes and
-    /// die with the process. That is not enough, because a removal has to
-    /// outlast the ACCOUNT handing the title back: when the server delete is still retrying, when an
+    /// A removal has to outlast the ACCOUNT handing the title back: when the server delete is still retrying, when an
     ///   in-flight push captured the row before the removal and re-upserted it
     ///   right after the delete landed, or when the key the server holds is
     ///   not one this device ever knew (another client keys episodes
@@ -309,7 +264,14 @@ final class ProgressStore: ObservableObject {
     /// a profile deletion sweeps), never synced — it is this device's memory of
     /// what its user asked for, and the other devices hear about the removal
     /// through the server delete.
-    private var removedShows: [String: Date] = [:]
+    private var removedShows: [String: Date] = [:] {
+        didSet { if Set(removedShows.keys) != removedShowIDs { removedShowIDs = Set(removedShows.keys) } }
+    }
+    /// The shows removed, for Continue Watching (`ContinueWatching`): one
+    /// record for a removed card, whether it was a row or a next episode (a
+    /// separate Next Up dismissal list, and per-key tombstones that lasted
+    /// three minutes, were before: five guards, each patching the last).
+    @Published private(set) var removedShowIDs: Set<String> = []
     private var removedShowsKey: String {
         profileID == 1 ? "cue.progress.removedShows.v1" : "cue.progress.removedShows.v1.p\(profileID)"
     }
@@ -321,8 +283,18 @@ final class ProgressStore: ObservableObject {
     private func loadRemovedShows() {
         let raw = UserDefaults.standard.dictionary(forKey: removedShowsKey) as? [String: Double] ?? [:]
         let cutoff = Date().addingTimeInterval(-Self.removalLife).timeIntervalSince1970
-        removedShows = raw.filter { $0.value > cutoff }
+        var shows = raw.filter { $0.value > cutoff }
             .mapValues { Date(timeIntervalSince1970: $0) }
+        // The old Next Up dismissals, folded in once.
+        let oldKey = profileID == 1 ? "cue.nextUp.dismissed.v1" : "cue.nextUp.dismissed.v1.p\(profileID)"
+        if let dismissed = UserDefaults.standard.stringArray(forKey: oldKey) {
+            for id in dismissed where shows[id] == nil { shows[id] = Date() }
+            UserDefaults.standard.removeObject(forKey: oldKey)
+            removedShows = shows
+            saveRemovedShows()
+        } else {
+            removedShows = shows
+        }
     }
 
     private func saveRemovedShows() {
@@ -444,12 +416,6 @@ final class ProgressStore: ObservableObject {
     /// persisted, so just re-point storage and reload.
     func setProfile(_ id: Int) {
         guard id != profileID else { return }
-        // The removal tombstones belong to the profile being left — carried
-        // over, a title profile A just removed was skipped from profile B's
-        // first pull for the whole grace window. Parked per profile rather
-        // than dropped: they are the only guard the account merges have
-        // against re-adding what that profile removed.
-        tombstonesByProfile[profileID] = tombstones
         profileID = id
         // Invalidate a load still in flight for the profile we are leaving (the
         // profile guard also catches it, but the bump keeps the two paths
@@ -460,11 +426,9 @@ final class ProgressStore: ObservableObject {
         // The in-playback overrides belong to the profile we are LEAVING. Left
         // in place, the next save/push folds them into the new profile's data.
         transientOverrides.removeAll()
-        tombstones = tombstonesByProfile[id] ?? [:]
         load()   // also re-reads this profile's removal record
         suppressChange = false
     }
-    private var tombstonesByProfile: [Int: [String: Date]] = [:]
 
     /// Re-export the Top Shelf snapshot without touching stored progress.
     /// Needed when something OTHER than progress changes what may be shown —
@@ -473,9 +437,7 @@ final class ProgressStore: ObservableObject {
     /// Without this the shelf kept the pre-PIN rows until the next playback
     /// save or relaunch.
     func refreshTopShelf() {
-        let shelf = TopShelfExporter.entries(from: continueWatching)
-        let ticket = TopShelfExporter.nextSequence()
-        Task.detached(priority: .utility) { await TopShelfExporter.writeOrdered(shelf, sequence: ticket) }
+        ContinueWatching.shared.exportTopShelf()
     }
 
     /// All entries, for a full push to the account backend.
@@ -563,8 +525,6 @@ final class ProgressStore: ObservableObject {
         // it had never been touched.
         var merged = items
         for (key, transient) in transientOverrides {
-            // Never push back a key the user just removed/finished.
-            if tombstones[key] != nil { continue }
             guard let live = merged[key] else { merged[key] = transient; continue }
             if transient.updatedAt > live.updatedAt { merged[key] = transient }
         }
@@ -602,7 +562,6 @@ final class ProgressStore: ObservableObject {
             // intent — stamp it local rather than let it be silently discarded.
             if entry.syncSource == nil { entry.syncSource = "local" }
             if let local = items[entry.id], local.updatedAt >= entry.updatedAt { continue }
-            tombstones.removeValue(forKey: entry.id)
             // A restore is the user's explicit word: it overrides a removal.
             clearRemoval(metaID: entry.metaID)
             items[entry.id] = entry
@@ -614,8 +573,6 @@ final class ProgressStore: ObservableObject {
         }
     }
 
-    /// Merges entries pulled from the account, keeping whichever side was
-    /// updated more recently. Never triggers a push back.
     /// Grace window protecting a just-created local row from deletion
     /// reconciliation. A row's own push fires immediately on change but takes a
     /// round-trip to land; if a pull's server snapshot was captured before that
@@ -650,83 +607,6 @@ final class ProgressStore: ObservableObject {
         )
     }
 
-    /// Merge a FULL remote snapshot for the profile. Two-way: newer remote rows
-    /// are upserted, AND local rows the server no longer has are removed — so a
-    /// removal made on another device (or a prior session) propagates the same
-    /// way an addition does. Without the delete half, `mergeRemote` was
-    /// additive-only: adds synced, removes never did.
-    func mergeRemote(_ remote: [WatchProgress]) {
-        suppressChange = true
-        defer { suppressChange = false }
-        var changed = false
-        pruneTombstones()
-
-        // ── Reconcile deletions ── remove local rows absent from the server
-        // snapshot, except ones updated within the grace window (their own push
-        // may still be in flight). This runs from a successful pull only, so an
-        // empty snapshot genuinely means "the account has no Continue Watching."
-        let remoteIDs = Set(remote.map(\.id))
-        let cutoff = Date().addingTimeInterval(-Self.deletionGrace)
-        // Collect first, then remove — mutating `items` mid-iteration is unsafe.
-        let staleIDs = items.compactMap { id, local in
-            (!remoteIDs.contains(id) && local.updatedAt < cutoff) ? id : nil
-        }
-        let staleRemovalTime = Date()
-        for id in staleIDs {
-            items.removeValue(forKey: id)
-            // Same reason as remove()/removeShow()/collapseDuplicateEpisodes():
-            // the reconciled-away key can be the one CURRENTLY PLAYING, whose
-            // live position lives only in `transientOverrides` (playback
-            // publishes to `items` at start and exit only, while the periodic
-            // save runs every ten seconds — so the `items` row ages past the
-            // deletion grace mid-film and qualifies here). Left behind, the
-            // override is folded straight back onto disk by `save()` and
-            // re-pushed by `serviceBackedForSync()`: the card the user is
-            // watching vanished from Continue Watching mid-playback and came
-            // back on the next launch. Tombstone it as every other removal
-            // path does so nothing resurrects it inside the grace window.
-            transientOverrides.removeValue(forKey: id)
-            tombstones[id] = staleRemovalTime
-            changed = true
-        }
-
-        for rawEntry in remote {
-            guard let entry = Self.sanitized(rawEntry) else { continue }
-            if isBlockedByRemoval(entry) { continue }
-            // A just-removed item may still be in the server snapshot (its
-            // delete is slower than the poll). Don't resurrect it — unless the
-            // remote row is NEWER than our removal, which means it was
-            // re-watched elsewhere after we removed it (honor that, drop tomb).
-            if let tomb = tombstones[entry.id] {
-                if entry.updatedAt > tomb {
-                    tombstones.removeValue(forKey: entry.id)
-                } else {
-                    continue
-                }
-            }
-            if let local = items[entry.id], local.updatedAt >= entry.updatedAt { continue }
-            // The row CURRENTLY PLAYING: its live position rides
-            // `transientOverrides` (published to `items` only at start/exit,
-            // by design — a publish re-renders Home behind the player). The
-            // server row here is usually the ECHO of the position this device
-            // pushed thirty seconds ago, and upserting it into `items` was
-            // republishing the whole Home tree mid-film at sync cadence —
-            // the periodic playback hiccup, reintroduced via the round trip.
-            if let transient = transientOverrides[entry.id],
-               transient.updatedAt >= entry.updatedAt { continue }
-            // Remote wins on position/timestamps, but synced rows arrive bare
-            // (the backend stores no title/artwork/stream URL) and enrichment
-            // is best-effort — so keep whatever presentation fields the local
-            // entry already has instead of blanking the card. The remembered
-            // stream URL carries over only for the same episode, so instant
-            // resume keeps working after a pull.
-            let merged = items[entry.id].map { coalesced(remote: entry, local: $0) } ?? entry
-            items[entry.id] = merged
-            changed = true
-        }
-        if changed { save() }
-    }
-
     /// Replace local Continue Watching with the Nuvio account snapshot. This
     /// removes stale device-local progress that otherwise bloats Continue
     /// Watching forever.
@@ -735,8 +615,6 @@ final class ProgressStore: ObservableObject {
         defer { suppressChange = false }
 
         let sanitizedRemote = remote.compactMap(Self.sanitized)
-        pruneTombstones()
-
         // A local row for the same EPISODE under another key is the same row,
         // not a second one. Rows pulled before the account keys were translated
         // sit here under the account's `_sXeY` form, and another
@@ -760,23 +638,10 @@ final class ProgressStore: ObservableObject {
             // A show the user removed stays removed until it is watched again
             // somewhere — see `removedShows`.
             if isBlockedByRemoval(entry) { continue }
-            // Respect tombstones exactly as `mergeRemote` does. This path used
-            // to ignore them entirely, so a row whose server delete was still
-            // retrying came straight back on the next pull and the card the
-            // user had just removed reappeared on screen. A remote row NEWER
-            // than our removal means it was re-watched elsewhere afterwards —
-            // honour that and drop the tombstone.
-            if let tomb = tombstones[entry.id] {
-                if entry.updatedAt > tomb {
-                    tombstones.removeValue(forKey: entry.id)
-                } else {
-                    continue
-                }
-            }
             // The row CURRENTLY PLAYING: its live position rides
             // `transientOverrides`, and the pulled row is the echo of what this
             // device pushed moments ago. Adopting it republished Home behind the
-            // player at every pull — the rule `mergeRemote` already follows.
+            // player at every pull.
             // Only for a row `items` already holds: one it lacks is adopted as
             // before, or a session that ended without publishing (an exit in
             // the middle of a source switch) stayed off the row until relaunch.
@@ -791,8 +656,7 @@ final class ProgressStore: ObservableObject {
             var merged = entry
             if let local {
                 if local.id != entry.id { mergedLocalIDs.insert(local.id) }
-                // Newest side wins, same comparison `mergeRemote` uses. This path
-                // was remote-always-wins: it adopted the server's position AND its
+                // Newest side wins. This path was remote-always-wins: it adopted the server's position AND its
                 // timestamp unconditionally, so with any clock skew (or a snapshot
                 // captured before our push landed) an OLDER remote row overwrote a
                 // newer local resume point and playback jumped backwards.
@@ -813,11 +677,8 @@ final class ProgressStore: ObservableObject {
                 next[id] = local
             }
         }
-        // The same deletion grace `mergeRemote` grants: a row updated in the
-        // last two minutes may simply not have reached the server yet (its
-        // push is in flight). Dropping it here — and tombstoning it — hid the
-        // title just watched from Continue Watching until the tombstone
-        // expired, three minutes later.
+        // A row updated in the last two minutes may simply not have reached
+        // the server yet (its push is in flight): kept.
         let graceCutoff = Date().addingTimeInterval(-Self.deletionGrace)
         for (id, local) in items where next[id] == nil && !mergedLocalIDs.contains(id) {
             guard local.updatedAt >= graceCutoff, Self.sanitized(local) != nil else { continue }
@@ -825,15 +686,10 @@ final class ProgressStore: ObservableObject {
         }
 
         guard next != items else { return }
-        // Rows this snapshot drops need the same cleanup every other removal
-        // path performs. Without it the dropped key's periodic in-playback row
-        // stayed in `transientOverrides` and `save()` folded it right back onto
-        // disk — the title the user was watching disappeared from Continue
-        // Watching mid-playback and returned after a relaunch.
-        let droppedTime = Date()
+        // Rows this snapshot drops: their periodic in-playback row too, or
+        // `save()` folded it back onto disk.
         for id in items.keys where next[id] == nil {
             transientOverrides.removeValue(forKey: id)
-            tombstones[id] = droppedTime
         }
         items = next
         save()
@@ -904,7 +760,6 @@ final class ProgressStore: ObservableObject {
             if heldWins { losers.append(key) } else { best[id] = key; losers.append(current) }
         }
         guard !losers.isEmpty else { return [] }
-        let now = Date()
         var loserRows: [WatchProgress] = []
         for key in losers {
             if let row = items.removeValue(forKey: key) { loserRows.append(row) }
@@ -914,7 +769,6 @@ final class ProgressStore: ObservableObject {
             // after `onRemove` asked the server to delete it — the duplicate
             // card returns on the next launch.
             transientOverrides.removeValue(forKey: key)
-            tombstones[key] = now
         }
         save()
         if !suppressChange {
@@ -930,57 +784,20 @@ final class ProgressStore: ObservableObject {
         return losers
     }
 
-    /// Items that should appear in the Continue Watching row.
-    ///
-    /// A title shows up as soon as *any* progress is recorded (no minimum
-    /// watched fraction) so an episode you barely started still appears. Series
-    /// are collapsed to a single card per show (`metaID`) — the most recently
-    /// watched episode — so starting a new episode replaces the old card
-    /// instead of stacking a second entry for the same series.
-    var continueWatching: [WatchProgress] {
-        continueWatching(sortMode: .recentlyWatched)
-    }
-
-    /// Continue Watching, ordered per the chosen sort mode.
-    /// - recentlyWatched: most recently played first.
-    /// - streamingStyle: titles you're mid-episode on (2–95%) first, each by
-    ///   recency, then barely-started ones — so you resume what you're actually
-    ///   in the middle of.
-    func continueWatching(sortMode: ContinueWatchingSortMode) -> [WatchProgress] {
-        if let memo = continueWatchingMemo[sortMode] { return memo }
+    /// Each title's newest unfinished row, newest first: what you've been
+    /// watching (the taste's history, the sync's counts). Not Continue
+    /// Watching's row: that's `ContinueWatching`, which knows what's next.
+    var latestUnfinished: [WatchProgress] {
+        if let memo = latestUnfinishedMemo { return memo }
         var latestPerShow: [String: WatchProgress] = [:]
-        for item in items.values where item.fraction < 0.95 {
-            if let existing = latestPerShow[item.metaID] {
-                // Ties broken by id, NOT by whichever the dictionary happened to
-                // yield first: `items` is a Dictionary, so its iteration order
-                // is arbitrary and differs run to run. With equal timestamps
-                // that made the surviving row for a show — its poster, its
-                // episode — change on its own.
-                guard (item.updatedAt, item.id) > (existing.updatedAt, existing.id) else { continue }
-            }
+        for item in items.values where !item.isFinished {
+            // Ties by id: a dictionary's order differs run to run.
+            if let existing = latestPerShow[item.metaID],
+               (existing.updatedAt, existing.id) >= (item.updatedAt, item.id) { continue }
             latestPerShow[item.metaID] = item
         }
-        // Sort on (timestamp, id) so equal timestamps have ONE defined order.
-        // sorted(by:) is not a stable sort, and its input here is unordered
-        // dictionary values, so tied rows came out in a different order every
-        // time this ran — and it runs on every body pass. That is the Continue
-        // Watching row visibly reshuffling while you sit on the home screen.
-        //
-        // Ties are not rare: anything imported in a batch shares a timestamp —
-        // a restore writes them all within the same moment.
-        let byRecency = latestPerShow.values.sorted {
-            ($0.updatedAt, $0.id) > ($1.updatedAt, $1.id)
-        }
-        let result: [WatchProgress]
-        switch sortMode {
-        case .recentlyWatched:
-            result = byRecency
-        case .streamingStyle:
-            let inProgress = byRecency.filter(\.isStarted)
-            let fresh = byRecency.filter { !$0.isStarted }
-            result = inProgress + fresh
-        }
-        continueWatchingMemo[sortMode] = result
+        let result = latestPerShow.values.sorted { ($0.updatedAt, $0.id) > ($1.updatedAt, $1.id) }
+        latestUnfinishedMemo = result
         return result
     }
 
@@ -1013,7 +830,7 @@ final class ProgressStore: ObservableObject {
         // Without this, removing a show and later watching a new episode
         // straight through left the dismissal in place for good and Next Up
         // never offered that show again.
-        clearNextUpDismissal(metaID: meta.id)
+        clearRemoval(metaID: meta.id)
         // Every row that IS this episode, not only the one under the player's
         // key: a copy under another key (the account's `_sXeY`, another client's)
         // kept the finished episode on the row at its old position.
@@ -1021,7 +838,7 @@ final class ProgressStore: ObservableObject {
         // And a row that exists only as a periodic save counts as removed. An
         // episode played straight through to the Up Next card is never
         // published to `items`, so this used to find nothing to remove — no
-        // tombstone, no account delete — while the periodic pushes had already
+        // account delete — while the periodic pushes had already
         // put its credits-time position on the account, and the next pull
         // brought the finished episode back.
         var finished: [String: WatchProgress] = [:]
@@ -1037,15 +854,15 @@ final class ProgressStore: ObservableObject {
                 finished[rowKey] = row
             }
         }
-        let finishedAt = Date()
         for rowKey in finished.keys {
             items.removeValue(forKey: rowKey)
             // Retire the periodic row too. Without this, `save()` folds it back
             // into the snapshot and the finished title returns to Continue
             // Watching on the next launch — and `serviceBackedForSync()` pushes it
             // back to the account right after `onRemove` asked for a delete.
+            // (A pull before the delete lands: the watched mark, newer than
+            // the row, keeps it out: `episodeWatchedAfter`.)
             transientOverrides.removeValue(forKey: rowKey)
-            tombstones[rowKey] = finishedAt
         }
         if !suppressChange {
             if !finished.isEmpty { onRemove?(accountDeleteKeys(for: Array(finished.values))) }
@@ -1063,7 +880,8 @@ final class ProgressStore: ObservableObject {
         streamURL: String?,
         position: Double,
         duration: Double,
-        signature: StreamSignature? = nil
+        signature: StreamSignature? = nil,
+        finished: Bool = false
     ) {
         guard duration.isFinite,
               position.isFinite,
@@ -1071,12 +889,9 @@ final class ProgressStore: ObservableObject {
               duration <= Self.maxProgressSeconds,
               position > 0 else { return }
         let key = Self.key(metaID: meta.id, video: video)
-        if position / duration >= 0.95 {
+        if finished || position >= WatchProgress.finishPoint(duration: duration, episode: video != nil) {
             markFinished(meta: meta, video: video, save: false)
         } else {
-            // Re-watching something you'd removed clears its tombstone so the
-            // fresh entry syncs normally.
-            tombstones.removeValue(forKey: key)
             items[key] = WatchProgress(
                 id: key,
                 metaID: meta.id,
@@ -1100,7 +915,7 @@ final class ProgressStore: ObservableObject {
             // periodic override is stale — retire it instead of accumulating.
             transientOverrides.removeValue(forKey: key)
             // Watching it again is an undo of "remove from Continue Watching".
-            clearNextUpDismissal(metaID: meta.id)
+            clearRemoval(metaID: meta.id)
         }
         save()
         if !suppressChange { onLocalUpdate?() }
@@ -1124,16 +939,10 @@ final class ProgressStore: ObservableObject {
               duration > 60,
               duration <= Self.maxProgressSeconds,
               position > 0,
-              position / duration < 0.95 else { return }
+              position < WatchProgress.finishPoint(duration: duration, episode: video != nil) else { return }
         let key = Self.key(metaID: meta.id, video: video)
-        // Watching it again clears the removal tombstone, exactly as the
-        // publishing `update()` does. Without this, a title removed and then
-        // immediately re-played stayed tombstoned for the full grace period,
-        // and the guards in `save()` / `serviceBackedForSync()` would skip its
-        // periodic rows — losing the very in-playback progress they persist.
-        tombstones.removeValue(forKey: key)
-        // And the show-level removal: this row is newer than any removal, and
-        // `serviceBackedForSync` would otherwise refuse to upload it.
+        // Watching it again lifts a removal, as the publishing `update()`
+        // does: `serviceBackedForSync` would otherwise refuse to upload it.
         clearRemoval(metaID: meta.id)
         var snapshot = items
         snapshot[key] = WatchProgress(
@@ -1163,7 +972,6 @@ final class ProgressStore: ObservableObject {
         guard let row = items.removeValue(forKey: id) else { return }
         AppProbe.data("cw remove \(id)")
         transientOverrides.removeValue(forKey: id)
-        tombstones[id] = Date()
         // Deliberately NO show-level removal record here: this path's callers
         // are internal cleanups (dropping the optimistic row after an external
         // player failed to start). The user-facing "Remove from Continue
@@ -1178,7 +986,9 @@ final class ProgressStore: ObservableObject {
     /// - Returns: the keys to delete on the account for everything cleared (see
     ///   `accountDeleteKeys`).
     @discardableResult
-    func clearAllProgress(notify: Bool = true, tombstone: Bool = true) -> [String] {
+    /// `keepRemovals` false (an account switch): the removals go too, or
+    /// they'd keep the incoming account's shows off the row.
+    func clearAllProgress(notify: Bool = true, keepRemovals: Bool = true) -> [String] {
         // Invalidate any in-flight async `load()`. It captured its blob BEFORE
         // this clear, so its continuation would otherwise see `items` empty and
         // repopulate it from the retired account's snapshot — and the next save
@@ -1186,29 +996,11 @@ final class ProgressStore: ObservableObject {
         loadGeneration &+= 1
         let removedKeys = Array(items.keys)
         let removedRows = Array(items.values)
-        // The Next Up dismissals are this profile's state too, and on an account
-        // switch they would keep suppressing shows for a user who never removed
-        // them. Cleared even when there are no rows to remove.
-        if !tombstone {
-            if !dismissedNextUpShows.isEmpty {
-                dismissedNextUpShows = []
-                UserDefaults.standard.removeObject(forKey: dismissedNextUpKey)
-            }
-            // The memory of what the PREVIOUS account deleted must go too, or it
-            // suppresses the incoming account's rows sharing those keys for the
-            // whole grace period.
-            tombstones.removeAll()
-                    // Likewise the previous user's Continue Watching removals.
+        if !keepRemovals {
             removedShows.removeAll()
             saveRemovedShows()
         }
         guard !removedKeys.isEmpty else { return [] }
-        let now = Date()
-        // On an account switch tombstoning would suppress the INCOMING
-        // account's rows locally for the whole 180s grace.
-        if tombstone {
-            for key in removedKeys { tombstones[key] = now }
-        }
         items.removeAll()
         // Periodic in-playback rows are part of "all progress" too — leaving
         // them behind let the very next save re-materialise the history the
@@ -1218,7 +1010,7 @@ final class ProgressStore: ObservableObject {
         // Go through the serializing writer instead of clearing the key
         // directly: a save queued moments ago would otherwise land AFTER this
         // and restore the cleared history.
-        persist([:], shelf: [])
+        persist([:], shelf: nil)
         let accountKeys = accountDeleteKeys(for: removedRows)
         if notify && !suppressChange {
             onRemove?(accountKeys)
@@ -1236,8 +1028,6 @@ final class ProgressStore: ObservableObject {
         guard oldID != newID, let existing = items[oldID] else { return }
         items.removeValue(forKey: oldID)
         transientOverrides.removeValue(forKey: oldID)
-        tombstones[oldID] = Date()   // stale key is deleted server-side too
-        tombstones.removeValue(forKey: newID)   // the canonical key is being (re)created
         // A row already under the canonical key that is NEWER is the better
         // copy — the migration must not roll it back to this older one.
         let canonicalIsNewer = items[newID].map { $0.updatedAt > existing.updatedAt } ?? false
@@ -1287,9 +1077,8 @@ final class ProgressStore: ObservableObject {
         // Only for a real user action — an internal merge/cleanup removing rows
         // is not the user saying "stop suggesting this".
         if !suppressChange {
-            dismissNextUp(metaID: metaID)
-            // Remembered past the tombstone grace and across launches, so no
-            // source can hand the show back until it is watched again.
+            // Remembered across launches, so no source can hand the show
+            // back until it is watched again.
             recordRemoval(metaID: metaID)
         }
         let removedRows = items.values.filter { $0.metaID == metaID }
@@ -1302,11 +1091,9 @@ final class ProgressStore: ObservableObject {
             }
             return
         }
-        let now = Date()
         for key in removedKeys {
             items.removeValue(forKey: key)
             transientOverrides.removeValue(forKey: key)
-            tombstones[key] = now
         }
         save()
         if !suppressChange {
@@ -1332,7 +1119,7 @@ final class ProgressStore: ObservableObject {
         // batch-imported rows sharing a timestamp a poster's progress bar
         // showed a DIFFERENT episode's fraction than the card for that show.
         var latest: [String: (updatedAt: Date, id: String, fraction: Double)] = [:]
-        for item in items.values where item.fraction < 0.95 {
+        for item in items.values where !item.isFinished {
             if let existing = latest[item.metaID],
                (existing.updatedAt, existing.id) >= (item.updatedAt, item.id) { continue }
             latest[item.metaID] = (item.updatedAt, item.id, item.fraction)
@@ -1346,7 +1133,6 @@ final class ProgressStore: ObservableObject {
     private var loadGeneration = 0
 
     private func load() {
-        dismissedNextUpShows = Set(UserDefaults.standard.stringArray(forKey: dismissedNextUpKey) ?? [])
         loadRemovedShows()
         guard let data = UserDefaults.standard.data(forKey: storageKey) else {
             items = [:]
@@ -1407,9 +1193,6 @@ final class ProgressStore: ObservableObject {
     /// fires during playback).
     private func finishLoadHousekeeping() {
         rebuildContinueFractions()
-        let shelf = TopShelfExporter.entries(from: continueWatching)
-        let ticket = TopShelfExporter.nextSequence()
-        Task.detached(priority: .utility) { await TopShelfExporter.writeOrdered(shelf, sequence: ticket) }
     }
 
     private func save() {
@@ -1422,15 +1205,11 @@ final class ProgressStore: ObservableObject {
         // path publishes a real update, and a remote merge can supersede too).
         var snapshot = items
         for (key, transient) in transientOverrides {
-            // Never re-persist a key the user just removed/finished.
-            if tombstones[key] != nil { continue }
             guard let live = snapshot[key] else { snapshot[key] = transient; continue }
             if transient.updatedAt > live.updatedAt { snapshot[key] = transient }
         }
-        // Top Shelf mirrors the Continue Watching row — snapshot the entries
-        // here (cheap) and write them in the same background hop.
-        let shelf = TopShelfExporter.entries(from: continueWatching)
-        persist(snapshot, shelf: shelf)
+        // (The Top Shelf follows `ContinueWatching`, made from these.)
+        persist(snapshot, shelf: nil)
     }
 }
 
@@ -1486,6 +1265,289 @@ enum UnreadableBlobGuard {
                   key, data.count, file.path)
         } catch {
             NSLog("[CueStore] %@ did not decode and the copy failed: %@", key, String(describing: error))
+        }
+    }
+}
+
+// MARK: - Continue Watching
+
+/// CONTINUE WATCHING, ONE LIST FOR EVERY SCREEN (2026-11-29): Home's row,
+/// its hold menu and Select, the Top Shelf and the launch's stills all read
+/// `entries`. One card a show: the episode you're in the middle of, else
+/// the next (`SeriesEpisodes.upNext`, Details' Play's rule too), a film
+/// while it's unfinished. Made from the stores and the shows' episode lists
+/// (`SeriesEpisodes.known`) in one pass, so finishing an episode swaps its
+/// card for the next in one change: removing its row, then adding the next
+/// once up to twenty lists had loaded, was two changes, the second held
+/// while focus sat in the row. Before, Home, the Top Shelf and Details each
+/// worked it out their own way.
+@MainActor
+final class ContinueWatching: ObservableObject {
+    static let shared = ContinueWatching()
+
+    /// In the row's order (the setting's).
+    @Published private(set) var entries: [WatchProgress] = []
+    /// metaID → episodes aired since you started the show, ahead of you ("+N").
+    @Published private(set) var newEpisodeCounts: [String: Int] = [:]
+    /// Shows with every aired episode watched (Hide Watched Titles).
+    @Published private(set) var finishedShows: Set<String> = []
+
+    /// A show gets a next-episode card only with something of it watched this recently.
+    nonisolated static let nextUpWindow: TimeInterval = 30 * 86_400
+
+    private weak var progress: ProgressStore?
+    private weak var watched: WatchedStore?
+    private weak var addons: AddonManager?
+    private var sortMode: () -> ContinueWatchingSortMode = { .recentlyWatched }
+    private var observers: [AnyCancellable] = []
+    private var reasons: [String] = []
+    private var generation = 0
+    /// Episode lists asked for (once each until the hourly pass).
+    private var asked: Set<String> = []
+    /// The series the last list was made from.
+    private var series: [(id: String, type: String)] = []
+    private var ticker: Task<Void, Never>?
+
+    func attach(progress: ProgressStore, watched: WatchedStore, addons: AddonManager,
+                sortMode: @escaping () -> ContinueWatchingSortMode) {
+        self.progress = progress
+        self.watched = watched
+        self.addons = addons
+        self.sortMode = sortMode
+        observers = [
+            progress.$items.dropFirst().sink { [weak self] _ in self?.refresh("progress") },
+            watched.$items.dropFirst().sink { [weak self] _ in self?.refresh("watched") },
+            progress.$removedShowIDs.dropFirst().sink { [weak self] _ in self?.refresh("removed") },
+        ]
+        // A new episode airs on its day, which no store notices: hourly,
+        // the shows' lists asked again (what's on disk at once, fetched
+        // anew behind it once an hour old) and the list made again.
+        ticker?.cancel()
+        ticker = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(3600))
+                guard let self else { return }
+                self.asked.removeAll()
+                self.load(self.series, revalidate: true)
+            }
+        }
+        refresh("attached")
+    }
+
+    /// Made again on the next turn of the run loop: the changes of one
+    /// action (a finish: its row out, its watched mark in) count once.
+    func refresh(_ reason: String) {
+        reasons.append(reason)
+        guard reasons.count == 1 else { return }
+        DispatchQueue.main.async { [weak self] in self?.make() }
+    }
+
+    /// Made now and waited on (the launch's stills).
+    func current() async -> [WatchProgress] {
+        reasons.append("asked")
+        await makeNow()
+        return entries
+    }
+
+    private func make() { Task { await makeNow() } }
+
+    private func makeNow() async {
+        guard let progress, let watched, !reasons.isEmpty else { reasons = []; return }
+        let reason = Array(Set(reasons)).sorted().joined(separator: ", ")
+        reasons = []
+        generation += 1
+        let made = generation
+        let rows = Array(progress.items.values)
+        let marks = Array(watched.items.values)
+        let removed = progress.removedShowIDs
+        let lists = SeriesEpisodes.known
+        let mode = sortMode()
+        let result = await Task.detached(priority: .userInitiated) {
+            Self.derive(rows: rows, marks: marks, removed: removed, lists: lists, now: Date())
+        }.value
+        guard made == generation else { return }
+        let ordered = Self.ordered(result.entries, mode)
+        if ordered != entries {
+            entries = ordered
+            AppProbe.data("cw list (\(reason)): \(ordered.count) · " + ordered.prefix(4).map { row in
+                "\(row.name)\(row.season.map { " S\($0)" } ?? "")\(row.episode.map { "E\($0)" } ?? "")"
+                    + (row.positionSeconds > 0 ? " \(Int(row.fraction * 100))%" : " next")
+            }.joined(separator: ", ") + (result.missing.isEmpty ? "" : " · \(result.missing.count) lists to load"))
+            exportTopShelf()
+        }
+        if result.counts != newEpisodeCounts { newEpisodeCounts = result.counts }
+        if result.finished != finishedShows { finishedShows = result.finished }
+        series = result.series
+        load(result.missing)
+    }
+
+    /// The Top Shelf mirrors the row.
+    func exportTopShelf() {
+        let shelf = TopShelfExporter.entries(from: entries)
+        let ticket = TopShelfExporter.nextSequence()
+        Task.detached(priority: .utility) { await TopShelfExporter.writeOrdered(shelf, sequence: ticket) }
+    }
+
+    /// Shows whose episode list isn't in yet: looked up (the same lookup
+    /// as Details', its parts too), then the list made again.
+    private func load(_ missing: [(id: String, type: String)], revalidate: Bool = false) {
+        let wanted = missing.filter { !asked.contains($0.id) }
+        guard !wanted.isEmpty, let addons else { return }
+        asked.formUnion(wanted.map(\.id))
+        Task { [weak self] in
+            await withTaskGroup(of: Void.self) { group in
+                for show in wanted.prefix(40) {
+                    group.addTask { @MainActor in
+                        _ = await SeriesEpisodes.fullMeta(for: MetaItem(id: show.id, type: show.type, name: ""),
+                                                          addonManager: addons,
+                                                          revalidateAfter: revalidate ? 3600 : nil)
+                    }
+                }
+            }
+            self?.refresh(revalidate ? "hourly" : "lists")
+        }
+    }
+
+    private static func ordered(_ rows: [WatchProgress], _ mode: ContinueWatchingSortMode) -> [WatchProgress] {
+        let byRecency = rows.sorted { ($0.updatedAt, $0.id) > ($1.updatedAt, $1.id) }
+        switch mode {
+        case .recentlyWatched: return byRecency
+        case .streamingStyle: return byRecency.filter(\.isStarted) + byRecency.filter { !$0.isStarted }
+        }
+    }
+
+    struct Derived: Sendable {
+        var entries: [WatchProgress] = []
+        var counts: [String: Int] = [:]
+        var finished: Set<String> = []
+        var missing: [(id: String, type: String)] = []
+        var series: [(id: String, type: String)] = []
+    }
+
+    /// The list from the stores' contents, off the main thread.
+    nonisolated static func derive(rows: [WatchProgress], marks: [WatchedItem], removed: Set<String>,
+                                   lists: [String: MetaItem], now: Date) -> Derived {
+        var out = Derived()
+        let windowStart = now.addingTimeInterval(-nextUpWindow)
+        var rowsByShow: [String: [WatchProgress]] = [:]
+        for row in rows { rowsByShow[row.metaID, default: []].append(row) }
+        var marksByShow: [String: [SeasonEpisode: Date]] = [:]
+        var lastMark: [String: Date] = [:]
+        var markType: [String: String] = [:]
+        for mark in marks {
+            guard let season = mark.season, let episode = mark.episode else { continue }
+            marksByShow[mark.contentID, default: [:]][SeasonEpisode(season: season, episode: episode)] = mark.watchedAt
+            lastMark[mark.contentID] = max(lastMark[mark.contentID] ?? .distantPast, mark.watchedAt)
+            markType[mark.contentID] = mark.contentType
+        }
+        // Shows with an unfinished row, and shows watched lately.
+        var shows = Set(rows.filter { !$0.isFinished }.map(\.metaID))
+        for (id, at) in lastMark where at >= windowStart && !removed.contains(id) { shows.insert(id) }
+
+        for id in shows {
+            let showRows = rowsByShow[id] ?? []
+            let unfinished = showRows.filter { !$0.isFinished }
+            let latestRow = unfinished.max { ($0.updatedAt, $0.id) < ($1.updatedAt, $1.id) }
+            let showMarks = marksByShow[id] ?? [:]
+            let isSeries = showRows.contains { $0.season != nil } || !showMarks.isEmpty
+            guard isSeries else {
+                if let latestRow { out.entries.append(latestRow) }
+                continue
+            }
+            let type = showRows.first?.type ?? markType[id] ?? "series"
+            out.series.append((id, type))
+            let watchedAt = { (season: Int, episode: Int?) -> Date? in
+                episode.flatMap { showMarks[SeasonEpisode(season: season, episode: $0)] }
+            }
+            let lastActivity = max(lastMark[id] ?? .distantPast, showRows.map(\.updatedAt).max() ?? .distantPast)
+            guard let meta = lists[id] else {
+                // The list not in yet: the row as it is, unless watched past
+                // since; asked for.
+                out.missing.append((id, type))
+                if let latestRow, let season = latestRow.season, let episode = latestRow.episode,
+                   !showMarks.contains(where: { $0.key >= SeasonEpisode(season: season, episode: episode)
+                       && $0.value > latestRow.updatedAt }) {
+                    out.entries.append(latestRow)
+                }
+                continue
+            }
+            let all = SeriesEpisodes.inPlayOrder(meta)
+            let count = newEpisodeCount(all, marks: showMarks, rows: showRows, now: now)
+            if count > 0 { out.counts[id] = count }
+            let aired = all.filter { ($0.season ?? 0) > 0 && ($0.airedDate.map { $0 <= now } ?? true) }
+            if !aired.isEmpty, aired.allSatisfy({ watchedAt($0.season ?? 0, $0.episode) != nil }) {
+                out.finished.insert(id)
+            }
+            let next = SeriesEpisodes.upNext(in: all, rows: showRows, watchedAt: watchedAt)
+            // A row whose episode the list doesn't number (another
+            // numbering), newer than every mark: still what you're watching.
+            if case .resume = next {} else if let latestRow, latestRow.updatedAt > lastMark[id] ?? .distantPast,
+               !all.contains(where: { $0.season == latestRow.season && $0.episode == latestRow.episode }) {
+                out.entries.append(stamped(latestRow, count))
+                continue
+            }
+            switch next {
+            case .resume(_, let row):
+                out.entries.append(stamped(row, count))
+            case .start(let episode):
+                guard !removed.contains(id), lastActivity >= windowStart else { continue }
+                out.entries.append(nextRow(meta: meta, id: id, episode: episode, lastActivity: lastActivity,
+                                           count: count, now: now))
+            case nil:
+                break
+            }
+        }
+        return out
+    }
+
+    private nonisolated static func stamped(_ row: WatchProgress, _ count: Int) -> WatchProgress {
+        var copy = row
+        copy.newEpisodeCount = count
+        return copy
+    }
+
+    /// The card for an episode not started: dated by the show's last
+    /// activity, or the day it aired when that's later (newly out, it comes
+    /// up front).
+    private nonisolated static func nextRow(meta: MetaItem, id: String, episode: MetaVideo, lastActivity: Date,
+                                            count: Int, now: Date) -> WatchProgress {
+        var episodeID = episode.id
+        if id.hasPrefix("tt"), let s = episode.season, let e = episode.episode {
+            episodeID = ShowParts.videoID(id, season: s, episode: e)
+        }
+        var availableAt = lastActivity
+        if let aired = episode.airedDate, aired > lastActivity, aired <= now { availableAt = aired }
+        return WatchProgress(
+            id: episodeID, metaID: id, type: "series", name: meta.name,
+            poster: meta.poster, background: meta.background, logo: meta.logo,
+            season: episode.season, episode: episode.episode, episodeTitle: episode.title,
+            episodeThumbnail: episode.thumbnail,
+            positionSeconds: 0, durationSeconds: 1, streamURL: nil, updatedAt: availableAt,
+            newEpisodeCount: count,
+            airsAt: episode.hasAired ? nil : (episode.airedDate ?? .distantFuture)
+        )
+    }
+
+    /// Episodes ahead of the furthest one reached (watched or started),
+    /// aired since you started the show: a back catalogue isn't being
+    /// behind, nor is the episode you're in. No air date: not counted.
+    private nonisolated static func newEpisodeCount(_ all: [MetaVideo], marks: [SeasonEpisode: Date],
+                                                   rows: [WatchProgress], now: Date) -> Int {
+        var reached = Set(marks.keys)
+        for row in rows { if let s = row.season, let e = row.episode { reached.insert(SeasonEpisode(season: s, episode: e)) } }
+        guard let startedAt = (Array(marks.values) + rows.map(\.updatedAt)).min(), !reached.isEmpty else { return 0 }
+        var furthest: SeasonEpisode?
+        for episode in all {
+            guard let s = episode.season, let e = episode.episode,
+                  let aired = episode.airedDate, aired <= now else { continue }
+            let point = SeasonEpisode(season: s, episode: e)
+            if reached.contains(point), furthest.map({ point > $0 }) ?? true { furthest = point }
+        }
+        guard let furthest else { return 0 }
+        return all.reduce(into: 0) { total, episode in
+            guard let s = episode.season, let e = episode.episode, SeasonEpisode(season: s, episode: e) > furthest,
+                  let aired = episode.airedDate, aired > startedAt, aired <= now else { return }
+            total += 1
         }
     }
 }

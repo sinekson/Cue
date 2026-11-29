@@ -14,7 +14,6 @@ struct FixedFocusRows: UIViewControllerRepresentable {
     let featuredRowID: String
     let continueRowID: String
     let active: Bool
-    let progress: [String: WatchProgress]
     /// Placeholders while the page's content loads (`placeholderRows`):
     /// drawn, but out of focus's way; focus goes in once the content's in.
     var placeholder = false
@@ -242,8 +241,6 @@ struct FixedFocusRows: UIViewControllerRepresentable {
         // transparent SwiftUI layer alone doesn't guarantee that) —
         // `setActive`.
         if controller.isViewLoaded { controller.setActive(active) }
-        let progressChanged = controller.progress != progress
-        controller.progress = progress
         if controller.isPlaceholder, !placeholder, controller.isViewLoaded, !PageFade.shared.covering {
             // The content takes over the placeholders: one fade, the page.
             UIView.transition(with: controller.view, duration: Motion.fadeDuration,
@@ -253,9 +250,6 @@ struct FixedFocusRows: UIViewControllerRepresentable {
         } else {
             controller.update(rows)
         }
-        // The same titles with new positions don't reload: the visible cards
-        // take them here.
-        if progressChanged, controller.isViewLoaded { controller.showProgress() }
         controller.setPlaceholder(placeholder)
         if let command { controller.run(command) }
         controller.billboardOverlayHeight = billboardOverlayHeight
@@ -498,13 +492,6 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
     /// Continue Watching: landscape cards (no growing, no fixed box — the
     /// focused card itself sits at the spot), Select resumes.
     var continueRowID = ""
-    var progress: [String: WatchProgress] = [:]
-
-    func showProgress() {
-        for case let cell as FixedFocusRowCell in outer.visibleCells where isContinue(cell.rowIndex) {
-            cell.showProgress()
-        }
-    }
 
     func isContinue(_ rowIndex: Int) -> Bool {
         rows.indices.contains(rowIndex) && rows[rowIndex].id == continueRowID
@@ -1643,7 +1630,7 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
         let row = rows[rowIndex]
         let item = row.items[itemIndex]
         if isContinue(rowIndex) {
-            guard let onContinueMenu, let entry = progress[item.id] else { return nil }
+            guard let onContinueMenu, let entry = row.progress[item.id] else { return nil }
             // Its own, short (the title's entries are in Details): play
             // (Start Over only once started; Select resumes), Go to, the
             // mark, the removal last (red: no menu brings it back).
@@ -2611,7 +2598,8 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
             onOpenDetails(item)
         } else if isFeatured(rowIndex) {
             onSelectFeatured(item)
-        } else if isContinue(rowIndex), let entry = progress[item.id] {
+        } else if isContinue(rowIndex), rows.indices.contains(rowIndex),
+                  let entry = rows[rowIndex].progress[item.id] {
             onResume(entry)
         } else {
             onSelect(item)
@@ -4059,16 +4047,6 @@ final class FixedFocusRowCell: UICollectionViewCell, UICollectionViewDataSource,
         title.attributedText = line
     }
 
-    func showProgress() {
-        guard let row, let controller else { return }
-        func entry(_ index: Int) -> WatchProgress? {
-            row.items.indices.contains(index) ? controller.progress[row.items[index].id] : nil
-        }
-        for case let card as FixedFocusDestinationCell in destinationStrip?.visibleCells ?? [] {
-            if let progress = entry(card.itemIndex) { card.showProgress(progress) }
-        }
-    }
-
     func configure(rowIndex: Int, controller: FixedFocusRowsController) {
         self.rowIndex = rowIndex
         self.controller = controller
@@ -4204,6 +4182,14 @@ final class FixedFocusRowCell: UICollectionViewCell, UICollectionViewDataSource,
         }
         shownRow = (row.id, row.contentKey)
         let index = min(selectedIndex, max(row.items.count - 1, 0))
+        // The cards that stay but show something new (a picture, a
+        // Continue Watching entry): redrawn in place after the slide.
+        let was = Dictionary(zip(old.items.map(\.id), old.contentKey), uniquingKeysWith: { a, _ in a })
+        let redraw = zip(row.items.indices, row.contentKey).compactMap { index, key -> IndexPath? in
+            let id = row.items[index].id
+            guard let before = was[id], before != key else { return nil }
+            return IndexPath(item: index, section: 0)
+        }
         FixedFocusMotion.run(duration: Motion.moveDuration, animations: { [weak self] in
             cv.performBatchUpdates {
                 cv.deleteItems(at: removed)
@@ -4212,6 +4198,9 @@ final class FixedFocusRowCell: UICollectionViewCell, UICollectionViewDataSource,
             self?.aim(index, animated: false)
             cv.layoutIfNeeded()
         }, completion: { _ in })
+        let visible = Set(cv.indexPathsForVisibleItems)
+        let shown = redraw.filter(visible.contains)
+        if !shown.isEmpty { cv.reconfigureItems(at: shown) }
         return true
     }
 
@@ -4358,7 +4347,7 @@ final class FixedFocusRowCell: UICollectionViewCell, UICollectionViewDataSource,
             let item = row.items[indexPath.item]
             cell.configure(item, subtitle: row.subtitles[item.id], index: indexPath.item, rowCell: self,
                            card: controller.destinationCard(rowIndex),
-                           progress: controller.isContinue(rowIndex) ? controller.progress[item.id] : nil,
+                           progress: controller.isContinue(rowIndex) ? row.progress[item.id] : nil,
                            // The episode rows' state by title: not Continue Watching's (its own progress).
                            cardState: controller.isLandscape(rowIndex) && !controller.isContinue(rowIndex)
                                ? controller.cardStates[item.id] : nil,

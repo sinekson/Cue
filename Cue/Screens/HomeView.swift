@@ -52,8 +52,15 @@ struct HomeRow: Identifiable {
         return out
     }
 
-    /// What a row shows, to tell whether it changed: each title and its art.
-    var contentKey: [String] { items.map { "\($0.id)|\(art[$0.id] ?? $0.background ?? "")" } }
+    /// What a row shows, to tell whether it changed: each title and its art,
+    /// and Continue Watching's entry (its episode, where it's at).
+    var contentKey: [String] {
+        items.map { item in
+            "\(item.id)|\(art[item.id] ?? item.background ?? "")" + (progress[item.id].map { entry in
+                "|\(entry.id)|\(Int(entry.positionSeconds))|\(entry.newEpisodeCount ?? 0)|\(entry.airsAt?.timeIntervalSince1970 ?? 0)"
+            } ?? "")
+        }
+    }
 
     let id: String
     let title: String
@@ -84,6 +91,9 @@ struct HomeRow: Identifiable {
     /// The titles next in line (`CueRows.Row.spare`): Hide Watched refills
     /// from them.
     var spare: [MetaItem] = []
+    /// Continue Watching: each card's entry, by title id (what Select, the
+    /// hold menu and the card's state act on).
+    var progress: [String: WatchProgress] = [:]
 
     /// The episode rows' state lines, as Continue Watching's: "S2:E5" and
     /// its day ("Today", "Yesterday", the weekday within a week, else the
@@ -149,13 +159,6 @@ struct HomeRow: Identifiable {
     /// Shown on Home (rows saved before Movies and Series went say which).
     var onHome: Bool { tabs.map { $0.contains("home") } ?? true }
 
-}
-
-private extension Sequence where Element == WatchedItem {
-    func deduplicatedByContentID() -> [WatchedItem] {
-        var seen = Set<String>()
-        return filter { seen.insert($0.contentID).inserted }
-    }
 }
 
 @MainActor
@@ -450,23 +453,8 @@ struct HomeView: View {
     /// The deferred `onContentReady` nudge from `reload()`. Held so a repeat
     /// reload or a teardown can cancel it instead of firing into a gone view.
     @State private var contentReadyTask: Task<Void, Never>?
-    @State private var nextUpContinueItems: [WatchProgress] = []
-    /// Coarse wall-clock tick. Air dates are day-granular, so a newly aired
-    /// episode only becomes eligible when the DAY changes — nothing else in the
-    /// stores moves at midnight. Bumping this on the hour is enough to notice
-    /// the rollover and re-run the Next Up refresh (see `nextUpRefreshKey`).
-    @State private var clockTick = Date()
-    /// Continue Watching rows the viewer has moved past (see
-    /// `supersededContinueRows`), by `continueRowStamp`. Their show gets a
-    /// Next Up card instead.
-    @State private var supersededContinueRows: Set<String> = []
-    /// metaID → how many episodes have aired since the viewer started that
-    /// show and are still unwatched. Drives the green "+N" badge. Covers shows
-    /// with a real progress row too, not just the synthesised Next Up cards.
-    @State private var newEpisodeCounts: [String: Int] = [:]
-    /// Shows with every aired episode watched (of the shows Next Up looks
-    /// at) — left out of the rows with Hide watched titles.
-    @State private var finishedShows: Set<String> = []
+    /// Continue Watching, as every screen has it (`ContinueWatching`).
+    @ObservedObject private var continueWatching = ContinueWatching.shared
     @AppStorage(HomeHideWatched.key) private var hideWatched = false
     @ObservedObject private var stills = EpisodePictures.shared
 
@@ -476,10 +464,10 @@ struct HomeView: View {
     /// 9s DURING playback, real decode/memory contention on the 2–3 GB boxes.
     @State private var isVisible = true
 
-    /// Continue Watching as a spotlight row, plus the progress entry behind
-    /// each of its titles (so Select can resume exactly where you stopped).
-    private var spotlightContinue: (row: HomeRow, progress: [String: WatchProgress])? {
-        let entries = mergedContinueItems()
+    /// Continue Watching as a spotlight row, the entry behind each of its
+    /// titles in it (so Select can resume exactly where you stopped).
+    private var spotlightContinue: HomeRow? {
+        let entries = continueWatching.entries
         guard !entries.isEmpty else { return nil }
         var progress: [String: WatchProgress] = [:]
         var items: [MetaItem] = []
@@ -498,9 +486,11 @@ struct HomeView: View {
                 genres: base.genres, cast: base.cast, videos: base.videos
             ))
         }
-        return (HomeRow(id: Spotlight.continueRowID,
-                        title: "Continue Watching", items: items),
-                progress)
+        // Its entries travel in the row: a row held while focus is in it
+        // keeps the entries it shows (`HomeRow.progress`).
+        var row = HomeRow(id: Spotlight.continueRowID, title: "Continue Watching", items: items)
+        row.progress = progress
+        return row
     }
     
     /// Cue's rows that go on Home.
@@ -544,7 +534,7 @@ struct HomeView: View {
                 || row.id == Self.libraryRowID
                 || row.shape == .ranked { return row }
             let unwatched = { (item: MetaItem) -> Bool in
-                item.isSeries ? !finishedShows.contains(item.id) : !watched.isWatched(contentID: item.id)
+                item.isSeries ? !continueWatching.finishedShows.contains(item.id) : !watched.isWatched(contentID: item.id)
             }
             var items = row.items.filter(unwatched)
             if items.count < row.items.count {
@@ -594,14 +584,13 @@ struct HomeView: View {
             // Animation movement to the fixed box. Continue Watching, then
             // Saved for Later (the library), then the catalogs — on Movies /
             // Series, filtered to that type.
-            let shownRows = homeRows(featuredRow, cw?.row)
+            let shownRows = homeRows(featuredRow, cw)
             // Their pictures kept on disk over everything else.
             let _ = ImageCache.shared.protectHome(HomeRow.pictures(shownRows))
             HomeUIKitView(rows: shownRows,
                           featuredRowID: Spotlight.featuredRowID,
                           active: active,
                           continueRowID: Spotlight.continueRowID,
-                          progress: cw?.progress ?? [:],
                           billboardReasons: Dictionary(picks.compactMap { pick in
                               pick.reason.map { (pick.id, $0) }
                           }, uniquingKeysWith: { first, _ in first }),
@@ -659,19 +648,8 @@ struct HomeView: View {
         }
         // Another profile: its rows.
         .onChange(of: viewModel.reloadRequest) { _, _ in scheduleReload() }
-        .task(id: nextUpRefreshKey) { await refreshNextUpContinueItems() }
         .task(id: continueStillsKey) {
-            await stills.load(mergedContinueItems())
-        }
-        // Hourly clock nudge so the day bucket in `nextUpRefreshKey` notices a
-        // midnight rollover while Home is left open. The key only changes once
-        // per day, so this does NOT re-run the Next Up fetch every hour.
-        .task {
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 3_600_000_000_000)
-                guard !Task.isCancelled else { return }
-                clockTick = Date()
-            }
+            await stills.load(continueWatching.entries)
         }
     }
 
@@ -705,398 +683,6 @@ struct HomeView: View {
         onContentReady()
     }
 
-    private var nextUpRefreshKey: String {
-        // CHEAP. This is a `.task(id:)` key recomputed on every Home body
-        // pass; it used to sort-and-join the full watch history (a ~100KB
-        // string after a Trakt import) plus a full Continue Watching sort,
-        // twice over per invalidation. An order-insensitive hash of the same
-        // inputs changes exactly when they do, for a few microseconds.
-        var watchedHash = 0, progressHash = 0, dismissedHash = 0
-        for key in watched.items.keys { watchedHash ^= key.hashValue }
-        for item in progressStore.continueWatching(sortMode: .recentlyWatched) {
-            progressHash ^= item.id.hashValue &+ Int(item.positionSeconds)
-        }
-        for show in progressStore.dismissedNextUpShows { dismissedHash ^= show.hashValue }
-        // Day bucket: an episode "becomes available" on its air DATE, which is
-        // invisible to every store. Without this the row only recomputed when
-        // something else changed, so a new episode that aired while the app sat
-        // open (or overnight) stayed absent until the next launch.
-        let dayBucket = Int(clockTick.timeIntervalSince1970 / 86_400)
-        return "\(watchedHash)#\(progressHash)#\(dismissedHash)#\(dayBucket)"
-    }
-
-    private func mergedContinueItems() -> [WatchProgress] {
-        let sortMode = homeCatalogSettings.continueWatchingSortMode
-        // By stamp, not by show: a row saved AFTER the judgement (the viewer
-        // went back to that episode) is shown at once, without waiting for the
-        // refresh to re-judge it.
-        let active = progressStore.continueWatching(sortMode: sortMode)
-            .filter { !supersededContinueRows.contains(Self.continueRowStamp($0)) }
-        let activeMetaIDs = Set(active.map(\.metaID))
-        // Also filtered here, not only in the async refresh: `removeShow` on a
-        // synthesised card has no progress rows to delete, so the card would sit
-        // on screen until the refresh re-ran — and that does up to twenty
-        // sequential metadata fetches first.
-        let additions = nextUpContinueItems.filter {
-            !activeMetaIDs.contains($0.metaID)
-                && !progressStore.dismissedNextUpShows.contains($0.metaID)
-        }
-        // Synthesised Next Up rows already carry their count; stamp the ones
-        // with a real progress row here. Doing it on the row (rather than
-        // passing the map down) keeps `ContinueWatchingCell`'s Equatable
-        // comparison honest — the card re-renders when the number changes.
-        let stamped = active.map { row -> WatchProgress in
-            guard let count = newEpisodeCounts[row.metaID] else { return row }
-            var copy = row
-            copy.newEpisodeCount = count
-            return copy
-        }
-        // Next Up cards take their place by recency — each is dated by the
-        // show's last watched episode — instead of queueing behind every
-        // in-progress row. Appended, a show whose episode had just been
-        // finished sat after the show watched the day before, so leaving the
-        // player put the PREVIOUS show at the front. The reference Nuvio client
-        // sorts the two kinds together the same way.
-        return Self.continueOrder(stamped + additions, sortMode: sortMode)
-    }
-
-    /// `ProgressStore.continueWatching(sortMode:)`'s ordering, applied to the
-    /// row once Next Up cards have joined it: newest first on (timestamp, id),
-    /// and for Streaming style the mid-episode titles ahead of the rest.
-    private nonisolated static func continueOrder(
-        _ rows: [WatchProgress], sortMode: ContinueWatchingSortMode
-    ) -> [WatchProgress] {
-        let byRecency = rows.sorted { ($0.updatedAt, $0.id) > ($1.updatedAt, $1.id) }
-        switch sortMode {
-        case .recentlyWatched:
-            return byRecency
-        case .streamingStyle:
-            return byRecency.filter(\.isStarted) + byRecency.filter { !$0.isStarted }
-        }
-    }
-
-    /// Identifies one version of a row: its key and when it was written.
-    private nonisolated static func continueRowStamp(_ row: WatchProgress) -> String {
-        "\(row.id)|\(row.updatedAt.timeIntervalSinceReferenceDate)"
-    }
-
-    /// The Continue Watching rows the viewer has moved PAST: an episode at or
-    /// after the row's own was marked watched after the row was last written.
-    ///
-    /// The row keeps one card per show — its newest unfinished episode — and a
-    /// finished episode's row is retired. So finishing S2E2 handed the card to
-    /// whatever older row the show still had, S2E1 at twenty seconds or S1E3
-    /// half-watched weeks ago, and Continue Watching went BACK instead of on to
-    /// S2E3; the furthest-episode rule never ran, because a show with any
-    /// unfinished row gets no Next Up card. A row newer than every such mark is
-    /// the viewer going back to it on purpose, and stays.
-    private nonisolated static func supersededContinueRows(
-        _ rows: [WatchProgress], watched: [WatchedItem]
-    ) -> Set<String> {
-        let episodic = rows.filter { $0.season != nil && $0.episode != nil }
-        guard !episodic.isEmpty else { return [] }
-        let shows = Set(episodic.map(\.metaID))
-        var marks: [String: [(season: Int, episode: Int, at: Date)]] = [:]
-        for item in watched where shows.contains(item.contentID) {
-            guard let season = item.season, let episode = item.episode else { continue }
-            marks[item.contentID, default: []].append((season, episode, item.watchedAt))
-        }
-        var superseded: Set<String> = []
-        for row in episodic {
-            guard let season = row.season, let episode = row.episode,
-                  let showMarks = marks[row.metaID] else { continue }
-            if showMarks.contains(where: { ($0.season, $0.episode) >= (season, episode) && $0.at > row.updatedAt }) {
-                superseded.insert(continueRowStamp(row))
-            }
-        }
-        return superseded
-    }
-
-    /// One show this pass needs metadata for.
-    ///
-    /// Two kinds, fetched together in a single bounded pass: shows that are
-    /// ALREADY in Continue Watching (metadata is needed only to count their
-    /// new episodes) and shows the viewer has watched but has no progress row
-    /// for (which additionally get a synthesised Next Up card).
-    /// A show gets a Next Up card only if an episode was watched this recently.
-    private static let nextUpWindow: TimeInterval = 30 * 24 * 60 * 60
-
-    private struct NextUpTarget {
-        let contentID: String
-        let contentType: String
-        let lastWatchedAt: Date
-        let wantsCard: Bool
-    }
-
-    private func refreshNextUpContinueItems() async {
-        let allActiveRows = progressStore.continueWatching(sortMode: homeCatalogSettings.continueWatchingSortMode)
-        let superseded = Self.supersededContinueRows(allActiveRows, watched: Array(watched.items.values))
-        // Published before any fetch below. A stale row that stayed up while
-        // up to twenty shows' metadata loaded WAS the wrong-episode card; for
-        // that moment the show simply has no card until its Next Up is ready.
-        if superseded != supersededContinueRows { supersededContinueRows = superseded }
-        // A superseded show counts as having no progress row, so it gets a
-        // synthesised Next Up card like any other watched show.
-        let activeRows = allActiveRows.filter { !superseded.contains(Self.continueRowStamp($0)) }
-        let activeMetaIDs = Set(activeRows.map(\.metaID))
-        // Series already on the row. No card is synthesised for these — they
-        // have a real progress row — but they still need their episode list so
-        // the "+N new episodes" badge can be computed for them.
-        let activeSeries = activeRows
-            .filter { $0.season != nil && ($0.type == "series" || $0.type == "tv") }
-            .prefix(20)
-            .map { NextUpTarget(contentID: $0.metaID, contentType: $0.type,
-                                lastWatchedAt: $0.updatedAt, wantsCard: false) }
-
-        // Only shows watched within `nextUpWindow`: old history, bulk marks
-        // and imports aren't what you're watching (a removal here stays on
-        // this device, so fewer cards is the fix, not a synced list).
-        let windowStart = Date().addingTimeInterval(-Self.nextUpWindow)
-        let watchedSeries = watched.items.values
-            .filter { ($0.contentType == "series" || $0.contentType == "tv") && $0.season != nil && $0.episode != nil }
-            .sorted { $0.watchedAt > $1.watchedAt }
-            .deduplicatedByContentID()
-            .filter { $0.watchedAt >= windowStart }
-            .filter { !activeMetaIDs.contains($0.contentID) }
-            // Removed from Continue Watching means removed, including the
-            // synthesised suggestion that would otherwise replace the card.
-            .filter { !progressStore.dismissedNextUpShows.contains($0.contentID) }
-            .prefix(20)
-            .map { NextUpTarget(contentID: $0.contentID, contentType: $0.contentType,
-                                lastWatchedAt: $0.watchedAt, wantsCard: true) }
-
-        let targets = activeSeries + watchedSeries
-        // When the viewer first STARTED each show, and how far they have got.
-        // Built once, off the per-show loop, from data that already syncs
-        // everywhere (see `startedWatchingByShow`).
-        let startedAt = startedWatchingByShow()
-        let reached = reachedEpisodesByShow()
-
-        // Bounded-concurrent, not serial. These are full-series metadata
-        // responses — among the largest payloads in the app — and fetching up to
-        // twenty of them one after another meant ten to twenty seconds on a cold
-        // cache before a single Next Up card appeared. `boundedConcurrentMap`
-        // preserves order, and the result is re-sorted below anyway.
-        let fetched = await boundedConcurrentMap(
-            targets, limit: AddonSweepLimits.catalogs
-        ) { target -> (meta: MetaItem, target: NextUpTarget)? in
-            guard let addon = addonManager.metaAddon(for: target.contentType, id: target.contentID),
-                  let meta = try? await StremioAPI.meta(
-                      addon: addon, type: target.contentType, id: target.contentID
-                  )
-            else { return nil }
-            return (meta, target)
-        }
-        // The episode walking below is pure computation over the fetched
-        // metas — up to 40 FULL series' episode lists, each walked several
-        // times with per-episode date parses. Snapshot what it needs from the
-        // main-actor stores (cheap: a key set), then run it
-        // detached; only the publish hops back. On an A8 this loop used to be
-        // hundreds of milliseconds ON the main actor at every launch and
-        // after every watched/progress mutation.
-        let watchedKeys = Set(watched.items.keys)
-        let entries = fetched.compactMap { $0 }
-        let (rows, counts, finished) = await Task.detached(priority: .userInitiated) {
-            var rows: [WatchProgress] = []
-            var counts: [String: Int] = [:]
-            var finished: Set<String> = []
-            for entry in entries {
-                // Keyed by the CANONICAL id the watch/progress stores use, not
-                // the id the meta addon echoed back — a fallback meta addon can
-                // answer with its own scheme (tvdb:, anidb:…), and rows/badges
-                // keyed by that never matched the stores (badge missing) and
-                // resumed into a sources page no stream addon claims.
-                let contentID = entry.target.contentID
-                let count = Self.newEpisodeCount(in: entry.meta,
-                                                 startedAt: startedAt[contentID],
-                                                 reached: reached[contentID] ?? [])
-                if count > 0 { counts[contentID] = count }
-                if entry.target.wantsCard,
-                   Self.isFinished(entry.meta, contentID: contentID, watchedKeys: watchedKeys) {
-                    finished.insert(contentID)
-                }
-                guard entry.target.wantsCard,
-                      let next = Self.nextUpEpisode(in: entry.meta, contentID: contentID,
-                                                    watchedKeys: watchedKeys) else { continue }
-                rows.append(Self.nextUpProgress(meta: entry.meta, contentID: contentID, episode: next,
-                                                lastWatchedAt: entry.target.lastWatchedAt,
-                                                newEpisodeCount: count))
-            }
-            return (rows, counts, finished)
-        }.value
-        if !Task.isCancelled {
-            nextUpContinueItems = rows
-            newEpisodeCounts = counts
-            if finished != finishedShows { finishedShows = finished }
-        }
-    }
-
-    /// metaID → when this viewer first watched anything of that title.
-    ///
-    /// Derived rather than stored, from the two things that already sync
-    /// everywhere: watch history and stored playback positions. That is what
-    /// makes the badge agree across devices without a new synced field — and
-    /// it means an imported history, which carries each episode's ORIGINAL watch time, gives the true start
-    /// date rather than the import date.
-    private func startedWatchingByShow() -> [String: Date] {
-        var out: [String: Date] = [:]
-        for item in watched.items.values {
-            if let existing = out[item.contentID], existing <= item.watchedAt { continue }
-            out[item.contentID] = item.watchedAt
-        }
-        for row in progressStore.items.values {
-            if let existing = out[row.metaID], existing <= row.updatedAt { continue }
-            out[row.metaID] = row.updatedAt
-        }
-        return out
-    }
-
-    /// metaID → every episode the viewer has reached, watched or merely
-    /// started. "Reached" deliberately includes a part-watched episode: the
-    /// one you are in the middle of is not something you are behind on.
-    ///
-    /// A SET rather than a single furthest point, because the furthest point
-    /// has to be resolved against AIR DATES, which only the metadata knows —
-    /// see `newEpisodeCount`.
-    private func reachedEpisodesByShow() -> [String: Set<SeasonEpisode>] {
-        var out: [String: Set<SeasonEpisode>] = [:]
-        func offer(_ id: String, _ season: Int?, _ episode: Int?) {
-            guard let season, let episode else { return }
-            out[id, default: []].insert(SeasonEpisode(season: season, episode: episode))
-        }
-        for item in watched.items.values { offer(item.contentID, item.season, item.episode) }
-        for row in progressStore.items.values { offer(row.metaID, row.season, row.episode) }
-        return out
-    }
-
-    /// How many episodes are waiting AHEAD of the viewer that aired after they
-    /// started the show.
-    ///
-    /// Two conditions, and both are load-bearing:
-    ///
-    /// * **After the furthest episode they have reached.** Counting every
-    ///   unwatched episode would include the one they are 60% of the way
-    ///   through, so a show you are actively keeping up with would claim you
-    ///   were behind on it.
-    /// * **Aired after they started the show.** Working through a back
-    ///   catalogue is not being behind, and without this a series that
-    ///   finished years ago would sit at a permanent "+49" from the moment
-    ///   someone started episode one.
-    ///
-    /// An episode with no known air date is skipped rather than assumed new.
-    private nonisolated static func newEpisodeCount(in meta: MetaItem, startedAt: Date?,
-                                                    reached: Set<SeasonEpisode>) -> Int {
-        guard let startedAt, !reached.isEmpty else { return 0 }
-        let all = meta.playbackSeasons.flatMap { meta.episodesIncludingLinkedSpecials(season: $0) }
-        guard !all.isEmpty else { return 0 }
-        let now = Date()
-
-        // The furthest episode reached that has ACTUALLY AIRED. Unaired
-        // episodes are excluded from this even when they carry a watched row:
-        // an episode that has not been broadcast cannot have been watched, and
-        // "Mark Season Watched" used to stamp every episode a season lists,
-        // including next month's finale. Taking those at face value pinned the
-        // furthest point at the end of the season, so the show could never
-        // report a new episode again.
-        var furthest: SeasonEpisode?
-        for episode in all {
-            guard let season = episode.season, let number = episode.episode else { continue }
-            guard let aired = episode.airedDate, aired <= now else { continue }
-            let point = SeasonEpisode(season: season, episode: number)
-            guard reached.contains(point) else { continue }
-            if furthest == nil || point > furthest! { furthest = point }
-        }
-        guard let furthest else { return 0 }
-
-        return all.reduce(into: 0) { total, episode in
-            guard let season = episode.season, let number = episode.episode else { return }
-            guard SeasonEpisode(season: season, episode: number) > furthest else { return }
-            guard let aired = episode.airedDate, aired > startedAt, aired <= now else { return }
-            total += 1
-        }
-    }
-
-    /// Every aired episode watched (specials left out); none known: not.
-    private nonisolated static func isFinished(_ meta: MetaItem, contentID: String,
-                                               watchedKeys: Set<String>) -> Bool {
-        let now = Date()
-        let aired = (meta.videos ?? []).filter { ($0.season ?? 0) > 0 && ($0.airedDate.map { $0 <= now } ?? true) }
-        guard !aired.isEmpty else { return false }
-        return aired.allSatisfy {
-            watchedKeys.contains(WatchedItem.key(contentID: contentID, season: $0.season ?? 0, episode: $0.episode))
-        }
-    }
-
-    private nonisolated static func nextUpEpisode(in meta: MetaItem, contentID: String,
-                                                  watchedKeys: Set<String>) -> MetaVideo? {
-        let all = meta.playbackSeasons.flatMap { meta.episodesIncludingLinkedSpecials(season: $0) }
-        guard !all.isEmpty else { return nil }
-
-        func isWatched(_ episode: MetaVideo) -> Bool {
-            // The canonical store id, not `meta.id` — a fallback meta addon
-            // can echo its own id scheme, and history is not keyed by that.
-            // (`watchedKeys` is a snapshot of the watched store's keys, taken
-            // on the main actor by the caller.)
-            watchedKeys.contains(WatchedItem.key(contentID: contentID,
-                                                 season: episode.season ?? 0,
-                                                 episode: episode.episode))
-        }
-        // Next up is the episode after the FURTHEST one watched: rewatching
-        // an older episode doesn't send you back.
-        if let furthestIndex = all.lastIndex(where: isWatched),
-           furthestIndex + 1 < all.endIndex {
-            return all[(furthestIndex + 1)...].first(where: \.isNextUpCandidate)
-        }
-
-        return all.first { !isWatched($0) && $0.isNextUpCandidate }
-    }
-
-    private nonisolated static func nextUpProgress(meta: MetaItem, contentID: String, episode: MetaVideo,
-                                                   lastWatchedAt: Date, newEpisodeCount: Int) -> WatchProgress {
-        // The canonical show id + a canonical episode key under it. Using the
-        // addon-echoed `meta.id`/`episode.id` made the synthesised row an
-        // identity no other store row (or stream addon) matched. Only tt ids
-        // take the `show:season:episode` form — exotic schemes (kitsu: …)
-        // shape their episode ids differently, so keep theirs.
-        var episodeID = episode.id
-        if contentID.hasPrefix("tt"), let s = episode.season, let e = episode.episode {
-            episodeID = ShowParts.videoID(contentID, season: s, episode: e)
-        }
-        // A Next Up episode that has AIRED since the viewer last watched the
-        // show is newly available and belongs near the top; one that had
-        // already aired before their last watch is just the next back-catalogue
-        // episode and keeps the show's own recency. Stamping with the air date
-        // (stable across refreshes, unlike `Date()`) floats the new episode up
-        // through `continueOrder`'s recency sort without reordering everything
-        // on every pass.
-        let lastWatched = lastWatchedAt
-        var availableAt = lastWatched
-        if let aired = episode.airedDate, aired > lastWatched, aired <= Date() {
-            availableAt = aired
-        }
-        return WatchProgress(
-            id: episodeID,
-            metaID: contentID,
-            type: "series",
-            name: meta.name,
-            poster: meta.poster,
-            background: meta.background,
-            logo: meta.logo,
-            season: episode.season,
-            episode: episode.episode,
-            episodeTitle: episode.title,
-            episodeThumbnail: episode.thumbnail,
-            positionSeconds: 0,
-            durationSeconds: 1,
-            streamURL: nil,
-            updatedAt: availableAt,
-            newEpisodeCount: newEpisodeCount,
-            // Not aired yet (with "Show unaired Next Up" on): when it airs,
-            // for the card's state line.
-            airsAt: episode.hasAired ? nil : (episode.airedDate ?? .distantFuture)
-        )
-    }
-
     // MARK: Rows
 
     /// Continue Watching card art: an episode's by the one rule
@@ -1111,7 +697,7 @@ struct HomeView: View {
     /// The episodes on Continue Watching, to look their stills up again
     /// when they change.
     private var continueStillsKey: String {
-        return mergedContinueItems().compactMap(EpisodePictures.key).joined(separator: ",")
+        return continueWatching.entries.compactMap(EpisodePictures.key).joined(separator: ",")
     }
 
     /// A hero-bar item for a Continue Watching entry. Progress rows only carry
@@ -1331,7 +917,6 @@ struct HomeUIKitView: View {
     let active: Bool
     /// The Continue Watching row's id (landscape cards, Select resumes).
     let continueRowID: String
-    let progress: [String: WatchProgress]
     /// Why each billboard title is there (see `BillboardPicks`).
     var billboardReasons: [String: BillboardReason] = [:]
     let onSelect: (MetaItem) -> Void
@@ -1423,7 +1008,6 @@ struct HomeUIKitView: View {
             ATVBackground()
             FixedFocusRows(rows: rows, featuredRowID: featuredRowID, continueRowID: continueRowID,
                            active: active,
-                           progress: progress,
                            // Episode rows: Continue Watching's cards.
                            landscapeRowIDs: Set(rows.filter { $0.shape == .episode }.map(\.id)),
                            // Every row: moving focus, its cards by its

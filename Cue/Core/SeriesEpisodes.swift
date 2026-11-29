@@ -131,50 +131,67 @@ enum SeriesEpisodes {
     }
 
     /// Every episode in playback order, season by season (as Details' row).
-    static func inPlayOrder(_ meta: MetaItem) -> [MetaVideo] {
+    nonisolated static func inPlayOrder(_ meta: MetaItem) -> [MetaVideo] {
         meta.playbackSeasons.flatMap { meta.episodesIncludingLinkedSpecials(season: $0) }
     }
 
-    /// The episode Play starts on a show (Details' Play, a card's menu).
-    ///
-    /// The in-progress episode touched MOST RECENTLY — the one Continue
-    /// Watching resumes — not the first in play order, and not one the viewer
-    /// has moved past: when an episode at or after it has been watched since,
-    /// Play goes on to the next-up episode below, as Home's row does
-    /// (`supersededContinueRows`). First in play order would offer "Resume
-    /// S1:E3" to someone who left S1E3 half-watched a month ago and has
-    /// finished every episode through S2E2 since.
-    static func playTarget(_ showID: String, in all: [MetaVideo], progress: ProgressStore,
-                           watched: WatchedStore) -> MetaVideo? {
+    /// What a show goes on with, one rule for Continue Watching's card and
+    /// Details' Play (2026-11-29; three copies of it disagreed): the episode
+    /// you're in the middle of — the unfinished one touched most recently —
+    /// unless an episode at or after it was watched since (you moved past
+    /// it); else the episode after the furthest watched (rewatching an older
+    /// one doesn't send you back), aired or airing within two weeks; none
+    /// watched, the first. Caught up: nil (a season skipped behind the
+    /// furthest doesn't count).
+    enum UpNext: Equatable {
+        case resume(MetaVideo, WatchProgress)
+        case start(MetaVideo)
+
+        var episode: MetaVideo {
+            switch self { case .resume(let episode, _), .start(let episode): episode }
+        }
+    }
+
+    /// `rows`: the show's progress rows; `watchedAt`: when an episode
+    /// (season, number) was marked watched, nil if never.
+    nonisolated static func upNext(in all: [MetaVideo], rows: [WatchProgress],
+                                   watchedAt: (Int, Int?) -> Date?) -> UpNext? {
         guard !all.isEmpty else { return nil }
-        var latest: (index: Int, progress: WatchProgress)?
-        for (index, ep) in all.enumerated() {
-            guard let p = progress.progress(for: ep.id), p.isStarted else { continue }
-            if let current = latest, (current.progress.updatedAt, current.progress.id) >= (p.updatedAt, p.id) { continue }
-            latest = (index, p)
+        var index: [SeasonEpisode: Int] = [:]
+        for (i, episode) in all.enumerated() {
+            guard let season = episode.season, let number = episode.episode else { continue }
+            let point = SeasonEpisode(season: season, episode: number)
+            if index[point] == nil { index[point] = i }
+        }
+        var latest: (index: Int, row: WatchProgress)?
+        for row in rows where row.positionSeconds > 0 && !row.isFinished {
+            guard let season = row.season, let number = row.episode,
+                  let i = index[SeasonEpisode(season: season, episode: number)] else { continue }
+            if let current = latest, (current.row.updatedAt, current.row.id) >= (row.updatedAt, row.id) { continue }
+            latest = (i, row)
         }
         if let latest {
-            let movedPast = all[latest.index...].contains { ep in
-                guard let mark = watched.items[WatchedItem.key(contentID: showID, season: ep.season ?? 0,
-                                                               episode: ep.episode)] else { return false }
-                return mark.watchedAt > latest.progress.updatedAt
+            let movedPast = all[latest.index...].contains { episode in
+                watchedAt(episode.season ?? 0, episode.episode).map { $0 > latest.row.updatedAt } ?? false
             }
-            if !movedPast { return all[latest.index] }
+            if !movedPast { return .resume(all[latest.index], latest.row) }
         }
+        let isWatched = { (episode: MetaVideo) in watchedAt(episode.season ?? 0, episode.episode) != nil }
+        if let furthest = all.lastIndex(where: isWatched) {
+            return all[(furthest + 1)...].first(where: \.isNextUpCandidate).map(UpNext.start)
+        }
+        return all.first { $0.isNextUpCandidate }.map(UpNext.start)
+    }
 
-        func isWatched(_ ep: MetaVideo) -> Bool {
-            watched.isWatched(contentID: showID, season: ep.season ?? 0, episode: ep.episode)
+    /// The episode Play starts on a show (Details' Play, a card's menu):
+    /// `upNext`, else (caught up) the first, to watch again.
+    static func playTarget(_ showID: String, in all: [MetaVideo], progress: ProgressStore,
+                           watched: WatchedStore) -> MetaVideo? {
+        let rows = progress.items.values.filter { $0.metaID == showID }
+        let next = upNext(in: all, rows: Array(rows)) { season, episode in
+            watched.items[WatchedItem.key(contentID: showID, season: season, episode: episode)]?.watchedAt
         }
-        // As Continue Watching: aired, or airing within two weeks.
-        let unwatched = all.filter { !isWatched($0) && $0.isNextUpCandidate }
-
-        // Next up = the episode right after the FURTHEST watched one.
-        if let furthestIndex = all.lastIndex(where: isWatched),
-           let next = all[(furthestIndex + 1)...].first(where: \.isNextUpCandidate) {
-            return next
-        }
-        if let firstUnwatched = unwatched.first { return firstUnwatched }
-        return all.first
+        return next?.episode ?? all.first
     }
 
     /// Seasons and episodes, specials (season 0) never counted.

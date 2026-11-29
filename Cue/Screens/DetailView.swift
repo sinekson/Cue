@@ -773,7 +773,7 @@ struct DetailView: View {
             rowsBackdrop
             let seasonIDs: Set<String> = [Self.episodesRowID]
             FixedFocusRows(rows: detailRows, featuredRowID: Self.billboardRowID, continueRowID: "",
-                           active: true, progress: [:],
+                           active: true,
                            // Episodes: landscape tiles (the collections' size —
                            // about 3½ in view), moving focus.
                            landscapeRowIDs: seasonIDs,

@@ -1008,11 +1008,32 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
 - **Progress**: under 30 s played in a session, nothing is saved (a Start Over
   keeps its old position). After that the real position, seeks included: to
   the device every 10 s, to Nuvio on the first save and every 30 s; both on
-  pause, leaving the app and exit. Finished at 95 %. Started means past 30 s
-  (`WatchProgress.isStarted`); "Up Next" only ever means unstarted.
-  Next Up cards (made from watched history) only for shows with an episode
-  watched in the last 30 days (`nextUpWindow`): removing one is kept on the
-  device only, Nuvio has no field for it (NuvioTV keeps it local too).
+  pause, leaving the app and exit. **Finished** (`WatchProgress.finishPoint`,
+  one rule for the store and the player, 2026-11-29): the credits
+  (IntroDB's outro), else an episode 2 min before its end, where the Next
+  Episode card comes up (never before 80 %), a film 95 %; leaving past it
+  counts (closing on the Next Episode card left "2m left"). Started means
+  past 30 s (`WatchProgress.isStarted`); "Up Next" only ever means unstarted.
+- **Continue Watching** (`ContinueWatching`, end of `ProgressStore.swift`,
+  rebuilt 2026-11-29): one list every screen reads (Home's row, its hold
+  menu and Select, the Top Shelf, the launch's stills). One card a show:
+  `SeriesEpisodes.upNext` (Details' Play's rule too): the unfinished episode
+  touched last unless one at or after it was watched since, else the one
+  after the furthest watched (aired or within two weeks), caught up none;
+  a film while unfinished. Next-episode cards only for shows with something
+  watched in 30 days (`nextUpWindow`). Made from the stores and the shows'
+  lists (`SeriesEpisodes.known`, fetched for what's missing, again hourly)
+  off the main thread, the changes of one action counted once: finishing
+  swaps the card for the next in one change. Each card's entry travels in
+  its row (`HomeRow.progress`), so a held row acts on what it shows. A
+  removal is one record per show (`removedShowIDs`, on the device, lifted
+  by watching it again); a finished episode is kept out by its watched mark
+  (`episodeWatchedAfter`); a pull leaves out what the sync is still
+  deleting (tombstones, a Next Up dismissal list and Home's own Next Up
+  pass were before). Each change to the log ("cw list (why)").
+  Cards never keep their index: they ask the collection view
+  (`liveIndex`): slid by an insert or removal, the hold menu acted on the
+  title that was there before and focus coming in didn't scroll the row.
 - **Nuvio sync** follows NuvioTV's schedule: a full pull at launch (the
   curtain waits on it), on coming back and on a tab switch (2.5 s settle, at
   most every 2 min, `openSyncFloor`), and every 15 min (`autoSyncInterval`;
