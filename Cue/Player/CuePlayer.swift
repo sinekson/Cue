@@ -3612,6 +3612,8 @@ final class PlayerController: UIViewController, UIGestureRecognizerDelegate {
     private var shelfOpen = false
     private var controlsShift: CGFloat = 0
     private var show: (meta: MetaItem, episodes: [MetaVideo])?
+    /// The show's TMDB seasons, for the shelf's pictures (`EpisodePicture`).
+    private var showExtras: [Int: [Int: TMDBService.EpisodeExtra]] = [:]
     private var showTask: Task<Void, Never>?
     /// An episode from the shelf, its link being found.
     private var episodeTask: Task<Void, Never>?
@@ -3888,7 +3890,7 @@ final class PlayerController: UIViewController, UIGestureRecognizerDelegate {
             note("no link played (\(tried.count) tried): the source list")
             let (meta, video, fromStart) = (meta, video, resume == nil)
             close()
-            SourcePicker.shared.open(meta, video, fromStart: fromStart)
+            SourcePicker.shared.open(meta, video, fromStart: fromStart, art: stageArt(video, backdrop: nil))
             PlayStage.shared.note = .allFailed(tried: tried.count)
             SourcePicker.shared.failed.formUnion(tried)
             return
@@ -4631,8 +4633,14 @@ final class PlayerController: UIViewController, UIGestureRecognizerDelegate {
         let (meta, current) = (meta, entry)
         nextTask = Task { [weak self] in
             let next = await PlayLauncher.shared.next(after: meta, video, current: current)
+            // The episode's picture as Details shows it (`EpisodePicture`).
             var picture: UIImage?
-            if let address = next?.video.thumbnail { picture = await Self.picture(address) }
+            if let next, let season = next.video.season, let episode = next.video.episode,
+               let address = await EpisodePictures.shared.picture(
+                   metaID: next.meta.id, type: next.meta.type, season: season, episode: episode,
+                   thumbnail: next.video.thumbnail, backdrop: next.meta.background) {
+                picture = await Self.picture(address)
+            }
             guard !Task.isCancelled else { return }
             self?.nextUp = next
             self?.nextPicture = picture
@@ -4874,7 +4882,33 @@ final class PlayerController: UIViewController, UIGestureRecognizerDelegate {
             let found = await PlayLauncher.shared.episodes(of: meta)
             guard !Task.isCancelled else { return }
             self?.show = found
+            guard let found, TMDBService.hasAPIKey else { return }
+            // The playing season and those either side first, then the rest.
+            let seasons = Array(Set(found.episodes.map { $0.season ?? 0 })).sorted()
+            let playing = self?.video?.season ?? seasons.first ?? 0
+            let near = seasons.filter { abs($0 - playing) <= 1 }
+            for batch in [near, seasons.filter { !near.contains($0) }] where !batch.isEmpty {
+                let (id, type, videos) = (found.meta.id, found.meta.type, found.meta.videos ?? [])
+                let extras = await withTaskGroup(of: (Int, [Int: TMDBService.EpisodeExtra]).self) { group in
+                    for season in batch {
+                        group.addTask { (season, await TMDBService.seasonEpisodes(imdbID: id, type: type,
+                                                                                  season: season, videos: videos)) }
+                    }
+                    var all: [Int: [Int: TMDBService.EpisodeExtra]] = [:]
+                    for await (season, found) in group where !found.isEmpty { all[season] = found }
+                    return all
+                }
+                guard !Task.isCancelled else { return }
+                self?.showExtras.merge(extras) { old, _ in old }
+            }
         }
+    }
+
+    /// The stage's picture, as Details passes it: the still, else `backdrop`
+    /// (nil: the stage keeps the one it shows, the same episode's).
+    private func stageArt(_ episode: MetaVideo?, backdrop: String?) -> String? {
+        let extra = episode.flatMap { e in e.episode.flatMap { showExtras[e.season ?? 0]?[$0] } }
+        return EpisodePicture.pick(extra, seasonKnown: true, thumbnail: nil, backdrop: backdrop)
     }
 
     private func shelfEpisodes() -> [PlayerShelf.Episode] {
@@ -4891,7 +4925,8 @@ final class PlayerController: UIViewController, UIGestureRecognizerDelegate {
                 blurred: hideSpoilers && !watched && !started && !playing)
             return PlayerShelf.Episode(
                 item: MetaItem(id: episode.id, type: "episode", name: episode.title ?? episode.seasonEpisodeCode,
-                               background: episode.thumbnail ?? show.meta.background),
+                               background: EpisodePicture.pick(episode, extras: showExtras,
+                                                               backdrop: show.meta.background)),
                 subtitle: nil, state: state, playing: playing
             ) { [weak self] in self?.pickEpisode(episode, of: show.meta) }
         }
@@ -4921,7 +4956,7 @@ final class PlayerController: UIViewController, UIGestureRecognizerDelegate {
                 self.play(ready, finished: false)
             } else {
                 self.close()
-                SourcePicker.shared.open(show, episode)
+                SourcePicker.shared.open(show, episode, art: self.stageArt(episode, backdrop: show.background))
             }
         }
     }

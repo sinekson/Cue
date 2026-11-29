@@ -468,7 +468,7 @@ struct HomeView: View {
     /// at) — left out of the rows with Hide watched titles.
     @State private var finishedShows: Set<String> = []
     @AppStorage(HomeHideWatched.key) private var hideWatched = false
-    @ObservedObject private var stills = ContinueStills.shared
+    @ObservedObject private var stills = EpisodePictures.shared
 
     /// False while Home is covered (player fullScreenCover, pushed screen,
     /// other tab). Home stays mounted in those states, so without this gate the
@@ -1099,19 +1099,19 @@ struct HomeView: View {
 
     // MARK: Rows
 
-    /// Continue Watching card art: the episode's still, as Details shows it
-    /// (TMDB's, else the add-on's), else the show's backdrop/poster.
+    /// Continue Watching card art: an episode's by the one rule
+    /// (`EpisodePicture`), a film's (or the fallback) the backdrop/poster.
     private func continueImage(_ progress: WatchProgress) -> String? {
-        if let still = stills.still(for: progress) { return still }
-        // Looked up and none of its own loads: the backdrop, not a dead link.
-        if !stills.hasNone(progress), let thumb = progress.episodeThumbnail, !thumb.isEmpty { return thumb }
-        return progress.background ?? progress.poster ?? catalogMeta(for: progress.metaID)?.background ?? catalogMeta(for: progress.metaID)?.poster
+        let backdrop = progress.background ?? progress.poster
+            ?? catalogMeta(for: progress.metaID)?.background ?? catalogMeta(for: progress.metaID)?.poster
+        guard EpisodePictures.key(progress) != nil else { return backdrop }
+        return stills.current(progress, backdrop: backdrop)
     }
 
     /// The episodes on Continue Watching, to look their stills up again
     /// when they change.
     private var continueStillsKey: String {
-        return mergedContinueItems().compactMap(ContinueStills.key).joined(separator: ",")
+        return mergedContinueItems().compactMap(EpisodePictures.key).joined(separator: ",")
     }
 
     /// A hero-bar item for a Continue Watching entry. Progress rows only carry
@@ -1131,19 +1131,41 @@ struct HomeView: View {
     }
 }
 
-/// Continue Watching's episode pictures (Home's cards and the Top Shelf):
-/// TMDB's still, as Details' episodes show it; where TMDB numbers the show
-/// otherwise (Frieren's second season is TMDB's season 1 from episode 29:
-/// S2:E3 is its S1:E31), the add-on's original numbering, else the TMDB
-/// episode that aired the same day in an earlier season; else the add-on
-/// thumbnails that really load (metahub's 404 for that episode left the card
-/// empty for weeks, the Top Shelf on the show's backdrop); none: the caller's
-/// backdrop. Looked up under the launch curtain (`LaunchPreloader`), then
-/// whenever the row's episodes change; TMDB's seasons are on disk.
+/// Every episode picture in Cue, one rule (Details' episodes, 2026-11-29):
+/// TMDB's still in full size; where TMDB numbers the show otherwise
+/// (Frieren's S2:E3 is its S1:E31) the TMDB episode aired the same day in an
+/// earlier season (`TMDBService.seasonEpisodes(…videos:)`); once the
+/// season's TMDB data is in and it has none, the show's backdrop (the add-on's
+/// thumbnail is Cinemeta's, made from the same sources: it 404s, a card kept
+/// its placeholder for good). The thumbnail only stands in until TMDB's
+/// season is known. Details, the player's shelf and its Next Episode card,
+/// Continue Watching and the Top Shelf all pick through here.
+enum EpisodePicture {
+    /// With the season's extras in hand (nil: not known yet).
+    static func pick(_ extra: TMDBService.EpisodeExtra?, seasonKnown: Bool,
+                     thumbnail: String?, backdrop: String?) -> String? {
+        TMDBService.originalSize(extra?.still)
+            ?? (seasonKnown ? nil : thumbnail.flatMap { $0.isEmpty ? nil : $0 })
+            ?? backdrop
+    }
+
+    /// One episode's place in a season's extras, nil when the season isn't in.
+    static func pick(_ episode: MetaVideo, extras: [Int: [Int: TMDBService.EpisodeExtra]],
+                     backdrop: String?) -> String? {
+        let season = extras[episode.season ?? 0]
+        return pick(episode.episode.flatMap { season?[$0] }, seasonKnown: season != nil,
+                    thumbnail: episode.thumbnail, backdrop: backdrop)
+    }
+}
+
+/// The rule for an episode known only by its show and numbers (Continue
+/// Watching, the Top Shelf, the Next Episode card): looked up once a launch,
+/// each season through TMDB's disk cache. Under the launch curtain for
+/// Continue Watching (`LaunchPreloader`), then whenever its episodes change.
 @MainActor
-final class ContinueStills: ObservableObject {
-    static let shared = ContinueStills()
-    /// By episode: its picture, "" when it has none (the backdrop then).
+final class EpisodePictures: ObservableObject {
+    static let shared = EpisodePictures()
+    /// By episode: its still, "" when its season is known and it has none.
     @Published private(set) var stills: [String: String] = [:]
     private var running: [String: Task<String?, Never>] = [:]
 
@@ -1152,14 +1174,13 @@ final class ContinueStills: ObservableObject {
         return "\(progress.metaID):\(season):\(episode)"
     }
 
-    func still(for progress: WatchProgress) -> String? {
-        Self.key(progress).flatMap { stills[$0] }.flatMap { $0.isEmpty ? nil : $0 }
-    }
-
-    /// Looked up and found to have no picture of its own: not the stored
-    /// thumbnail either (the backdrop instead).
-    func hasNone(_ progress: WatchProgress) -> Bool {
-        Self.key(progress).flatMap { stills[$0] } == ""
+    /// What to draw now (`EpisodePicture.pick`): the still, the backdrop once
+    /// known to have none, else the thumbnail standing in.
+    func current(_ progress: WatchProgress, backdrop: String?) -> String? {
+        let known = Self.key(progress).flatMap { stills[$0] }
+        if let known, !known.isEmpty { return known }
+        return EpisodePicture.pick(nil, seasonKnown: known != nil,
+                                   thumbnail: progress.episodeThumbnail, backdrop: backdrop)
     }
 
     /// Looks up the episodes not yet known; returns the pictures of `rows`.
@@ -1169,24 +1190,30 @@ final class ContinueStills: ObservableObject {
             for row in rows {
                 guard let season = row.season, let episode = row.episode else { continue }
                 group.addTask { @MainActor in
-                    _ = await self.picture(metaID: row.metaID, type: row.type, season: season, episode: episode,
-                                           thumbnail: row.episodeThumbnail)
+                    _ = await self.still(metaID: row.metaID, type: row.type, season: season, episode: episode)
                 }
             }
         }
-        return rows.compactMap(still(for:))
+        return rows.compactMap { row in Self.key(row).flatMap { stills[$0] }.flatMap { $0.isEmpty ? nil : $0 } }
     }
 
-    /// One episode's picture (nil: none — the backdrop), once per launch;
-    /// a lookup that failed on the network is tried again next time.
-    func picture(metaID: String, type: String, season: Int, episode: Int, thumbnail: String?) async -> String? {
+    /// One episode's picture by the rule, looked up.
+    func picture(metaID: String, type: String, season: Int, episode: Int,
+                 thumbnail: String?, backdrop: String?) async -> String? {
+        if let still = await still(metaID: metaID, type: type, season: season, episode: episode) { return still }
+        let known = stills["\(metaID):\(season):\(episode)"] != nil
+        return EpisodePicture.pick(nil, seasonKnown: known, thumbnail: thumbnail, backdrop: backdrop)
+    }
+
+    /// TMDB's still, nil without one; a season not found (the network) is
+    /// asked again next time.
+    func still(metaID: String, type: String, season: Int, episode: Int) async -> String? {
         let key = "\(metaID):\(season):\(episode)"
         if let known = stills[key] { return known.isEmpty ? nil : known }
         if let task = running[key] { return await task.value }
         let task = Task { @MainActor () -> String? in
-            let (found, definite) = await Self.find(metaID: metaID, type: type, season: season,
-                                                    episode: episode, thumbnail: thumbnail)
-            if found != nil || definite { self.stills[key] = found ?? "" }
+            let (found, known) = await Self.find(metaID: metaID, type: type, season: season, episode: episode)
+            if found != nil || known { self.stills[key] = found ?? "" }
             return found
         }
         running[key] = task
@@ -1195,38 +1222,20 @@ final class ContinueStills: ObservableObject {
         return found
     }
 
-    /// The picture, and whether a nil is the answer (not a network failure).
-    private static func find(metaID: String, type: String, season: Int, episode: Int,
-                             thumbnail: String?) async -> (String?, Bool) {
-        func tmdb(_ season: Int, _ episode: Int) async -> String? {
-            guard TMDBService.hasAPIKey else { return nil }
-            let extras = await TMDBService.seasonEpisodes(imdbID: metaID, type: type, season: season)
-            return TMDBService.originalSize(extras[episode]?.still)
-        }
-        if let still = await tmdb(season, episode) { return (still, true) }
-        // The add-on's episode: its original numbering, air date, thumbnail.
-        var video: MetaVideo?
+    /// Details' lookup: the season's extras, matched by air date from the
+    /// show's episode list past season 1. `known`: TMDB's season was there.
+    private static func find(metaID: String, type: String, season: Int, episode: Int) async -> (String?, Bool) {
+        guard TMDBService.hasAPIKey else { return (nil, false) }
+        var extras = await TMDBService.seasonEpisodes(imdbID: metaID, type: type, season: season)
+        if let still = TMDBService.originalSize(extras[episode]?.still) { return (still, true) }
+        guard season > 1 else { return (nil, !extras.isEmpty) }
         // Without the add-ons (Home not set up yet): asked again later.
-        var failed = TitlePreloader.shared.context == nil
-        if let addons = TitlePreloader.shared.context?.addonManager {
-            let meta = await SeriesEpisodes.fullMeta(for: MetaItem(id: metaID, type: type, name: ""),
-                                                     addonManager: addons)
-            video = meta.videos?.first { $0.season == season && $0.episode == episode }
-        }
-        if let s = video?.originalSeason, let e = video?.originalEpisode, (s, e) != (season, episode),
-           let still = await tmdb(s, e) { return (still, true) }
-        if TMDBService.hasAPIKey, let video, season > 1 {
-            let extras = await TMDBService.seasonEpisodes(imdbID: metaID, type: type, season: season, videos: [video])
-            if let still = TMDBService.originalSize(extras[episode]?.still) { return (still, true) }
-        }
-        for url in [video?.thumbnail, thumbnail].compactMap({ $0 }).filter({ !$0.isEmpty }) {
-            switch await ImageCache.shared.fetchPicture(url) {
-            case .some(true): return (url, true)
-            case .some(false): continue
-            case .none: failed = true
-            }
-        }
-        return (nil, !failed)
+        guard let addons = TitlePreloader.shared.context?.addonManager else { return (nil, false) }
+        let meta = await SeriesEpisodes.fullMeta(for: MetaItem(id: metaID, type: type, name: ""),
+                                                 addonManager: addons)
+        extras = await TMDBService.seasonEpisodes(imdbID: metaID, type: type, season: season,
+                                                  videos: meta.videos ?? [])
+        return (TMDBService.originalSize(extras[episode]?.still), !extras.isEmpty)
     }
 }
 

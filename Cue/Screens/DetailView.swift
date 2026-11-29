@@ -480,7 +480,7 @@ struct DetailView: View {
     /// The stage's picture: the episode's TMDB still in full size, else the backdrop.
     private func stageArt(_ video: MetaVideo?) -> String? {
         let extra = video.flatMap { v in v.episode.flatMap { viewModel.episodeExtras[v.season ?? 0]?[$0] } }
-        return TMDBService.originalSize(extra?.still) ?? viewModel.backdropURL
+        return EpisodePicture.pick(extra, seasonKnown: true, thumbnail: nil, backdrop: viewModel.backdropURL)
     }
 
     /// Hold Play (or an episode's "Choose Source"): the source list, on the
@@ -1480,14 +1480,8 @@ struct DetailView: View {
         episodes.map { episode in
             let season = episode.season ?? 0
             let extra = episode.episode.flatMap { viewModel.episodeExtras[season]?[$0] }
-            // TMDB's still in full resolution first: the add-on's thumbnail is
-            // often small, and these cards are big. The season's TMDB data in
-            // and no still for it: the backdrop (the add-on's thumbnail is
-            // made from the same sources and 404s: a card kept its
-            // placeholder for good).
-            let seasonKnown = viewModel.episodeExtras[season] != nil
-            let image = TMDBService.originalSize(extra?.still)
-                ?? (seasonKnown ? nil : episode.thumbnail) ?? viewModel.backdropURL
+            let image = EpisodePicture.pick(episode, extras: viewModel.episodeExtras,
+                                            backdrop: viewModel.backdropURL)
             let progress = progressStore.progress(for: episode.id)
             let fraction = progress?.fraction ?? 0
             let done = isWatched(episode, season: season)
@@ -2236,8 +2230,7 @@ final class DetailPreparer {
         let start = target.flatMap { t in order.firstIndex { $0.id == t.id } } ?? 0
         let size = PictureSize.landscape
         return order.dropFirst(max(0, start - 1)).prefix(7).map { episode in
-            let extra = episode.episode.flatMap { extras[episode.season ?? 0]?[$0] }
-            return (TMDBService.originalSize(extra?.still) ?? episode.thumbnail ?? fallback, size)
+            (EpisodePicture.pick(episode, extras: extras, backdrop: fallback), size)
         }
     }
 

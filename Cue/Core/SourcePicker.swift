@@ -72,9 +72,8 @@ final class PlayStage: ObservableObject {
             name = video.title.flatMap { $0.isEmpty ? nil : $0 }
             number = "\(season == 0 ? "Specials" : "Season \(season)"), Episode \(episode)"
         }
-        // A TMDB still in full size; an add-on's thumbnail is often too small.
-        let still = video?.thumbnail.flatMap { $0.contains("image.tmdb.org") ? TMDBService.originalSize($0) : nil }
-        let known = art ?? still ?? (same ? scene?.art : nil)
+        // The caller's picture (`EpisodePicture`), else the one up for this title.
+        let known = art ?? (same ? scene?.art : nil)
         let knownBands = bands ?? (same ? scene?.bands : nil)
         if !same { note = nil }
         scene = Scene(meta: meta, art: known, bands: knownBands,

@@ -23,6 +23,11 @@ Server-facing values (`nuvio_tvos_preferences`, `syncSource: "nuvio"`) must not 
 - **Unsure what the user means? Ask before building.** Many changes start as a
   discussion; when the user says "lets discuss", propose, don't build.
 - Keep old code only when told to; otherwise remove what a change makes unused.
+- **One source of truth (DRY):** a thing shown or decided in several
+  places (an episode's picture, a rating, a card's focus) has one shared
+  piece that every place calls, never a copy per screen: copies drift
+  (Details' episode pictures changed, the player's and Continue Watching's
+  didn't). Before building one, look for the existing one; extend it.
 - No placeholders: things that belong together appear together.
 - No speed/length multipliers for tuning: change the real values.
 - Don't reintroduce anything listed under "Removed / rejected".
@@ -360,9 +365,18 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   rows update at once, new pictures in place (`heldRows`, `refreshArt`);
   only a change of titles waits, new pictures for the same titles go in
   at once there too (Details' episode stills waited for focus to leave).
-  Details' episode cards: TMDB's still, else, once the season's TMDB data
-  is in, the backdrop (the add-on's thumbnail 404s then: a placeholder
-  for good), the thumbnail only until it is.
+  **Episode pictures, one rule everywhere** (`EpisodePicture`, 2026-11-29:
+  Details' episodes and stage, the player's shelf, Next Episode card and
+  stage, Continue Watching, the Top Shelf, Details' preloads): TMDB's still
+  in full size, where TMDB numbers the show otherwise (Frieren's S2:E3 is
+  its S1:E31) the TMDB episode aired the same day in an earlier season;
+  once the season's TMDB data is in and it has none, the show's backdrop
+  (the add-on's thumbnail is Cinemeta's and mostly 404s: a placeholder for
+  good); the thumbnail only stands in until then (the stage never: a
+  backdrop). By show and numbers (Continue Watching, the Top Shelf, Next
+  Episode): `EpisodePictures`, once a launch, under the launch curtain for
+  Continue Watching. (Checking a thumbnail really loads, and the add-on's
+  original numbering, were before: Cinemeta's rescued nothing.)
   A change you made goes in at once everywhere (decided 2026-11-28: a
   removed card stayed until focus left the row): a hold menu's pick and
   coming back from the player open a 2 s window (`UserAction`), held rows
@@ -377,12 +391,8 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   Rows out of focus, peeking above and below or under a billboard (Home's,
   Details' episodes), and a grid's lines out of view, at full brightness
   (trying 2026-11-28; 80 % was before, 45 % too dark).
-  Continue Watching's art (and the Top Shelf's) is the episode's TMDB still
-  as Details'; where TMDB numbers the show otherwise (Frieren's S2:E3 is
-  its S1:E31) the add-on's original numbering, else the TMDB episode aired
-  the same day in an earlier season; else an add-on thumbnail that really
-  loads (metahub 404s some); else the show's backdrop. Looked up under the
-  launch curtain (`ContinueStills`). The
+  Continue Watching's art (and the Top Shelf's) is the episode picture
+  (above). The
   account's TMDB `use…` switches (`TMDBSettings`, NuvioTV's) are kept
   only for the sync's round-trip: Cue ignores them (an account with
   Episodes off left Continue Watching on the show's picture).

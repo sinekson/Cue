@@ -2155,7 +2155,7 @@ final class LaunchPreloader: ObservableObject {
             let watching = Array(progress.continueWatching(sortMode: homeSettings.continueWatchingSortMode).prefix(6))
             jobs.append(.init(key: "stills", kind: "stills", lane: .data, band: .launch,
                               order: jobs.count, source: "launch") {
-                let stills = await ContinueStills.shared.load(watching)
+                let stills = await EpisodePictures.shared.load(watching)
                 await withTaskGroup(of: Void.self) { group in
                     for url in stills {
                         group.addTask { @MainActor in
@@ -2740,8 +2740,13 @@ final class TitlePreloader {
         // the ones either side, as the row asks: `seasonsNearRow`) and the
         // stills around Play's episode.
         guard meta.isSeries else { return net }
+        let order = SeriesEpisodes.inPlayOrder(meta)
+        let target = SeriesEpisodes.playTarget(meta.id, in: order, progress: context.progress, watched: context.watched)
         if TMDBService.hasAPIKey {
             let id = meta.id, type = meta.type
+            let seasons = meta.seasons.sorted { ($0 == 0 ? Int.max : $0) < ($1 == 0 ? Int.max : $1) }
+            let at = target?.season.flatMap { seasons.firstIndex(of: $0) } ?? 0
+            let near = seasons.isEmpty ? [] : Array(seasons[max(0, at - 1)...min(seasons.count - 1, at + 1)])
             await withTaskGroup(of: Void.self) { group in
                 for season in near {
                     group.addTask { _ = await TMDBService.seasonEpisodes(imdbID: id, type: type, season: season) }
@@ -2749,12 +2754,15 @@ final class TitlePreloader {
             }
         }
         if let target, let at = order.firstIndex(where: { $0.id == target.id }) {
-            let season = target.season ?? 0
-            let extras = await TMDBService.seasonEpisodes(imdbID: meta.id, type: meta.type, season: season,
-                                                          videos: meta.videos ?? [])
-            for episode in order[max(0, at - 1)..<min(order.count, at + 5)] {
-                let still = episode.episode.flatMap { extras[$0]?.still }
-                if let url = TMDBService.originalSize(still) ?? episode.thumbnail {
+            let around = order[max(0, at - 1)..<min(order.count, at + 5)]
+            var extras: [Int: [Int: TMDBService.EpisodeExtra]] = [:]
+            for season in Set(around.map { $0.season ?? 0 }) {
+                let found = await TMDBService.seasonEpisodes(imdbID: meta.id, type: meta.type, season: season,
+                                                             videos: meta.videos ?? [])
+                if !found.isEmpty { extras[season] = found }
+            }
+            for episode in around {
+                if let url = EpisodePicture.pick(episode, extras: extras, backdrop: nil) {
                     _ = await ImageCache.shared.fetchToDisk(url)
                 }
             }
@@ -2772,8 +2780,3 @@ private struct MadeOnce<Content: View>: View, Equatable {
     static func == (_: Self, _: Self) -> Bool { true }
     var body: some View { content() }
 }
-        let order = SeriesEpisodes.inPlayOrder(meta)
-        let target = SeriesEpisodes.playTarget(meta.id, in: order, progress: context.progress, watched: context.watched)
-            let seasons = meta.seasons.sorted { ($0 == 0 ? Int.max : $0) < ($1 == 0 ? Int.max : $1) }
-            let at = target?.season.flatMap { seasons.firstIndex(of: $0) } ?? 0
-            let near = seasons.isEmpty ? [] : Array(seasons[max(0, at - 1)...min(seasons.count - 1, at + 1)])

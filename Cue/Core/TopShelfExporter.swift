@@ -38,7 +38,7 @@ enum TopShelfExporter {
         var backdropURL: String? = nil
         var posterURL: String? = nil
         /// Episode coordinates, so the renderer can fetch the episode's TMDB
-        /// picture (`ContinueStills`).
+        /// picture (`EpisodePictures`).
         var season: Int? = nil
         var episode: Int? = nil
         /// "40m left", drawn into the card beside the bar (as on Home).
@@ -66,9 +66,10 @@ enum TopShelfExporter {
                 type: p.type,
                 title: p.name,
                 subtitle: subtitle,
-                // Wide art to match the .hdtv shape: episode still, then
-                // backdrop, then poster as a last resort.
-                imageURL: p.episodeThumbnail ?? p.background ?? p.poster,
+                // Wide art to match the .hdtv shape, only if the render
+                // fails (it draws the episode's picture, `EpisodePicture`):
+                // the backdrop, the add-on's thumbnail mostly 404s.
+                imageURL: p.background ?? p.episodeThumbnail ?? p.poster,
                 // `fraction` is already position/duration guarded against a
                 // zero duration; clamp anyway because playbackProgress is
                 // documented as 0...1 and a row restored from another device
@@ -218,8 +219,8 @@ private actor TopShelfWriter {
             // resolution, the same image the app's Continue Watching uses.
             var wideSource = entry.backdropURL
             if let season = entry.season, let episode = entry.episode,
-               let still = await ContinueStills.shared.picture(
-                   metaID: entry.id, type: entry.type, season: season, episode: episode, thumbnail: nil) {
+               let still = await EpisodePictures.shared.still(
+                   metaID: entry.id, type: entry.type, season: season, episode: episode) {
                 wideSource = still
             }
             guard let source = wideSource ?? entry.posterURL,
