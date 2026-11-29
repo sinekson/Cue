@@ -94,7 +94,7 @@ final class StreamsViewModel: ObservableObject {
         }
         let id: String
         if showID.hasPrefix("tt"), let season = video?.season, let episode = video?.episode {
-            id = "\(showID):\(season):\(episode)"
+            id = ShowParts.videoID(showID, season: season, episode: episode)
         } else {
             id = video?.id ?? showID
         }

@@ -1060,7 +1060,7 @@ struct HomeView: View {
         // shape their episode ids differently, so keep theirs.
         var episodeID = episode.id
         if contentID.hasPrefix("tt"), let s = episode.season, let e = episode.episode {
-            episodeID = "\(contentID):\(s):\(e)"
+            episodeID = ShowParts.videoID(contentID, season: s, episode: e)
         }
         // A Next Up episode that has AIRED since the viewer last watched the
         // show is newly available and belongs near the top; one that had

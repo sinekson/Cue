@@ -3843,7 +3843,7 @@ final class PlayerController: UIViewController, UIGestureRecognizerDelegate {
                 id = imdb
             }
             if id.hasPrefix("tt"), let season = video?.season, let episode = video?.episode {
-                id = "\(id):\(season):\(episode)"
+                id = ShowParts.videoID(id, season: season, episode: episode)
             } else {
                 id = video?.id ?? id
             }

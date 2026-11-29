@@ -339,7 +339,8 @@ final class DetailViewModel: ObservableObject {
         self.addonManager = addonManager
         watchForRefresh()
         let full = await SeriesEpisodes.fullMeta(for: canonical, addonManager: addonManager,
-                                                 revalidateAfter: canonical.isSeries ? 30 * 60 : nil)
+                                                 revalidateAfter: canonical.isSeries ? 30 * 60 : nil,
+                                                 findParts: true)
         guard !isLeaving else { enrichTask?.cancel(); return }
         // Opened through the swap: the page stays as it is until it's over.
         if let wait = settleUntil?.timeIntervalSinceNow, wait > 0 {
@@ -2070,7 +2071,8 @@ final class DetailPreparer {
             async let ratings = MDBListService.ratings(for: item, settings: context.mdb)
             async let detail: TMDBService.Detail? = TMDBService.hasAPIKey
                 ? TMDBService.detail(imdbID: item.id, type: item.type) : nil
-            let meta = await SeriesEpisodes.fullMeta(for: item, addonManager: context.addonManager)
+            let meta = await SeriesEpisodes.fullMeta(for: item, addonManager: context.addonManager,
+                                                     findParts: true)
             // (Before the record is marked ready: the window draws with them.)
             prepared.ratings = await ratings
             if meta.isSeries {

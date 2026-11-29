@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// A SERIES' EPISODE LIST — one source for the whole app: the add-on's
 /// (what the Episodes page shows and playback uses), TMDB's only when no
@@ -18,9 +19,17 @@ enum SeriesEpisodes {
     /// `revalidateAfter`: what's on disk is still returned at once, but
     /// older than this it's asked again in the background (Details of an
     /// airing show — `StremioAPI.meta`).
+    ///
+    /// `findParts` (Details): look for the IMDb titles TMDB counts in the
+    /// show (`ShowParts`); those already found join its list everywhere.
     static func fullMeta(for item: MetaItem, addonManager: AddonManager,
-                         revalidateAfter: TimeInterval? = nil) async -> MetaItem {
-        let meta = await lookUp(item, addonManager: addonManager, revalidateAfter: revalidateAfter)
+                         revalidateAfter: TimeInterval? = nil, findParts: Bool = false) async -> MetaItem {
+        var meta = await lookUp(item, addonManager: addonManager, revalidateAfter: revalidateAfter)
+        if meta.isSeries, meta.id.hasPrefix("tt"), !(meta.videos ?? []).isEmpty,
+           let addon = addonManager.metaAddons(for: meta.type, id: meta.id).first {
+            if findParts, ShowParts.needsLook(meta.id) { await lookForParts(meta, addon: addon) }
+            meta = await withParts(meta, addon: addon)
+        }
         if meta.isSeries, !(meta.videos ?? []).isEmpty { known[meta.id] = meta }
         return meta
     }
@@ -55,6 +64,70 @@ enum SeriesEpisodes {
             imdbRating: meta.imdbRating, runtime: meta.runtime,
             genres: meta.genres, cast: meta.cast, videos: episodes
         )
+    }
+
+    /// The show's list with its parts' seasons after its own (`ShowParts`):
+    /// each episode keeps its own id (what the add-ons are asked by), its
+    /// season numbered on (Thousand-Year Blood War's 1 is Bleach's 17).
+    private static func withParts(_ meta: MetaItem, addon: InstalledAddon) async -> MetaItem {
+        let parts = ShowParts.parts(of: meta.id)
+        guard !parts.isEmpty else { return meta }
+        var videos = meta.videos ?? []
+        for part in parts {
+            guard let full = try? await StremioAPI.meta(addon: addon, type: "series", id: part.part) else { continue }
+            for video in full.videos ?? [] {
+                guard let season = video.season, season > 0 else { continue }
+                videos.append(MetaVideo(id: video.id, title: video.title, season: season + part.offset,
+                                        episode: video.episode, thumbnail: video.thumbnail,
+                                        overview: video.overview, released: video.released))
+            }
+        }
+        return MetaItem(
+            id: meta.id, type: meta.type, name: meta.name,
+            poster: meta.poster, background: meta.background, logo: meta.logo,
+            description: meta.description, releaseInfo: meta.releaseInfo,
+            imdbRating: meta.imdbRating, runtime: meta.runtime,
+            genres: meta.genres, cast: meta.cast, videos: videos
+        )
+    }
+
+    /// TMDB has a season that began after the list's last episode (60 days
+    /// on: not a list a little behind): the show's other IMDb titles, by
+    /// name, whose first episode aired that day (two either side: TMDB's
+    /// dates are the country's, the list's UTC), and so on for a later one.
+    /// Recorded either way, looked for again in a week.
+    private static func lookForParts(_ meta: MetaItem, addon: InstalledAddon) async {
+        let listed = (meta.videos ?? []).filter { ($0.season ?? 0) > 0 }
+        guard TMDBService.hasAPIKey, let last = listed.compactMap(\.airedDate).max(),
+              let tmdb = await TMDBService.resolveTMDBID(from: meta.id, type: meta.type), !tmdb.isMovie
+        else { return }
+        let gap: TimeInterval = 60 * 86_400
+        let later = await TMDBService.seasonPremieres(tmdbID: tmdb.id).compactMap(TMDBService.localDay)
+            .filter { $0 > last.addingTimeInterval(gap) }.sorted()
+        guard var after = later.first else { ShowParts.record(meta.id, parts: []); return }
+        struct Candidate { let id: String; let start: Date; let end: Date; let seasons: Int }
+        var candidates: [Candidate] = []
+        let hits = (try? await StremioAPI.search(addon: addon, type: "series", query: meta.name)) ?? []
+        for hit in hits.prefix(8) where hit.id.hasPrefix("tt") && hit.id != meta.id {
+            guard let full = try? await StremioAPI.meta(addon: addon, type: "series", id: hit.id) else { continue }
+            let episodes = (full.videos ?? []).filter { ($0.season ?? 0) > 0 }
+            let dates = episodes.compactMap(\.airedDate)
+            guard let start = dates.min(), let end = dates.max(),
+                  let seasons = episodes.compactMap(\.season).max() else { continue }
+            candidates.append(Candidate(id: hit.id, start: start, end: end, seasons: seasons))
+        }
+        var parts: [ShowParts.Part] = []
+        var offset = listed.compactMap(\.season).max() ?? 0
+        while let found = candidates.first(where: { abs($0.start.timeIntervalSince(after)) <= 2 * 86_400 }) {
+            parts.append(ShowParts.Part(host: meta.id, part: found.id, offset: offset))
+            offset += found.seasons
+            candidates.removeAll { $0.id == found.id }
+            guard let next = later.first(where: { $0 > found.end.addingTimeInterval(gap) }) else { break }
+            after = next
+        }
+        AppProbe.data("parts \(meta.id): " + (parts.isEmpty ? "none" : parts.map { "\($0.part) +\($0.offset)" }
+            .joined(separator: ", ")))
+        ShowParts.record(meta.id, parts: parts)
     }
 
     /// Every episode in playback order, season by season (as Details' row).
@@ -120,5 +193,125 @@ enum SeriesEpisodes {
             .filter { $0.1 <= now }
             .max { $0.1 < $1.1 }
             .map { (episode: $0.0, aired: $0.1) }
+    }
+}
+
+/// A SHOW TMDB BUNDLES FROM SEVERAL IMDb TITLES (Bleach: IMDb's tt0434665,
+/// seasons 1–16, and Thousand-Year Blood War, tt14986406, its own 1–4;
+/// TMDB's one Bleach). In Cue the show is TMDB's one title: the part's
+/// seasons follow the host's in its episode list (Bleach S17–S20), and
+/// every store keeps that numbering. Its episodes play by their own ids
+/// (`tt14986406:1:1`: the add-ons know no Bleach S17), and the Nuvio sync
+/// sends and takes them as the part's own (its id, its seasons): what the
+/// other Nuvio apps know (`own`, `shown`). Found from Details
+/// (`SeriesEpisodes.lookForParts`), kept on the device.
+enum ShowParts {
+    struct Part: Codable, Sendable, Equatable {
+        let host: String
+        let part: String
+        /// The part's season s is the host's s + offset.
+        let offset: Int
+    }
+
+    private struct Saved: Codable, Sendable {
+        var parts: [Part] = []
+        /// When each show was last looked at.
+        var checked: [String: Date] = [:]
+    }
+
+    /// A part found: the stores take their marks over (`liftParts`).
+    static let changed = Notification.Name("cue.showPartsChanged")
+    private static let state = OSAllocatedUnfairLock<Saved>(initialState: read())
+    private static var file: URL { KeptFiles.url("show-parts.json") }
+
+    static func parts(of host: String) -> [Part] {
+        state.withLock { $0.parts.filter { $0.host == host }.sorted { $0.offset < $1.offset } }
+    }
+
+    /// The show's numbering → the part's own: (Bleach, 17) → (TYBW, 1).
+    /// nil: the show's own season (or no part).
+    static func own(_ id: String, season: Int?) -> (id: String, season: Int)? {
+        guard let season, season > 0 else { return nil }
+        return state.withLock { saved in
+            saved.parts.filter { $0.host == id && season > $0.offset }.max { $0.offset < $1.offset }
+                .map { ($0.part, season - $0.offset) }
+        }
+    }
+
+    /// The part's own → the show's numbering: (TYBW, 1) → (Bleach, 17).
+    static func shown(_ id: String, season: Int?) -> (id: String, season: Int)? {
+        guard let season, season > 0 else { return nil }
+        return state.withLock { saved in
+            saved.parts.first { $0.part == id }.map { ($0.host, season + $0.offset) }
+        }
+    }
+
+    /// An episode's id from the show's numbering ("tt14986406:1:1" for
+    /// Bleach S17:E1): what the add-ons are asked by.
+    static func videoID(_ show: String, season: Int, episode: Int) -> String {
+        if let own = own(show, season: season) { return "\(own.id):\(own.season):\(episode)" }
+        return "\(show):\(season):\(episode)"
+    }
+
+    static func needsLook(_ host: String) -> Bool {
+        let at = state.withLock { $0.checked[host] }
+        return at.map { Date().timeIntervalSince($0) > 7 * 86_400 } ?? true
+    }
+
+    static func record(_ host: String, parts: [Part]) {
+        let (saved, added) = state.withLock { saved -> (Saved, Bool) in
+            let before = saved.parts.filter { $0.host == host }
+            saved.parts.removeAll { $0.host == host }
+            saved.parts += parts
+            saved.checked[host] = Date()
+            return (saved, before != parts)
+        }
+        if let data = try? JSONEncoder().encode(saved) {
+            try? FileManager.default.createDirectory(at: KeptFiles.folder, withIntermediateDirectories: true)
+            try? data.write(to: file, options: .atomic)
+        }
+        if added { Task { @MainActor in NotificationCenter.default.post(name: changed, object: nil) } }
+    }
+
+    private static func read() -> Saved {
+        (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(Saved.self, from: $0) } ?? Saved()
+    }
+}
+
+extension WatchedItem {
+    /// As the Nuvio sync has it: a part's episode under its own id and season.
+    var own: WatchedItem {
+        guard let own = ShowParts.own(contentID, season: season) else { return self }
+        return WatchedItem(contentID: own.id, contentType: contentType, title: title, season: own.season,
+                           episode: episode, watchedAt: watchedAt)
+    }
+    /// As Cue keeps it: in the show's numbering.
+    var shown: WatchedItem {
+        guard let shown = ShowParts.shown(contentID, season: season) else { return self }
+        return WatchedItem(contentID: shown.id, contentType: contentType, title: title, season: shown.season,
+                           episode: episode, watchedAt: watchedAt)
+    }
+}
+
+extension WatchProgress {
+    /// As the Nuvio sync has it (see `WatchedItem.own`).
+    var own: WatchProgress {
+        guard let own = ShowParts.own(metaID, season: season) else { return self }
+        return moved(to: own.id, season: own.season)
+    }
+    /// As Cue keeps it.
+    var shown: WatchProgress {
+        guard let shown = ShowParts.shown(metaID, season: season) else { return self }
+        return moved(to: shown.id, season: shown.season)
+    }
+    private func moved(to metaID: String, season: Int) -> WatchProgress {
+        var row = WatchProgress(
+            id: id, metaID: metaID, type: type, name: name, poster: poster, background: background, logo: logo,
+            season: season, episode: episode, episodeTitle: episodeTitle, episodeThumbnail: episodeThumbnail,
+            positionSeconds: positionSeconds, durationSeconds: durationSeconds, streamURL: streamURL,
+            streamSignature: streamSignature, updatedAt: updatedAt, syncSource: syncSource,
+            newEpisodeCount: newEpisodeCount)
+        row.airsAt = airsAt
+        return row
     }
 }

@@ -1688,7 +1688,7 @@ struct RootView: View {
         // (kitsu: etc.) and movies alone.
         var episodeID = progress.id
         if metaID.hasPrefix("tt"), let season, let episode {
-            episodeID = "\(metaID):\(season):\(episode)"
+            episodeID = ShowParts.videoID(metaID, season: season, episode: episode)
         } else if metaID != progress.metaID, !isSeries {
             // tmdb → tt movie (no episode): the id is just the movie id. A
             // series row must NOT take this collapse — with no recoverable

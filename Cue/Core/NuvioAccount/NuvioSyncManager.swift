@@ -1649,8 +1649,10 @@ final class NuvioSyncManager: ObservableObject {
                   let position = milliseconds(wp.positionSeconds),
                   let duration = milliseconds(wp.durationSeconds),
                   let lastWatched = epochMilliseconds(wp.updatedAt) else { return nil }
+            // A show's part under its own id and season (`ShowParts`).
+            let own = wp.own
             var obj: [String: Any] = [
-                "content_id": wp.metaID,
+                "content_id": own.metaID,
                 "content_type": wp.type,
                 "video_id": wp.id,
                 "position": position,
@@ -1658,8 +1660,8 @@ final class NuvioSyncManager: ObservableObject {
                 "last_watched": lastWatched,
                 "progress_key": accountKey
             ]
-            if let season = wp.season { obj["season"] = season }
-            if let episode = wp.episode { obj["episode"] = episode }
+            if let season = own.season { obj["season"] = season }
+            if let episode = own.episode { obj["episode"] = episode }
             return obj
         }
         guard !entries.isEmpty else { return nil }
@@ -1725,7 +1727,7 @@ final class NuvioSyncManager: ObservableObject {
                 streamURL: nil,
                 updatedAt: Date(timeIntervalSince1970: Double(row.lastWatched) / 1000.0),
                 syncSource: "nuvio"
-            )
+            ).shown   // a show's part in the show's numbering (`ShowParts`)
         }
         return (progress, accountKeyByLocalID)
     }
@@ -2322,7 +2324,9 @@ final class NuvioSyncManager: ObservableObject {
     }
 
     private func watchedDeleteToken(_ item: WatchedItem) -> String {
-        [item.contentID, item.season.map(String.init) ?? "", item.episode.map(String.init) ?? ""]
+        // (A show's part under its own id and season: `ShowParts`.)
+        let item = item.own
+        return [item.contentID, item.season.map(String.init) ?? "", item.episode.map(String.init) ?? ""]
             .joined(separator: Self.watchedDeleteSeparator)
     }
 
@@ -2330,7 +2334,8 @@ final class NuvioSyncManager: ObservableObject {
     private func watchedKey(forToken token: String) -> String? {
         let parts = token.components(separatedBy: Self.watchedDeleteSeparator)
         guard parts.count == 3 else { return nil }
-        return WatchedItem.key(contentID: parts[0], season: Int(parts[1]), episode: Int(parts[2]))
+        return WatchedItem(contentID: parts[0], contentType: "", title: "", season: Int(parts[1]),
+                           episode: Int(parts[2]), watchedAt: Date()).shown.key
     }
 
     /// - Parameter profile: the profile the un-mark happened on. Pass it
@@ -2395,7 +2400,8 @@ final class NuvioSyncManager: ObservableObject {
         guard account.accessToken != nil else { return }
         // The store read and the id in the body have to agree.
         try ensureProfile(profile)
-        let items = watchedStore.allForSync()
+        // A show's parts under their own ids and seasons (`ShowParts`).
+        let items = watchedStore.allForSync().map(\.own)
         // Nothing to push means nothing left unpushed (removals travel by the
         // delete queue): clear the flag or it could never clear again.
         guard !items.isEmpty else { setDirty("watched", profile: profile, false); return }
@@ -2460,7 +2466,7 @@ final class NuvioSyncManager: ObservableObject {
                         season: row.season,
                         episode: row.episode,
                         watchedAt: Date(timeIntervalSince1970: Double(row.watchedAt) / 1000.0)
-                    )
+                    ).shown   // a show's part in the show's numbering (`ShowParts`)
                 }
                 return (mapped, rows.count)
             }.value

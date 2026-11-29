@@ -417,6 +417,27 @@ final class ProgressStore: ObservableObject {
 
     init() {
         load()
+        NotificationCenter.default.addObserver(forName: ShowParts.changed, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.liftParts() }
+        }
+    }
+
+    /// A show's part found (`ShowParts`): rows kept under the part's own id
+    /// and season (pulled before it was known) go to the show's numbering.
+    /// Their keys (the episodes' own ids) stay; the account has them as
+    /// they were.
+    func liftParts() {
+        var moved = items
+        var changed = false
+        for (key, row) in items {
+            let shown = row.shown
+            guard shown.metaID != row.metaID else { continue }
+            moved[key] = shown
+            changed = true
+        }
+        guard changed else { return }
+        items = moved
+        save()
     }
 
     /// Switch to another profile's data: the current profile is already
@@ -473,6 +494,8 @@ final class ProgressStore: ObservableObject {
     /// nothing, so a finished episode came straight back. A movie (or any row
     /// without a season and episode) has the same key on both sides.
     nonisolated static func accountProgressKey(for row: WatchProgress) -> String {
+        // (A show's part under its own id and season, as the account has it.)
+        let row = row.own
         guard let season = row.season, let episode = row.episode else { return row.id }
         return "\(row.metaID)_s\(season)e\(episode)"
     }
@@ -1365,6 +1388,11 @@ final class ProgressStore: ObservableObject {
                     // merge): keep the newer in-memory rows, fold the
                     // persisted ones in underneath, re-persist the union.
                     self.items.merge(sanitized) { current, _ in current }
+                    needsSave = true
+                }
+                // A show's part found since they were saved (`ShowParts`).
+                if self.items.values.contains(where: { $0.shown.metaID != $0.metaID }) {
+                    self.items = self.items.mapValues(\.shown)
                     needsSave = true
                 }
                 // save() redoes the fraction rebuild + Top Shelf export.

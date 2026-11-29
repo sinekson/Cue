@@ -76,7 +76,30 @@ final class WatchedStore: ObservableObject {
         profileID == 1 ? "cue.watched.v1" : "cue.watched.v1.p\(profileID)"
     }
 
-    init() { load() }
+    init() {
+        load()
+        NotificationCenter.default.addObserver(forName: ShowParts.changed, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.liftParts() }
+        }
+    }
+
+    /// A show's part found (`ShowParts`): marks kept under the part's own id
+    /// and season (pulled before it was known) go to the show's numbering.
+    /// Only the keys change here: the account has them as they were.
+    func liftParts() {
+        var moved = items
+        var changed = false
+        for (key, item) in items {
+            let shown = item.shown
+            guard shown.key != key else { continue }
+            moved.removeValue(forKey: key)
+            moved[shown.key] = shown
+            changed = true
+        }
+        guard changed else { return }
+        items = moved
+        save()
+    }
 
     func setProfile(_ id: Int) {
         guard id != profileID else { return }
@@ -344,6 +367,7 @@ final class WatchedStore: ObservableObject {
                     self.items.merge(decoded) { current, _ in current }
                     self.save()
                 }
+                self.liftParts()
             }
         }
     }

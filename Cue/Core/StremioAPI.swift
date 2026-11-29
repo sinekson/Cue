@@ -226,6 +226,15 @@ enum StremioAPI {
         try await get(url, ttl: 300, bypassCache: bypassCache)
     }
 
+    /// Titles by name from an add-on's search catalog (Cue's Cinemeta:
+    /// `ShowParts` looks for a show's other IMDb titles; Search itself is
+    /// TMDB's).
+    static func search(addon: InstalledAddon, type: String, query: String) async throws -> [MetaItem] {
+        let path = "/catalog/\(encodePathComponent(type))/top/search=\(encodeExtraValue(query)).json"
+        let response: CatalogResponse = try await get(addon.resourceURL(path), ttl: 24 * 60 * 60)
+        return (response.metas ?? []).filter { !$0.name.isEmpty }.deduplicatedByID()
+    }
+
     static func catalog(
         addon: InstalledAddon,
         catalog: ManifestCatalog,

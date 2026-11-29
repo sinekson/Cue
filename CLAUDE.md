@@ -1057,7 +1057,16 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   stream add-ons use (TMDB's differs: Frieren's S2:E3 is its S1:E31; TMDB's
   list only when Cinemeta has none); everything shown is TMDB's, episode
   stills matched by air date where the numbering differs
-  (`TMDBService.seasonEpisodes(…videos:)`). Installing one with neither
+  (`TMDBService.seasonEpisodes(…videos:)`). A show TMDB bundles from
+  several IMDb titles (Bleach and Thousand-Year Blood War, tt14986406;
+  2026-11-29): one show in Cue, the part's seasons numbered on after the
+  host's (Bleach S17–S20), each episode playing by its own id (asked as
+  Bleach S17 the add-ons have nothing); found from Details when TMDB has
+  a season begun 60 days past the list's end, by Cinemeta's search for the
+  name and the first episode's day, kept (`ShowParts`, end of
+  `SeriesEpisodes.swift`); the stores keep the show's numbering, the
+  Nuvio sync sends and takes the part's own id and seasons (what the other
+  Nuvio apps know: `own`, `shown`). Installing one with neither
   is refused; one already on the account is marked "Not used by Cue: no
   streams" in Settings, left for the user to remove (removing syncs to
   the other Nuvio apps). Synced (2026-11-28): a pull takes the account's
