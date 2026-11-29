@@ -114,7 +114,10 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   more than a laptop or monitor shows, so judge dark colours there,
   never from screenshots; Match Dynamic Range's blackout rules SDR out).
 - **Light and dark** follow tvOS's setting (no `UIUserInterfaceStyle` in
-  Info.plist). Text and page fills go through `CueInk` (end of the
+  Info.plist), unless Settings → Appearance → Appearance says Light or
+  Dark (`AppAppearance` in `ATVTheme.swift`, 2026-11-29: on the app's
+  window, so every read of the mode follows it; a change goes through
+  `ModeChangeCover`; on this device only, never synced). Text and page fills go through `CueInk` (end of the
   `FixedFocusText` part of `HomeView.swift`): dark, white at the level;
   light, black at 77, 69, 60, 49 % (secondary, the row names, at Apple
   TV's light row names, measured ~60 %, 2026-11-28; 58/52/46/40 was

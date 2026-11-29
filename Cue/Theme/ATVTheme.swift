@@ -726,8 +726,9 @@ final class BackgroundPicks {
         }
     }
 
-    /// tvOS's appearance (Settings → Appearance; Automatic turns it at
-    /// sunset).
+    /// The appearance Cue draws in: tvOS's (Settings → Appearance;
+    /// Automatic turns it at sunset), unless Cue's own sets one
+    /// (`AppAppearance`, on the window: read from it here).
     enum Mode: Int, CaseIterable, Codable {
         case dark, light
         static var now: Mode {
@@ -1135,6 +1136,58 @@ struct TitleBandsBackground: View {
             guard let url else { image = nil; return }
             if let known = TitleBands.shared.cached(url, saturation: saturation) { image = known; return }
             image = await TitleBands.shared.image(for: url, saturation: saturation)
+        }
+    }
+}
+
+/// Cue's own appearance (Settings → Appearance, 2026-11-29): Automatic
+/// follows tvOS's, Light and Dark set it for Cue alone, on this device
+/// (never synced). Set on the app's window (`overrideUserInterfaceStyle`),
+/// so every read of the mode (`BackgroundPicks.Mode.now`, the trait
+/// collections, SwiftUI's colour scheme) follows it, and a change goes
+/// through `ModeChangeCover` as tvOS's own does. tvOS's launch snapshot
+/// still follows tvOS's setting.
+@MainActor
+enum AppAppearance: String, CaseIterable {
+    case automatic, light, dark
+    static let key = "cue.appearance"
+    static var current: AppAppearance {
+        get { AppAppearance(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .automatic }
+        set {
+            UserDefaults.standard.set(newValue.rawValue, forKey: key)
+            apply()
+        }
+    }
+    var label: String {
+        switch self {
+        case .automatic: "Automatic"
+        case .light: "Light"
+        case .dark: "Dark"
+        }
+    }
+    private var style: UIUserInterfaceStyle {
+        switch self {
+        case .automatic: .unspecified
+        case .light: .light
+        case .dark: .dark
+        }
+    }
+    /// The app's windows (not the Frame Rate overlay's: dark on its own,
+    /// above the rest).
+    static func apply(to window: UIWindow? = nil) {
+        let windows = window.map { [$0] } ?? UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+        for window in windows where window.windowLevel == .normal {
+            window.overrideUserInterfaceStyle = current.style
+        }
+    }
+    /// At the app's start: each window as it becomes key, before its
+    /// first frame.
+    static func install() {
+        NotificationCenter.default.addObserver(forName: UIWindow.didBecomeKeyNotification, object: nil,
+                                               queue: nil) { note in
+            let window = note.object as? UIWindow
+            MainActor.assumeIsolated { apply(to: window) }
         }
     }
 }

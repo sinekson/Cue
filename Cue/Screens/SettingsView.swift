@@ -1223,10 +1223,19 @@ private final class AppearanceSettingsPage: UISettingsPage {
         let background = BackgroundStore.shared
         let outline = FixedFocusRing.outlines
         let atLaunch = Self.defaults.string(forKey: BackgroundPicks.AtLaunch.key) ?? BackgroundPicks.AtLaunch.home.rawValue
-        // Card Outlines alone first (the one not about the background),
+        // Appearance and Card Outlines first (not about the background),
         // then the background: the one up large, Change at Launch, the saved ones.
         return [
             UISettingsSection(rows: [
+                .choice(.init(
+                    id: "a.appearance", title: "Appearance", description: "Light or dark, for Cue alone.",
+                    options: AppAppearance.allCases.map {
+                        SettingsOption(id: $0.rawValue, label: $0.label, detail: Self.appearanceDetail($0))
+                    },
+                    selection: AppAppearance.current.rawValue) { [weak self] in
+                        AppAppearance.current = AppAppearance(rawValue: $0) ?? .automatic
+                        self?.changed()
+                    }),
                 .choice(.init(
                     id: "a.outlines", title: "Card Outlines", description: "How cards are framed, at rest and in focus.",
                     options: [
@@ -1255,6 +1264,14 @@ private final class AppearanceSettingsPage: UISettingsPage {
                     }),
             ]),
         ] + savedSection(background)
+    }
+
+    private static func appearanceDetail(_ appearance: AppAppearance) -> String {
+        switch appearance {
+        case .automatic: "As tvOS's Appearance setting."
+        case .light: "Light, whatever tvOS is set to."
+        case .dark: "Dark, whatever tvOS is set to."
+        }
     }
 
     /// The saved ones in a card of their own: a row on top (the count,
