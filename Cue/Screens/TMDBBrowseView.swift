@@ -1658,7 +1658,8 @@ final class UpcomingModel: ObservableObject {
               let end = calendar.date(byAdding: .day, value: Self.daysAhead + 1, to: today)
         else { return Built(columns: [], start: 0) }
         async let mine = Self.mine(following, addonManager: addonManager, start: start, end: end)
-        async let shows = Self.popularShows(start: start, end: end, skip: Set(following.map(\.id)))
+        async let shows = Self.popularShows(start: start, end: end, skip: Set(following.map(\.id)),
+                                            addonManager: addonManager)
         async let films = Self.films(start: start, end: end)
         async let anime = Self.anime(start: start, end: end)
         var days: [Date: [Dated]] = [:]
@@ -1803,7 +1804,8 @@ final class UpcomingModel: ObservableObject {
     /// day: one list for the whole window left quiet days near empty),
     /// their current season's dates. News, reality, soap and talk left
     /// out, and any show on most days (a daily one filled every day).
-    private static func popularShows(start: Date, end: Date, skip: Set<String>) async -> [Dated] {
+    private static func popularShows(start: Date, end: Date, skip: Set<String>,
+                                     addonManager: AddonManager) async -> [Dated] {
         let calendar = Calendar.current
         var days: [Date] = []
         var day = start
@@ -1830,16 +1832,24 @@ final class UpcomingModel: ObservableObject {
             }
         }
         let dates = await boundedConcurrentMap(titles, limit: 8) { await TMDBService.airDates(tmdbID: $0.tmdbID) }
-        var out: [Dated] = []
-        for (index, title) in titles.enumerated() {
+        // Each show's days in the window, TMDB's numbers (a daily left out).
+        var kept: [(index: Int, byDay: [Date: [(season: Int, episode: Int)]])] = []
+        for index in titles.indices {
             var byDay: [Date: [(season: Int, episode: Int)]] = [:]
             for found in dates[index] {
                 guard let day = TMDBService.localDay(found.date), day >= start, day < end else { continue }
                 byDay[day, default: []].append((found.season, found.episode))
             }
-            guard byDay.count <= Self.dailyLimit else { continue }
+            if !byDay.isEmpty, byDay.count <= Self.dailyLimit { kept.append((index, byDay)) }
+        }
+        let shownLists = await Self.episodeLists(kept.map { titles[$0.index].item }, addonManager: addonManager)
+        var out: [Dated] = []
+        for (at, show) in kept.enumerated() {
+            let title = titles[show.index]
+            let numbers = numbering(dates[show.index], list: shownLists[at])
             let id = title.item.id
-            for (day, episodes) in byDay {
+            for (day, found) in show.byDay {
+                let episodes: [(season: Int, episode: Int)] = found.map { numbers["\($0.season)-\($0.episode)"] ?? $0 }
                 let season = episodes.map(\.season).max() ?? 0
                 if let entry = episodeEntry(item: title.item, day: day, season: season,
                                             numbers: episodes.filter { $0.season == season }.map(\.episode),
@@ -1848,6 +1858,73 @@ final class UpcomingModel: ObservableObject {
                     out.append((1000 + 3 * place, entry))
                 }
             }
+        }
+        return out
+    }
+
+    /// The shows' episode lists (IMDb's numbering: what Details, Continue
+    /// Watching and the watched marks use; TMDB numbers many shows its own
+    /// way: Tokyo Revengers' S1:E59 is S4:E8 everywhere else, Doraemon one
+    /// season of 1,551). Eight at a time; from disk after the first time.
+    private static func episodeLists(_ items: [MetaItem], addonManager: AddonManager) async -> [[MetaVideo]] {
+        var out = [[MetaVideo]](repeating: [], count: items.count)
+        for chunk in stride(from: 0, to: items.count, by: 8) {
+            await withTaskGroup(of: (Int, [MetaVideo]).self) { group in
+                for index in chunk..<min(chunk + 8, items.count) {
+                    let item = items[index]
+                    group.addTask { @MainActor in
+                        (index, await SeriesEpisodes.fullMeta(for: item, addonManager: addonManager).videos ?? [])
+                    }
+                }
+                for await (index, videos) in group { out[index] = videos }
+            }
+        }
+        return out
+    }
+
+    /// TMDB's episodes as the episode list numbers them, by "season-episode".
+    /// By air date: the list's episodes aired that day, else a day either
+    /// side (its times are UTC, TMDB's dates the country's), paired in
+    /// order (a season dropped at once: all of them). Past the list's last
+    /// date (it lags: Doraemon's stops weeks back), counted on from the
+    /// latest episode both have in that TMDB season. Neither: TMDB's own.
+    private static func numbering(_ tmdb: [(season: Int, episode: Int, date: String)],
+                                  list videos: [MetaVideo]) -> [String: (season: Int, episode: Int)] {
+        guard !videos.isEmpty else { return [:] }
+        let calendar = Calendar.current
+        var listed: [Date: [(season: Int, episode: Int)]] = [:]
+        for video in videos {
+            guard let season = video.season, season > 0, let episode = video.episode,
+                  let aired = video.airedDate else { continue }
+            listed[calendar.startOfDay(for: aired), default: []].append((season, episode))
+        }
+        var theirs: [Date: [(season: Int, episode: Int)]] = [:]
+        for found in tmdb {
+            guard let day = TMDBService.localDay(found.date) else { continue }
+            theirs[day, default: []].append((found.season, found.episode))
+        }
+        func order(_ a: (season: Int, episode: Int), _ b: (season: Int, episode: Int)) -> Bool {
+            (a.season, a.episode) < (b.season, b.episode)
+        }
+        var out: [String: (season: Int, episode: Int)] = [:]
+        // Matched by date, and the anchors: each TMDB season's matched episodes.
+        var anchors: [Int: [(tmdb: Int, list: (season: Int, episode: Int))]] = [:]
+        for (day, ours) in theirs {
+            let near = [0, -1, 1].lazy.compactMap { offset in
+                calendar.date(byAdding: .day, value: offset, to: day).flatMap { listed[$0] }
+            }.first
+            guard let near else { continue }
+            let list = near.sorted(by: order)
+            for (at, episode) in ours.sorted(by: order).enumerated() {
+                let match = list[min(at, list.count - 1)]
+                out["\(episode.season)-\(episode.episode)"] = match
+                anchors[episode.season, default: []].append((episode.episode, match))
+            }
+        }
+        for found in tmdb where out["\(found.season)-\(found.episode)"] == nil {
+            guard let anchor = anchors[found.season]?.filter({ $0.tmdb < found.episode }).max(by: { $0.tmdb < $1.tmdb })
+            else { continue }
+            out["\(found.season)-\(found.episode)"] = (anchor.list.season, anchor.list.episode + found.episode - anchor.tmdb)
         }
         return out
     }
