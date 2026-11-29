@@ -1731,6 +1731,8 @@ struct BillboardCorners: View {
     var details = false
     /// Changed when the title's records were read again (redraws it).
     var revision = 0
+    /// Details' own (MDBList's, as About's) until the record has them.
+    var fallbackRatings: MDBListRatings? = nil
     @State private var tint: UIColor?
 
     private var url: String? { TMDBService.originalSize(item.background) ?? item.poster }
@@ -1787,7 +1789,7 @@ struct BillboardCorners: View {
     private var ratings: [MDBListRatingEntry] {
         let settings = MDBListSettingsStore.current
         guard settings.showsRatings(onDetails: details) else { return [] }
-        let known = TitleRecords.shared.ratings(item) ?? nil
+        let known = (TitleRecords.shared.ratings(item) ?? nil) ?? fallbackRatings
         let all = MDBListRatingsRow.entries(known, settings: settings, onDetails: details)
         return details ? all : Array(all.prefix(FixedFocusBillboardText.ratingsShown))
     }

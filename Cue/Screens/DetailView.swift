@@ -1106,13 +1106,16 @@ struct DetailView: View {
                                     corners: true)
                 .frame(height: StagePictureView.textBottom(card), alignment: .bottomLeading)
                 .padding(.leading, FixedFocusMetrics.titleInset + StagePictureView.textIn(card))
-            BillboardCorners(item: viewModel.meta, reason: nil, details: true, revision: recordsRead)
+            BillboardCorners(item: viewModel.meta, reason: nil, details: true, revision: recordsRead,
+                             fallbackRatings: viewModel.mdbRatings)
                 .frame(width: card.width - 2 * inset, alignment: .topLeading)
                 .offset(x: card.minX + inset, y: card.minY + inset)
         }
         .task(id: viewModel.meta.id) {
             let meta = viewModel.meta
-            await TitleRecords.shared.refresh(meta, [.show, .facts])
+            // (Ratings too: a title never drawn on Home, far down Discover,
+            // had none on the card while About had them.)
+            await TitleRecords.shared.refresh(meta, [.show, .facts, .ratings])
             showInfo = TitleRecords.shared.size(meta)
             billboardTagline = TitleRecords.shared.tagline(meta)
             recordsRead += 1
