@@ -866,10 +866,10 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
         // while focus may be in the rows: a background refresh of Home must
         // not reload them under your focus (count changes only, then).
         let strict = startsOverOnChange || (isViewLoaded && !view.isUserInteractionEnabled)
+        // (Titles in or out of a row, the rows the same: in place, below. A
+        // count change reloaded the whole page: every card flashed.)
         let changed = rows.map(\.id) != self.rows.map(\.id)
-            || zip(rows, self.rows).contains {
-                strict ? $0.contentKey != $1.contentKey : $0.items.count != $1.items.count
-            }
+            || (strict && zip(rows, self.rows).contains { $0.contentKey != $1.contentKey })
         // The billboard's titles (its picks arrive just after Home paints)
         // change in place: only its own row is refreshed.
         let featured = rows.firstIndex { $0.id == featuredRowID }
@@ -889,15 +889,33 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
         // changes reload that row alone. (Left for a full reload, which
         // waits while focus is in the rows, the screen fell behind.)
         if !changed, isViewLoaded {
+            var shown = Set<Int>()
             for case let cell as FixedFocusRowCell in outer.visibleCells
             where cell.rowIndex != featured && rows.indices.contains(cell.rowIndex) && old.indices.contains(cell.rowIndex) {
+                shown.insert(cell.rowIndex)
                 let new = rows[cell.rowIndex], was = old[cell.rowIndex]
                 guard new.contentKey != was.contentKey else { continue }
                 if new.items.map(\.id) == was.items.map(\.id) {
                     cell.refreshArt()
-                } else {
+                } else if !cell.applyInsertsAndRemovals(from: was) {
                     cell.configure(rowIndex: cell.rowIndex, controller: self)
                 }
+            }
+            // Out of view, a row with more or fewer titles: made anew (a
+            // cell made ahead would read past its titles' end).
+            let resized = rows.indices.filter {
+                $0 != featured && !shown.contains($0) && old.indices.contains($0)
+                    && rows[$0].items.count != old[$0].items.count
+            }
+            if !resized.isEmpty {
+                UIView.performWithoutAnimation {
+                    outer.reloadItems(at: resized.map { IndexPath(item: $0, section: 0) })
+                }
+            }
+            // A grid's height follows its titles.
+            if rows.indices.contains(where: { isGrid($0) && old.indices.contains($0)
+                && rows[$0].items.count != old[$0].items.count }) {
+                outer.collectionViewLayout.invalidateLayout()
             }
         }
         if !changed, featuredChanged, let featured, isViewLoaded {
@@ -4159,6 +4177,38 @@ final class FixedFocusRowCell: UICollectionViewCell, UICollectionViewDataSource,
         for cv in [strip, destinationStrip].compactMap({ $0 }) where !cv.isHidden {
             cv.reconfigureItems(at: cv.indexPathsForVisibleItems)
         }
+    }
+
+    /// The same row with titles taken out or put in (Saved for Later, a
+    /// hold menu's pick): only those cards go or come, the rest keeping
+    /// their pictures and sliding into place on the move's spring (Home
+    /// reloaded every row for it: every card on screen flashed). False:
+    /// not such a change here, the row reloads.
+    func applyInsertsAndRemovals(from old: HomeRow) -> Bool {
+        guard isDestination, let cv = destinationStrip, let controller, let row,
+              old.id == row.id, shownRow?.id == row.id,
+              !controller.isGrid(rowIndex), !controller.isFeature(rowIndex),
+              cv.numberOfItems(inSection: 0) == old.items.count else { return false }
+        let diff = row.items.map(\.id).difference(from: old.items.map(\.id))
+        guard !diff.isEmpty else { return false }
+        var removed: [IndexPath] = [], inserted: [IndexPath] = []
+        for change in diff {
+            switch change {
+            case .remove(let at, _, _): removed.append(IndexPath(item: at, section: 0))
+            case .insert(let at, _, _): inserted.append(IndexPath(item: at, section: 0))
+            }
+        }
+        shownRow = (row.id, row.contentKey)
+        let index = min(selectedIndex, max(row.items.count - 1, 0))
+        FixedFocusMotion.run(duration: Motion.moveDuration, animations: { [weak self] in
+            cv.performBatchUpdates {
+                cv.deleteItems(at: removed)
+                cv.insertItems(at: inserted)
+            }
+            self?.aim(index, animated: false)
+            cv.layoutIfNeeded()
+        }, completion: { _ in })
+        return true
     }
 
     /// This row's first card on screen, at rest (see the controller).

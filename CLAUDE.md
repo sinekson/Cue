@@ -362,6 +362,10 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   front after watching), else the card in its place. A row's card index
   never points past its end (a removal left it there: Up and Down passed
   the row by).
+  Titles in or out of a row (Saved for Later): only that row changes,
+  those cards fading in or out, the rest sliding on the move's spring
+  (`applyInsertsAndRemovals`; a count change reloaded every row: every
+  card flashed). A row appearing or going still reloads the page.
   Rows out of focus, peeking above and below or under a billboard (Home's,
   Details' episodes), and a grid's lines out of view, at full brightness
   (trying 2026-11-28; 80 % was before, 45 % too dark).
