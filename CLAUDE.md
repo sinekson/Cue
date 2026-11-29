@@ -174,7 +174,10 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   captions their own way; decided 2026-11-24): the cards' captions,
   facts and taglines, the badges' plates, the billboard's. A new
   one-line label that can be cut uses them (a plain UILabel or Text
-  truncates with "…").
+  truncates with "…"). A focused card's caption (name and second line
+  under it) too long runs instead, the player's shelf's way (a 1 s
+  rest (the shelf's 3 s felt slow), then round through a second copy, 60 pt/s: `RunningLine`,
+  `EndFadeLabel.running`; 2026-11-29).
 - **Motion** (`Motion`): focus 0.3 s, move 0.35 s, present 0.45 s (no-bounce
   springs), fade 0.25 s. One press, one movement. A press on a focused button,
   row or menu entry takes it back to its resting size, level with its

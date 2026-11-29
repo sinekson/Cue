@@ -1597,6 +1597,10 @@ final class FixedFocusDestinationCell: UICollectionViewCell, FixedFocusDestinati
         // Out of focus one level down: the name secondary, the line tertiary.
         name.textColor = CueInk.ui(FixedFocusText.titleLevel(focused: focused))
         detail.textColor = CueInk.ui(FixedFocusText.infoLevel(focused: focused))
+        // Focused, a caption too long for the card runs (the player's
+        // shelf's way); at rest it fades out at its end.
+        name.running = focused
+        detail.running = focused
         guard !Self.lift else { return }
         // Grown and outlined — the captions step down with it.
         let size = cardFrame.size
@@ -2511,11 +2515,20 @@ final class FixedFocusBadges: UIView {
 /// One line of text that, cut short, fades out over its end instead of
 /// "…" (Cue never shows "…": Cast & Crew's captions fade the same way).
 /// Centred text that's cut starts at the left, so its start is whole.
+/// `running` (a focused card's caption): cut short, it runs instead, the
+/// player's way (`RunningLine`: a rest, then round through a second copy).
 class EndFadeLabel: UILabel {
     /// The fade's run, over the last of the room.
     static let run: CGFloat = 40
     private let fade = CAGradientLayer()
     private var cut = false
+    private var runner: RunningLine?
+
+    /// Its rest before running: the card's growth settled, the start read
+    /// (3 s, the shelf's, felt slow; shorter moved captions mid-browse).
+    static let runRest: CFTimeInterval = 1
+    var running = false { didSet { if running != oldValue { setNeedsLayout() } } }
+    override var textColor: UIColor! { didSet { runner?.color = textColor } }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -2541,9 +2554,36 @@ class EndFadeLabel: UILabel {
         let width = bounds.width
         let isCut = numberOfLines == 1 && width > 0 && natural > width + 0.5
         if isCut != cut { cut = isCut; setNeedsDisplay() }
+        let runs = running && cut
+        if runs != (runner != nil) {
+            if runs {
+                // Made in place, outside the focus move it's asked in (made
+                // inside it, it grew out of an empty frame: the text slid
+                // down from the card).
+                UIView.performWithoutAnimation {
+                    let line = RunningLine(font: font, rest: Self.runRest)
+                    line.isUserInteractionEnabled = false
+                    line.frame = bounds
+                    line.text = text ?? ""
+                    line.color = textColor
+                    addSubview(line)
+                    line.layoutIfNeeded()
+                    runner = line
+                }
+            } else {
+                runner?.removeFromSuperview()
+                runner = nil
+            }
+            setNeedsDisplay()
+        }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        if cut {
+        if let runner {
+            runner.frame = bounds
+            runner.text = text ?? ""
+            runner.color = textColor
+            layer.mask = nil
+        } else if cut {
             fade.frame = bounds
             fade.locations = [0, NSNumber(value: Double(max(width - Self.run, 0) / width)), 1]
             layer.mask = fade
@@ -2554,6 +2594,8 @@ class EndFadeLabel: UILabel {
     }
 
     override func drawText(in rect: CGRect) {
+        // Running: drawn by its runner alone.
+        if runner != nil { return }
         guard cut else { return super.drawText(in: rect) }
         super.drawText(in: CGRect(x: rect.minX, y: rect.minY, width: max(natural, rect.width), height: rect.height))
     }
