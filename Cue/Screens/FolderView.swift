@@ -299,6 +299,19 @@ final class FolderGridController: UIViewController, UICollectionViewDataSource, 
         // away from the header (it's in the collection view) to the first
         // title. A section reload leaves it there.
         let headerFocused = headerHost.map { Self.focus(in: $0.view) } ?? false
+        // More of the same titles (the next page, scrolling down): only they
+        // go in, at the end. A reload set every card on screen up again (its
+        // poster gone for a frame, placeholder showing) and the header with
+        // them, at each page while you scrolled.
+        if !swapping, !placeholder, !self.items.isEmpty, items.count > self.items.count,
+           Array(items.prefix(self.items.count)).map(\.id) == self.items.map(\.id),
+           collectionView.numberOfItems(inSection: 0) == self.items.count {
+            let added = (self.items.count..<items.count).map { IndexPath(item: $0, section: 0) }
+            self.items = items
+            self.subtitles = subtitles
+            UIView.performWithoutAnimation { collectionView.insertItems(at: added) }
+            return
+        }
         reloadGeneration += 1
         // The page still scrolling up to the header (Up onto the pill, then
         // a quick Right): that scroll finishes quickly first (0.1 s), then the
