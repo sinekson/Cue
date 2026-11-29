@@ -526,6 +526,9 @@ final class FolderGridController: UIViewController, UICollectionViewDataSource, 
 
     func collectionView(_ collectionView: UICollectionView, didUpdateFocusIn context: UICollectionViewFocusUpdateContext,
                         with coordinator: UIFocusAnimationCoordinator) {
+        // Focus going to a hold menu: the title stays as it was, captions
+        // and all, until focus comes back to it.
+        if HoldMenu.shared.isOpen, context.nextFocusedIndexPath == nil { return }
         focusedPath = context.nextFocusedIndexPath
         showCaptions(on: focusedPath.map { $0.item / Self.columns }, context)
         TitlePictures.shared.resting(on: focusedPath.flatMap { items.indices.contains($0.item) ? items[$0.item] : nil })
