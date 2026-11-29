@@ -2734,20 +2734,19 @@ final class TitlePreloader {
         await PicturePreloader.shared.load(.init(logo, PictureSize.logo))
         guard depth == .full else { return net }
         _ = await BlurredBackdrop.image(for: meta.background ?? meta.poster)
-        // A show: the season extras (Details asks for every season — the
-        // first 10 here) and the stills around Play's episode.
+        // A show: the season extras Details opens with (Play's season and
+        // the ones either side, as the row asks: `seasonsNearRow`) and the
+        // stills around Play's episode.
         guard meta.isSeries else { return net }
         if TMDBService.hasAPIKey {
             let id = meta.id, type = meta.type
             await withTaskGroup(of: Void.self) { group in
-                for season in meta.seasons.prefix(10) {
+                for season in near {
                     group.addTask { _ = await TMDBService.seasonEpisodes(imdbID: id, type: type, season: season) }
                 }
             }
         }
-        let order = SeriesEpisodes.inPlayOrder(meta)
-        if let target = SeriesEpisodes.playTarget(meta.id, in: order, progress: context.progress, watched: context.watched),
-           let at = order.firstIndex(where: { $0.id == target.id }) {
+        if let target, let at = order.firstIndex(where: { $0.id == target.id }) {
             let season = target.season ?? 0
             let extras = await TMDBService.seasonEpisodes(imdbID: meta.id, type: meta.type, season: season,
                                                           videos: meta.videos ?? [])
@@ -2771,3 +2770,8 @@ private struct MadeOnce<Content: View>: View, Equatable {
     static func == (_: Self, _: Self) -> Bool { true }
     var body: some View { content() }
 }
+        let order = SeriesEpisodes.inPlayOrder(meta)
+        let target = SeriesEpisodes.playTarget(meta.id, in: order, progress: context.progress, watched: context.watched)
+            let seasons = meta.seasons.sorted { ($0 == 0 ? Int.max : $0) < ($1 == 0 ? Int.max : $1) }
+            let at = target?.season.flatMap { seasons.firstIndex(of: $0) } ?? 0
+            let near = seasons.isEmpty ? [] : Array(seasons[max(0, at - 1)...min(seasons.count - 1, at + 1)])

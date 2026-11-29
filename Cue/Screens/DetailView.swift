@@ -180,6 +180,14 @@ final class DetailViewModel: ObservableObject {
     /// it — what's here doesn't land later as a row of updates.
     private var metaIsFull = false
     private var detailApplied = false
+
+    /// Back was pressed: the page is going. Nothing more lands on it — a
+    /// late answer (a long show's seasons, a slow record) redrew a page
+    /// already fading out and held the main thread seconds (a 5 s HANG on
+    /// the TV, The Oscars' 50 seasons).
+    private(set) var isLeaving = false
+    func leave() { isLeaving = true }
+
     func seed(_ prepared: DetailPreparer.Prepared) {
         shownPicture = prepared.picture
         shownLogo = prepared.logo
@@ -189,6 +197,7 @@ final class DetailViewModel: ObservableObject {
                 await choice.value
                 guard let self, let url = prepared.picture else { self?.pictureLate = false; return }
                 _ = await ImageCache.shared.preload(url, maxDimension: PictureSize.screen)
+                guard !self.isLeaving else { return }
                 self.shownPicture = url
                 self.pictureLate = false
             }
@@ -226,7 +235,7 @@ final class DetailViewModel: ObservableObject {
                       let addonManager = self.addonManager else { return }
                 Task { @MainActor in
                     let full = await SeriesEpisodes.fullMeta(for: self.meta, addonManager: addonManager)
-                    if MetaFreshness.changed(self.meta, full) { self.meta = full }
+                    if !self.isLeaving, MetaFreshness.changed(self.meta, full) { self.meta = full }
                 }
             }
         }
@@ -238,6 +247,7 @@ final class DetailViewModel: ObservableObject {
 
     /// Several seasons' extras at once (in parallel), published in ONE
     /// change — one season at a time, each re-rendered the whole page.
+    /// Only the row's season and its neighbours (`seasonsNearRow`).
     func loadSeasons(_ seasons: [Int]) async {
         guard meta.isSeries else { return }
         let wanted = seasons.filter { episodeExtras[$0] == nil }
@@ -252,7 +262,7 @@ final class DetailViewModel: ObservableObject {
             for await (season, extras) in group where !extras.isEmpty { all[season] = extras }
             return all
         }
-        guard !found.isEmpty, !Task.isCancelled else { return }
+        guard !found.isEmpty, !Task.isCancelled, !isLeaving else { return }
         var merged = episodeExtras
         merged.merge(found) { old, _ in old }
         episodeExtras = merged
@@ -330,6 +340,7 @@ final class DetailViewModel: ObservableObject {
         watchForRefresh()
         let full = await SeriesEpisodes.fullMeta(for: canonical, addonManager: addonManager,
                                                  revalidateAfter: canonical.isSeries ? 30 * 60 : nil)
+        guard !isLeaving else { enrichTask?.cancel(); return }
         // Opened through the swap: the page stays as it is until it's over.
         if let wait = settleUntil?.timeIntervalSinceNow, wait > 0 {
             try? await Task.sleep(for: .seconds(wait))
@@ -366,17 +377,18 @@ final class DetailViewModel: ObservableObject {
         // found a page that refused to load). Applied from its own task; each
         // publish is main-actor via the view model.
         Task { [weak self] in
-            guard let self else { return }
+            guard let self, !self.isLeaving else { return }
             // (Seeded: the page has it — the request refreshed the cache.)
             if !self.detailApplied {
                 await self.apply(detail: await enrichTask?.value ?? nil)
             } else if let collection = self.collection, self.collectionParts.isEmpty {
                 let parts = await TMDBService.collectionItems(id: collection.id).deduplicatedByID()
-                if !parts.isEmpty { self.collectionParts = parts }
+                if !parts.isEmpty, !self.isLeaving { self.collectionParts = parts }
             }
             // A failed load never replaces ratings handed over from the
             // billboard (the row would shrink to the fallback and back).
             let ratings = await ratingsTask.value
+            guard !self.isLeaving else { return }
             if (ratings != nil || self.mdbRatings == nil), ratings != self.mdbRatings { self.mdbRatings = ratings }
         }
     }
@@ -390,6 +402,7 @@ final class DetailViewModel: ObservableObject {
     }
 
     private func apply(detail: TMDBService.Detail?) async {
+        guard !isLeaving else { return }
         guard let detail else {
             // Nothing came back (network flake, TMDB hiccup). Remember to
             // retry — but only when a key exists and enrichment was expected.
@@ -400,8 +413,8 @@ final class DetailViewModel: ObservableObject {
         applyNow(detail: detail)
         if let collection {
             // (The film itself in it, marked: where it sits in its series.)
-            collectionParts = await TMDBService.collectionItems(id: collection.id)
-                .deduplicatedByID()
+            let parts = await TMDBService.collectionItems(id: collection.id).deduplicatedByID()
+            if !isLeaving { collectionParts = parts }
         }
     }
 
@@ -433,7 +446,7 @@ final class DetailViewModel: ObservableObject {
         guard episodeExtras[season] == nil, meta.isSeries else { return }
         let extras = await TMDBService.seasonEpisodes(imdbID: meta.id, type: meta.type, season: season,
                                                       videos: meta.videos ?? [])
-        if !extras.isEmpty { episodeExtras[season] = extras }
+        if !extras.isEmpty, !isLeaving { episodeExtras[season] = extras }
     }
 
 }
@@ -865,10 +878,12 @@ struct DetailView: View {
             .ignoresSafeArea()
             // (Again once the episode list is in: opened from a card, the page
             // starts with the card's data — no seasons yet.)
-            .task(id: "\(viewModel.meta.id)|\(viewModel.meta.seasons.count)") {
-                // Every season's stills, lengths, air dates: the one shown
-                // first (with the core load), the rest together in ONE change.
-                await viewModel.loadSeasons(viewModel.meta.seasons)
+            .task(id: "\(viewModel.meta.id)|\(viewModel.meta.seasons.count)|\(rowSeason ?? -1)") {
+                // The stills, lengths, air dates of the season the row is in
+                // and the ones either side, in ONE change, as the row gets
+                // there (every season at once, The Oscars' 50, held the main
+                // thread seconds). A season passed by is cancelled unshown.
+                await viewModel.loadSeasons(seasonsNearRow)
             }
             .task(id: viewModel.crew.map(\.id)) { await loadMoreFrom() }
             .task(id: viewModel.collectionParts.map(\.id)) { await prepareCollection() }
@@ -993,6 +1008,13 @@ struct DetailView: View {
         // first would flash.)
         return id.flatMap { data.orderedIndex[$0] }.map { data.ordered[$0].season }
             ?? data.playTarget?.season ?? data.seasons.first
+    }
+
+    /// The row's season and its neighbours in the row (Specials last).
+    private var seasonsNearRow: [Int] {
+        let seasons = rowSeasons
+        guard let season = rowSeason, let at = seasons.firstIndex(of: season) else { return Array(seasons.prefix(2)) }
+        return Array(seasons[max(0, at - 1)...min(seasons.count - 1, at + 1)])
     }
 
     /// Changes when the row (or Play's episode) does: re-aim.
@@ -1275,6 +1297,7 @@ struct DetailView: View {
     private func backToBillboard() {
         // Out to Home: its billboard takes the trailer on (`adopt`).
         if onReturnToBillboard != nil { trailer.handOver(within: 1) }
+        viewModel.leave()
         onReturnToBillboard?()
     }
 
@@ -2056,9 +2079,9 @@ final class DetailPreparer {
                                                        watched: context.watched)
                 let seasons = meta.seasons.sorted { ($0 == 0 ? Int.max : $0) < ($1 == 0 ? Int.max : $1) }
                 // Only the seasons the page opens on (Play's, and the one
-                // first in the row): the rest come after it's up, in one
-                // change (`loadSeasons`). Every season was awaited here — a
-                // long show (One Piece, 20+) held the opening for seconds.
+                // first in the row): the rest as the row reaches them
+                // (`loadSeasons`). Every season was awaited here — a long
+                // show (One Piece, 20+) held the opening for seconds.
                 if TMDBService.hasAPIKey {
                     let id = meta.id, type = meta.type, videos = meta.videos ?? []
                     let shown = Set([target?.season, meta.regularSeasons.first ?? meta.seasons.first].compactMap { $0 })

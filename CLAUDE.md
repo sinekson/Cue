@@ -868,8 +868,11 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   (`detailLayers`), so Home stays laid out; elsewhere it's pushed. Other pages
   use `PageFade`. `trail`: Back is never more than two pages deep.
   The opening waits (8 s at most, `DetailPreparer`) for its data and only
-  the seasons it opens on (Play's, the row's first); the rest come after it
-  is up in one change (every season awaited held a long show for seconds).
+  the seasons it opens on (Play's, the row's first); then the row's season
+  and the ones either side, in one change, as the row reaches them (every
+  season awaited held a long show for seconds; all of them after it was up,
+  The Oscars' 50, held main 5 s). Once Back is pressed nothing more lands
+  on the page (`DetailViewModel.leave`: a layer lingers hidden a while).
 - **Back**: on a tab's page, focus to the top bar in one press; below the
   billboard or first row the page goes back up to it on the way, focus
   never on its buttons (`passUp`; landing on Details first was not wanted)
