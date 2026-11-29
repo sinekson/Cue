@@ -262,6 +262,10 @@ final class DetailViewModel: ObservableObject {
             for await (season, extras) in group where !extras.isEmpty { all[season] = extras }
             return all
         }
+        AppProbe.data("seasons \(id) \(wanted): " + wanted.map { season in
+            let extras = found[season] ?? [:]
+            return "S\(season) \(extras.values.filter { $0.still != nil }.count)/\(videos.filter { $0.season == season }.count)"
+        }.joined(separator: " · ") + (Task.isCancelled ? " (cancelled)" : ""))
         guard !found.isEmpty, !Task.isCancelled, !isLeaving else { return }
         var merged = episodeExtras
         merged.merge(found) { old, _ in old }
@@ -1474,9 +1478,13 @@ struct DetailView: View {
             let season = episode.season ?? 0
             let extra = episode.episode.flatMap { viewModel.episodeExtras[season]?[$0] }
             // TMDB's still in full resolution first: the add-on's thumbnail is
-            // often small, and these cards are big.
-            let image = TMDBService.originalSize(extra?.still) ?? episode.thumbnail
-                ?? viewModel.backdropURL
+            // often small, and these cards are big. The season's TMDB data in
+            // and no still for it: the backdrop (the add-on's thumbnail is
+            // made from the same sources and 404s: a card kept its
+            // placeholder for good).
+            let seasonKnown = viewModel.episodeExtras[season] != nil
+            let image = TMDBService.originalSize(extra?.still)
+                ?? (seasonKnown ? nil : episode.thumbnail) ?? viewModel.backdropURL
             let progress = progressStore.progress(for: episode.id)
             let fraction = progress?.fraction ?? 0
             let done = isWatched(episode, season: season)

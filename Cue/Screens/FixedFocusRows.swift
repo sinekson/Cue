@@ -835,7 +835,11 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
         var refocus: Int?
         if !startsOverOnChange, let index = rowHoldingFocus, !isFeatured(index), self.rows.indices.contains(index) {
             let shown = self.rows[index]
-            if let at = rows.firstIndex(where: { $0.id == shown.id }), rows[at].contentKey != shown.contentKey {
+            // (Only its titles: the same titles with new pictures go in at
+            // once, as in every other row: Details' episodes waited for focus
+            // to leave the row before a season's stills showed.)
+            if let at = rows.firstIndex(where: { $0.id == shown.id }), rows[at].contentKey != shown.contentKey,
+               rows[at].items.map(\.id) != shown.items.map(\.id) {
                 if UserAction.recent {
                     refocus = at
                 } else {

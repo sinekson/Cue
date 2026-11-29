@@ -354,7 +354,12 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   What a row shows is what Select acts on: a change you didn't make (a
   sync, a rebuild) waits in the row focus is in until focus leaves it (a
   reordered Continue Watching showed one title and played another); other
-  rows update at once, new pictures in place (`heldRows`, `refreshArt`).
+  rows update at once, new pictures in place (`heldRows`, `refreshArt`);
+  only a change of titles waits, new pictures for the same titles go in
+  at once there too (Details' episode stills waited for focus to leave).
+  Details' episode cards: TMDB's still, else, once the season's TMDB data
+  is in, the backdrop (the add-on's thumbnail 404s then: a placeholder
+  for good), the thumbnail only until it is.
   A change you made goes in at once everywhere (decided 2026-11-28: a
   removed card stayed until focus left the row): a hold menu's pick and
   coming back from the player open a 2 s window (`UserAction`), held rows
