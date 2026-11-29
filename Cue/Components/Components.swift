@@ -846,6 +846,7 @@ enum PictureRelease {
             // Back from the player: what it changed (Continue Watching's
             // order, progress) is yours, shown at once (`UserAction`).
             UserAction.mark()
+            FocusTrace.watch(for: 15, "player closed")
             ImageCache.shared.keepsInMemory.wrappedValue = true
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
                 guard !playerUp else { return }

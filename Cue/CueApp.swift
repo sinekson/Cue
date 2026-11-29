@@ -388,6 +388,11 @@ struct RootView: View {
                     }) { request in sources(request) }
                     // In: its own fade (`PlayStageView.shownIn`).
                     .transition(.asymmetric(insertion: .identity, removal: .opacity))
+                    // (Its going, to the log: a stage left on screen,
+                    // faded out but focusable, was suspected of holding
+                    // focus after the player, 2026-11-28.)
+                    .onAppear { AppProbe.nav("stage up") }
+                    .onDisappear { AppProbe.nav("stage gone (its fade off done)") }
                 }
             }
             .animation(Motion.fade, value: stage.scene != nil)
@@ -395,6 +400,7 @@ struct RootView: View {
             // and the top bar took it before the rows could (`returnFocus`).
             .onChange(of: stage.scene == nil) { _, gone in
                 if gone { TopBar.shared.settle(for: Self.stageSettle) }
+                AppProbe.nav(gone ? "stage leaving (fading off)" : "stage scene set")
             }
             .onOpenURL { handleDeepLink($0) }
             .onAppear {
@@ -1758,6 +1764,40 @@ enum FocusTrace {
         NSLog("[FocusTrace] installed")
     }
 
+    /// For a while, where every focus move lands, to the log (after the
+    /// player: focus once moved for seconds through something unseen,
+    /// 2026-11-28). Not the `-focusLog` tracer: always on, `focus` lines.
+    static func watch(for seconds: CFTimeInterval, _ reason: String) {
+        watchUntil = CACurrentMediaTime() + seconds
+        AppProbe.focus("watching focus \(Int(seconds)) s (\(reason)) · now \(describe(focusedNow()))")
+        guard watchTokens.isEmpty else { return }
+        let center = NotificationCenter.default
+        watchTokens.append(center.addObserver(forName: UIFocusSystem.didUpdateNotification, object: nil, queue: .main) { note in
+            MainActor.assumeIsolated {
+                guard CACurrentMediaTime() < watchUntil,
+                      let ctx = note.userInfo?[UIFocusSystem.focusUpdateContextUserInfoKey] as? UIFocusUpdateContext else { return }
+                AppProbe.focus("→ \(describe(ctx.nextFocusedItem)) (heading \(ctx.focusHeading.rawValue))")
+            }
+        })
+        watchTokens.append(center.addObserver(forName: UIFocusSystem.movementDidFailNotification, object: nil, queue: .main) { note in
+            MainActor.assumeIsolated {
+                guard CACurrentMediaTime() < watchUntil,
+                      let ctx = note.userInfo?[UIFocusSystem.focusUpdateContextUserInfoKey] as? UIFocusUpdateContext else { return }
+                AppProbe.focus("move failed from \(describe(ctx.previouslyFocusedItem)) (heading \(ctx.focusHeading.rawValue))")
+            }
+        })
+    }
+    private static var watchUntil: CFTimeInterval = 0
+    private static var watchTokens: [NSObjectProtocol] = []
+
+    private static func focusedNow() -> UIFocusItem? {
+        let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+        return window.flatMap { UIFocusSystem.focusSystem(for: $0)?.focusedItem }
+    }
+
+    /// The item, its place on screen, its container, and how visible it
+    /// is (its own and its ancestors' alpha, multiplied: a faded-out view
+    /// still holding focus shows as a low number).
     private static func describe(_ item: UIFocusItem?) -> String {
         guard let item else { return "NONE" }
         let cls = String(describing: type(of: item))
@@ -1770,7 +1810,11 @@ enum FocusTrace {
             frame = container.convert(frame, to: win)
         }
         let parent = item.parentFocusEnvironment.map { String(describing: type(of: $0)) } ?? "-"
-        return String(format: "%@ @(%.0f,%.0f %.0fx%.0f) in %@", cls, frame.minX, frame.minY, frame.width, frame.height, parent)
+        var seen: CGFloat = 1
+        var layer = (item as? UIView)?.layer ?? (item.parentFocusEnvironment as? UIView)?.layer
+        while let current = layer { seen *= CGFloat(current.presentation()?.opacity ?? current.opacity); layer = current.superlayer }
+        return String(format: "%@ @(%.0f,%.0f %.0fx%.0f) in %@ · seen %.2f", cls, frame.minX, frame.minY, frame.width, frame.height,
+                      String(parent.prefix(80)), seen)
     }
 }
 // (end -focusLog tracer)
