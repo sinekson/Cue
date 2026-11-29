@@ -1589,6 +1589,18 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   tvOS's changes all the time) at each launch, on coming back to the
   app, and as Home comes into view an hour after the last, faded; the
   title and its colours stay; never while something plays.
+  Light, trying 2026-11-29: no part's brightest channel over 0.93
+  (`lightCeiling`, the part lowered whole: a near-white lightest, or a
+  band's hue pushing a channel to full, glared), and the left calmed
+  toward the middle's neutral (60 % at the edge, gone by 35 % of the
+  width, `lightProtect`: the text there was hard to read on some shapes).
+  Tried 2026-11-29 for light and dropped (the Backdrop was better): a
+  gradient map (the palette as a ramp over a greyscale form), a lit
+  wall (one light on a pale wall, the title's colours as room and
+  light), Rothko's colour fields; on the Backdrop, the strength following
+  each hue's colour in the picture and a third hue on the lightest corner;
+  one shape, a horizon from tvOS's Photos backdrop (a straight-edged sky
+  band, a seam, a glow in the second hue).
   tvOS's appearance changing (mostly found on coming back): a still of
   the screen goes over everything at once, the pages and the new
   background change under it, and it dissolves once the new background

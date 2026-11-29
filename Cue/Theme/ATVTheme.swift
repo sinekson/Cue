@@ -21,6 +21,8 @@ enum BandsPicture {
         let x: CGFloat, y: CGFloat
         /// Radii, as fractions of the screen's width and height.
         let rx: CGFloat, ry: CGFloat
+        /// Its colour's opacity at the centre.
+        var alpha: CGFloat = 1
 
         init(r: CGFloat, g: CGFloat, b: CGFloat, x: CGFloat, y: CGFloat, rx: CGFloat, ry: CGFloat) {
             (self.r, self.g, self.b, self.x, self.y, self.rx, self.ry) = (r, g, b, x, y, rx, ry)
@@ -122,6 +124,17 @@ enum BandsPicture {
         var backdropBlur: CGFloat = 90
         /// Added to the seed: another shape of the same colours.
         var layout: UInt64 = 0
+        /// Light (trying 2026-11-29): no part's brightest channel above
+        /// this (a part over it comes down whole, its colour kept): a
+        /// near-white lightest, or a band whose hue pushed a channel to
+        /// full, glared on the TV.
+        var lightCeiling: CGFloat = 0.93
+        /// Light: the left, where the rows' and the billboard's text sit,
+        /// drawn back toward the middle's neutral (`lightProtect` of the
+        /// way at the edge, fading out by `lightProtectWidth` of the
+        /// screen's width), whatever the shape puts there.
+        var lightProtect: CGFloat = 0.6
+        var lightProtectWidth: CGFloat = 0.35
     }
     struct Levels: Equatable {
         var band: CGFloat, middle: CGFloat, mass: CGFloat, lightest: CGFloat, darkest: CGFloat
@@ -185,22 +198,36 @@ enum BandsPicture {
             let d = hue * Double(amount) * k
             return (max(0, v + CGFloat(d.x)), max(0, v + CGFloat(d.y)), max(0, v + CGFloat(d.z)))
         }
+        /// Light: under the ceiling, the whole colour lowered.
+        func capped(_ c: (CGFloat, CGFloat, CGFloat)) -> (CGFloat, CGFloat, CGFloat) {
+            let over = light ? max(0, max(c.0, c.1, c.2) - t.lightCeiling) : 0
+            return (max(0, c.0 - over), max(0, c.1 - over), max(0, c.2 - over))
+        }
         // One of the compositions, its parts where it puts them (x, y,
         // radii; before the mirror and the shifts).
         let shape = compositions[Int.random(in: 0..<compositions.count, using: &random)]
         func pool(_ c: (CGFloat, CGFloat, CGFloat), _ p: Place) -> Pool {
-            Pool(r: c.0, g: c.1, b: c.2, x: x(p.x), y: y(p.y), rx: size(p.rx), ry: size(p.ry))
+            let c = capped(c)
+            return Pool(r: c.0, g: c.1, b: c.2, x: x(p.x), y: y(p.y), rx: size(p.rx), ry: size(p.ry))
         }
         // Back to front: the darkest, the mass, the middle, the lightest,
         // the band over all.
-        let pools = [
+        var pools = [
             pool(neutral(l.darkest), shape.darkest),
             pool(tinted(l.mass, b, massColour), shape.mass),
             pool(neutral(l.middle), shape.middle),
             pool(neutral(l.lightest), shape.lightest),
             pool(tinted(l.band, a, bandColour), shape.band),
         ]
-        return render(base: neutral(l.middle), pools: pools, blur: t.backdropBlur)
+        // Light: the left calmed over all (never mirrored: the text is
+        // always there), a strip from past the edge, the full height.
+        if light && t.lightProtect > 0 {
+            let m = capped(neutral(l.middle))
+            var calm = Pool(r: m.0, g: m.1, b: m.2, x: -0.08, y: 0.5, rx: t.lightProtectWidth + 0.08, ry: 3)
+            calm.alpha = min(1, t.lightProtect)
+            pools.append(calm)
+        }
+        return render(base: capped(neutral(l.middle)), pools: pools, blur: t.backdropBlur)
     }
 
     /// The picture's hues for its spots and tints, most colourful by share
@@ -290,7 +317,7 @@ enum BandsPicture {
             let circle = CIFilter(name: "CIRadialGradient", parameters: [
                 "inputCenter": CIVector(x: 0, y: 0),
                 "inputRadius0": 0, "inputRadius1": r,
-                "inputColor0": color(pool.r, pool.g, pool.b),
+                "inputColor0": color(pool.r, pool.g, pool.b, pool.alpha),
                 "inputColor1": color(pool.r, pool.g, pool.b, 0),
             ])!.outputImage!
             let ellipse = circle
@@ -790,7 +817,7 @@ final class BackgroundPicks {
 
     /// (The drawing's version in the name: older drawings go.)
     nonisolated static func file(for url: String, mode: Mode) -> URL {
-        folder.appendingPathComponent("bands19-" + String(seed(url), radix: 36) + (mode == .light ? "-light" : "")
+        folder.appendingPathComponent("bands20-" + String(seed(url), radix: 36) + (mode == .light ? "-light" : "")
                                       + "-" + String(BandsPicture.shape % 46656, radix: 36)
                                       + (BandsPicture.trial == nil ? "" : "-trial\(BandsPicture.trialTag)") + ".png")
     }
@@ -1288,6 +1315,11 @@ final class BackgroundPreview: UIViewController {
                     if l { t.lightLevels[keyPath: path] = min(1, max(0, t.lightLevels[keyPath: path] + v)) }
                     else { t.darkLevels[keyPath: path] = min(1, max(0, t.darkLevels[keyPath: path] + v)) } })
         }
+        /// A light-only value (dark draws without it).
+        func light(_ name: String, _ path: WritableKeyPath<BandsPicture.Tuning, CGFloat>, by step: CGFloat) -> Row {
+            Row(name: name, value: { t, l in l ? String(format: "%.2f", t[keyPath: path]) : "Light only" },
+                step: { t, l, d in if l { t[keyPath: path] = max(0, t[keyPath: path] + step * CGFloat(d)) } })
+        }
         return [
             Row(name: "Appearance", value: { $1 ? "Light" : "Dark" }, step: { _, light, _ in light.toggle() }),
             Row(name: "Band Colour", value: { t, l in Self.levels(l ? t.lightBandColour : t.darkBandColour) },
@@ -1298,6 +1330,9 @@ final class BackgroundPreview: UIViewController {
                 step: { t, l, d in
                     if l { t.lightMassColour = max(0, t.lightMassColour + 0.01 * CGFloat(d)) }
                     else { t.darkMassColour = max(0, t.darkMassColour + 0.005 * CGFloat(d)) } }),
+            light("Ceiling", \.lightCeiling, by: 0.01),
+            light("Protect Left", \.lightProtect, by: 0.1),
+            light("Protect Width", \.lightProtectWidth, by: 0.05),
             level("Band Light", \.band),
             level("Middle", \.middle),
             level("Mass Light", \.mass),
