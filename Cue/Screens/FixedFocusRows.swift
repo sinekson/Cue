@@ -3259,15 +3259,26 @@ enum FixedFocusImages {
     /// A card's picture decoded into memory under the key the card reads
     /// (as `load`): on screen from the card's first frame.
     @MainActor
+    /// A picture cut from another shape (`fill`) or Home's billboard card's
+    /// (`screen`) has its faces found too (`PictureFaces`): the card waits
+    /// for nothing.
     static func preload(_ url: String, maxDimension: CGFloat, fill: CGSize?) async {
         let (key, budget, fillPixels) = sizing(url, maxDimension: maxDimension, fill: fill)
-        if ImageCache.shared.image(for: key) != nil { return }
-        if await ImageCache.shared.diskImage(for: url, budget: budget, fill: fillPixels, memoryKey: key) != nil { return }
+        let faces = fill != nil || maxDimension == PictureSize.screen
+        func found(_ image: UIImage) async {
+            if faces, let picture = image.cgImage { await PictureFaces.find(url, in: picture) }
+        }
+        if let hit = ImageCache.shared.image(for: key) { await found(hit); return }
+        if let hit = await ImageCache.shared.diskImage(for: url, budget: budget, fill: fillPixels, memoryKey: key) {
+            await found(hit)
+            return
+        }
         guard let remote = URL(string: url), let data = try? await ImageCache.shared.download(remote),
               let image = await DecodeGate.shared.run(.now, {
                   ImageCache.decodeDownsampled(data, budget: budget, fill: fillPixels)
               }) else { return }
         ImageCache.shared.insert(image, for: url, data: data, memoryKey: key)
+        await found(image)
     }
 
     /// A card's picture on disk at the size the card reads, not decoded
@@ -3328,13 +3339,16 @@ enum FixedFocusImages {
     /// placeholder — `FixedFocusPlaceholder`), false once it's in, or when
     /// there's none to wait for.
     @MainActor
+    /// `faces`: a picture cut around its faces (`PictureFaces`) goes in
+    /// once they're known, so it lands where it stays (in at the middle,
+    /// it moved when they were found).
     static func load(_ url: String?, into view: UIImageView, maxDimension: CGFloat, fill: CGSize? = nil,
-                     waiting: ((Bool) -> Void)? = nil) {
+                     faces: Bool = false, waiting: ((Bool) -> Void)? = nil) {
         let slot = ObjectIdentifier(view)
         requested[slot] = url
         guard let url else { view.image = nil; waiting?(false); return }
         let (memoryKey, budget, fillPixels) = sizing(url, maxDimension: maxDimension, fill: fill)
-        if let hit = ImageCache.shared.image(for: memoryKey) {
+        if let hit = ImageCache.shared.image(for: memoryKey), !faces || PictureFaces.isKnown(url) {
             show(hit, in: view, key: memoryKey, url: url, waiting: waiting)
             return
         }
@@ -3363,7 +3377,100 @@ enum FixedFocusImages {
             // None after every try: the placeholder stays (the card
             // made again tries anew), not an empty card inside its edge.
             guard let image else { return }
+            if faces, let picture = image.cgImage { await PictureFaces.find(url, in: picture) }
+            guard requested[slot] == url else { return }
             show(image, in: view, key: memoryKey, url: url, waiting: waiting)
+        }
+    }
+}
+
+/// Where a picture's faces are (Vision), for every card and picture cut
+/// around them (the tall and square cards, Today's Pick, Home's billboard
+/// card, Details' card): one store, by picture, kept on disk
+/// (`CueCache/faces.json`), so a picture seen before goes in where it
+/// stays; a new one waits for them (`FixedFocusImages.load(faces:)`).
+@MainActor
+enum PictureFaces {
+    /// Across and down (0–1); nil: none found.
+    private static var known: [String: CGPoint?] = [:]
+    private static var finding: [String: Task<Void, Never>] = [:]
+    private static var saveTask: Task<Void, Never>?
+    private static let queue = DispatchQueue(label: "cue.picture-faces", qos: .userInitiated)
+    private static var file: URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("CueCache/faces.json")
+    }
+    /// The same picture at any of TMDB's sizes.
+    private static func key(_ url: String) -> String { TMDBService.originalSize(url) ?? url }
+
+    static func isKnown(_ url: String) -> Bool { known[key(url)] != nil }
+
+    /// Where to centre the cut: across a picture wider than its card,
+    /// down one narrower. Nil: not known, or no face.
+    static func centre(_ url: String, across: Bool) -> CGFloat? {
+        guard let point = known[key(url)] ?? nil else { return nil }
+        return across ? point.x : point.y
+    }
+
+    /// Found elsewhere (Top 10's picture chosen by its faces).
+    static func record(_ url: String, _ point: CGPoint?) {
+        guard known[key(url)] == nil else { return }
+        known[key(url)] = .some(point)
+        save()
+    }
+
+    /// Found from `image` (any size: read from a small copy), once.
+    static func find(_ url: String, in image: CGImage) async {
+        let key = key(url)
+        if known[key] != nil { return }
+        if let running = finding[key] { await running.value; return }
+        let task = Task { @MainActor in
+            let point: CGPoint? = await withCheckedContinuation { done in
+                // Vision blocks its thread: a queue of its own, not Swift's pool.
+                queue.async {
+                    let width = min(480, image.width)
+                    let height = max(1, Int(CGFloat(width) * CGFloat(image.height) / CGFloat(max(image.width, 1))))
+                    guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                                  bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                                  bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+                    else { done.resume(returning: nil); return }
+                    context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+                    done.resume(returning: context.makeImage().flatMap(TMDBService.faces))
+                }
+            }
+            known[key] = .some(point)
+            finding[key] = nil
+            save()
+        }
+        finding[key] = task
+        await task.value
+    }
+
+    /// Read at launch, off the main thread.
+    static func load() async {
+        let url = file
+        let read: [String: [Double]] = await Task.detached(priority: .userInitiated) {
+            guard let data = try? Data(contentsOf: url) else { return [:] }
+            return (try? JSONDecoder().decode([String: [Double]].self, from: data)) ?? [:]
+        }.value
+        for (key, value) in read where known[key] == nil {
+            known[key] = .some(value.count == 2 ? CGPoint(x: value[0], y: value[1]) : nil)
+        }
+    }
+
+    /// A few seconds after a change, off the main thread.
+    private static func save() {
+        saveTask?.cancel()
+        saveTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled else { return }
+            let all = known.mapValues { point in point.map { [Double($0.x), Double($0.y)] } ?? [] }
+            let url = file
+            Task.detached(priority: .utility) {
+                try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
+                                                         withIntermediateDirectories: true)
+                if let data = try? JSONEncoder().encode(all) { try? data.write(to: url, options: .atomic) }
+            }
         }
     }
 }

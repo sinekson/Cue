@@ -308,8 +308,6 @@ final class FixedFocusShowcaseCell: UICollectionViewCell, FixedFocusDestinationI
                                                  endRadius: size.width, options: [])
         }
     }()
-    /// Where the faces are across each backdrop (0–1), found once.
-    private static var faces: [String: CGFloat] = [:]
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -394,7 +392,7 @@ final class FixedFocusShowcaseCell: UICollectionViewCell, FixedFocusDestinationI
             tintBadges(feature ? backdropArt : art)
             FixedFocusImages.load(art, into: picture,
                                   maxDimension: feature ? PictureSize.featurePoster : 0,
-                                  fill: feature ? nil : PictureSize.fill(cardSize),
+                                  fill: feature ? nil : PictureSize.fill(cardSize), faces: true,
                                   waiting: { [weak self] waiting in
                 guard let self else { return }
                 self.loadingCard.follow(waiting: waiting)
@@ -543,26 +541,15 @@ final class FixedFocusShowcaseCell: UICollectionViewCell, FixedFocusDestinationI
         if facts.text != text { facts.text = text }
     }
 
-    /// The backdrop's faces, once per picture, off the main thread: the
-    /// card is cut around them (none: its middle).
-    private static let faceQueue = DispatchQueue(label: "cue.card-faces", qos: .utility)
-
+    /// The picture's faces (`PictureFaces`): known before it goes in
+    /// (`load(faces:)`); a picture taken from another card may not have
+    /// them yet: found, then laid out.
     private func findFaces() {
-        guard let art, Self.faces[art] == nil, let image = picture.image?.cgImage else { return }
-        // Along the cut that fits it to the card: across a picture wider
-        // than the card, down one narrower (Today's Pick's backdrop in its
-        // wide card is cut down: it was cut across, by its faces' x).
-        let size = feature ? FixedFocusFeatureLayout.poster : card.bounds.size
-        let aspect = size.height > 0 ? size.width / size.height : 1
-        // Vision blocks its thread: a queue of its own, not Swift's pool.
-        Self.faceQueue.async {
-            // No faces: a poster's upper middle, else the middle.
-            let centre = TMDBService.faceCentre(image, aspect: aspect) ?? (image.height > image.width ? 0.4 : 0.5)
-            DispatchQueue.main.async { [weak self] in
-                Self.faces[art] = centre
-                guard let self, self.art == art else { return }
-                UIView.performWithoutAnimation { self.layoutPicture() }
-            }
+        guard let art, !PictureFaces.isKnown(art), let image = picture.image?.cgImage else { return }
+        Task { @MainActor [weak self] in
+            await PictureFaces.find(art, in: image)
+            guard let self, self.art == art else { return }
+            UIView.performWithoutAnimation { self.layoutPicture() }
         }
     }
 
@@ -570,8 +557,12 @@ final class FixedFocusShowcaseCell: UICollectionViewCell, FixedFocusDestinationI
     private func fill(_ image: UIImage?, art: String?, in size: CGSize) -> CGRect {
         guard let image, image.size.height > 0, size.height > 0 else { return CGRect(origin: .zero, size: size) }
         let aspect = image.size.width / image.size.height
-        let centre = art.flatMap { Self.faces[$0] } ?? 0.5
-        if aspect <= size.width / size.height {
+        // Along the cut that fits it to the card: across a picture wider
+        // than the card, down one narrower. No faces: a poster's upper
+        // middle, else the middle.
+        let across = aspect > size.width / size.height
+        let centre = art.flatMap { PictureFaces.centre($0, across: across) } ?? (aspect < 1 ? 0.4 : 0.5)
+        if !across {
             // A poster: the width, cut down its height.
             let height = size.width / aspect
             let y = min(0, max(size.height - height, size.height / 2 - centre * height))

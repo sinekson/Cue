@@ -1936,6 +1936,7 @@ final class LaunchPreloader: ObservableObject {
         status = Self.lines.randomElement() ?? Self.lines[0]
         stepsStarted = CACurrentMediaTime()
         Task { await FixedFocusBadges.prepareMarks() }
+        Task { await PictureFaces.load() }
         LateLoads.warmUp()
         Task { await steps(firstLaunch: firstLaunch, generation: current) }
         Task {
@@ -2322,6 +2323,9 @@ final class LoadQueue {
                 lane: .picture, band: band, order: order, source: source) {
                 _ = await ImageCache.shared.preload(url, maxDimension: size, turn: band == .launch ? .now : .ahead,
                                                     still: still)
+                // A card picture (Home's billboard, Details): its faces
+                // too, so it goes in where it stays.
+                if size == PictureSize.screen { await StagePictureView.prepareFaces(url) }
             }
         }
 

@@ -2827,50 +2827,49 @@ extension TMDBService {
         var unique = Set<String>()
         // Three, judged small.
         paths = Array(paths.filter { unique.insert($0).inserted }.prefix(3))
-        let scored = await boundedConcurrentMap(paths, limit: 3) { path -> (String, Double) in
+        let scored = await boundedConcurrentMap(paths, limit: 3) { path -> (String, Double, CGPoint?) in
             guard let url = imageURL(path, size: "w300").flatMap(URL.init),
                   let (data, _) = try? await URLSession.shared.data(from: url),
-                  let image = UIImage(data: data)?.cgImage else { return (path, -.infinity) }
+                  let image = UIImage(data: data)?.cgImage else { return (path, -.infinity, nil) }
             // Vision blocks its thread: never on Swift's pool (a dozen at
             // once filled it and stalled every task in the app).
-            return (path, await withCheckedContinuation { done in
-                sceneQueue.async { done.resume(returning: sceneScore(image)) }
-            })
+            return await withCheckedContinuation { done in
+                sceneQueue.async {
+                    let faces = faces(image)
+                    done.resume(returning: (path, sceneScore(image, faces: faces), faces))
+                }
+            }
         }
         // The main backdrop first among equals.
         let best = scored.enumerated().max { a, b in
             a.element.1 + (a.offset == 0 ? 0.05 : 0) < b.element.1 + (b.offset == 0 ? 0.05 : 0)
         }?.element
         let chosen = best.flatMap { $0.1 > -.infinity ? imageURL($0.0, size: "original") : nil }
+        // Its faces, found here already: the card goes in cut around them.
+        if let chosen, let best { await PictureFaces.record(chosen, best.2) }
         await sceneCache.store(chosen ?? "", for: key)
         return chosen
     }
 
-    /// The billboard card's shape, about (a band across a 16:9 backdrop):
-    /// its faces are found along this cut.
-    static let wideAspect: CGFloat = 2.2
-
-    /// Where a picture's faces are, along the cut that fits it to a shape
-    /// of `aspect` (0 top / left, 1 bottom / right): across a picture
-    /// wider than the shape, down one narrower. Nil: no face.
-    static func faceCentre(_ image: CGImage, aspect: CGFloat) -> CGFloat? {
+    /// Where a picture's largest faces (half the largest's size or more)
+    /// are together, across and down (0–1). Nil: no face. Blocks its thread.
+    nonisolated static func faces(_ image: CGImage) -> CGPoint? {
         let request = VNDetectFaceRectanglesRequest()
         try? VNImageRequestHandler(cgImage: image).perform([request])
         let found = (request.results ?? []).sorted { $0.boundingBox.width > $1.boundingBox.width }
-        // The largest faces (half the largest's size or more) together.
         let large = found.filter { $0.boundingBox.width >= (found.first?.boundingBox.width ?? 0) / 2 }
         guard !large.isEmpty else { return nil }
-        let across = CGFloat(image.width) / CGFloat(image.height) > aspect
+        let count = CGFloat(large.count)
         // Vision's y is from the foot.
-        return across ? large.reduce(0) { $0 + $1.boundingBox.midX } / CGFloat(large.count)
-            : 1 - large.reduce(0) { $0 + $1.boundingBox.midY } / CGFloat(large.count)
+        return CGPoint(x: large.reduce(0) { $0 + $1.boundingBox.midX } / count,
+                       y: 1 - large.reduce(0) { $0 + $1.boundingBox.midY } / count)
     }
 
     /// How well a picture cut to `aspect` around its faces (as the card
     /// cuts it) reads: a face, a middling light, little pure black.
-    private static func sceneScore(_ image: CGImage, aspect: CGFloat = 1) -> Double {
+    private static func sceneScore(_ image: CGImage, faces point: CGPoint?, aspect: CGFloat = 1) -> Double {
         let width = CGFloat(image.width), height = CGFloat(image.height)
-        let faces = faceCentre(image, aspect: aspect)
+        let faces = width / height > aspect ? point?.x : point?.y
         let cut: CGRect
         if width / height <= aspect {
             // Down it (a poster in a square, a backdrop in the band).

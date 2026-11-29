@@ -80,8 +80,7 @@ final class StagePictureView: UIView {
     static func cardPicture(in card: CGRect, url: String?) -> CGRect {
         let size = CGSize(width: pictureSize.width + 2 * drift, height: pictureSize.height)
         var picture = CGRect(origin: CGPoint(x: -drift, y: 0), size: size)
-        let known = url.flatMap { faces[$0] ?? faces[TMDBService.originalSize($0) ?? $0] }
-        if let known, let centre = known {
+        if let centre = url.flatMap({ PictureFaces.centre($0, across: false) }) {
             picture.origin.y = min(card.minY, max(card.maxY - size.height, card.midY - centre * size.height))
         }
         return picture
@@ -535,49 +534,21 @@ final class StagePictureView: UIView {
     }
 
     private func load(_ url: String?, into view: UIImageView) {
-        FixedFocusImages.load(url, into: view, maxDimension: PictureSize.screen) { [weak view] waiting in
-            guard !waiting, let url, let view, let image = view.image?.cgImage else { return }
-            Self.findFaces(url, in: image) { faces in
-                guard let page = view.superview as? Page, page.url == url else { return }
-                page.faces = faces
-            }
+        FixedFocusImages.load(url, into: view, maxDimension: PictureSize.screen, faces: true) { [weak view] waiting in
+            guard !waiting, let url, let page = view?.superview as? Page, page.url == url else { return }
+            page.faces = PictureFaces.centre(url, across: false)
         }
     }
 
-    /// Home's card: where a picture's faces are, down it (the cards' rule,
-    /// `TMDBService.faceCentre`), once per picture, from a small copy.
-    fileprivate static var faces: [String: CGFloat?] = [:]
-
     /// Found ahead, from the picture decoded (focus resting, the opening's
-    /// wait): Details frames it as the opening's window did. Found after
-    /// the picture was up, Details moved it (on the TV, at the end of the
-    /// opening).
+    /// wait): Details frames it as the opening's window did
+    /// (`PictureFaces`, every card's).
     static func prepareFaces(_ url: String) async {
-        guard faces[url] == nil,
+        guard !PictureFaces.isKnown(url),
               let image = ImageCache.shared.image(for: RemoteImage.memoryKey(url, maxDimension: PictureSize.screen,
                                                                              maxPixels: nil))?.cgImage
         else { return }
-        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
-            findFaces(url, in: image) { _ in done.resume() }
-        }
-    }
-    private static let faceQueue = DispatchQueue(label: "cue.stage-faces", qos: .utility)
-    private static func findFaces(_ url: String, in image: CGImage, done: @escaping (CGFloat?) -> Void) {
-        if let known = faces[url] { done(known); return }
-        faceQueue.async {
-            let width = 480, height = max(1, Int(480 * CGFloat(image.height) / CGFloat(max(image.width, 1))))
-            var found: CGFloat?
-            if let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-                                       space: CGColorSpaceCreateDeviceRGB(),
-                                       bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) {
-                context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-                found = context.makeImage().flatMap { TMDBService.faceCentre($0, aspect: TMDBService.wideAspect) }
-            }
-            DispatchQueue.main.async {
-                faces[url] = .some(found)
-                done(found)
-            }
-        }
+        await PictureFaces.find(url, in: image)
     }
 }
 

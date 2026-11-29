@@ -956,7 +956,11 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   2026-11-20; choosing among it and two text-free ones by faces and light,
   `wideScene`, ignored resolution: The Chosen got a 1280 px one, blurry at
   4K); on Home's card and Today's Pick moved
-  up or down to keep its faces in (`faceCentre`, the cards' rule). Decoded at a few
+  up or down to keep its faces in (the cards' rule). Faces: one store
+  for every picture cut around them (`PictureFaces`, Vision on a small
+  copy, kept on disk), found with the launch's and focus's preloads and
+  Top 10's choice; a picture with none known yet goes in once they are
+  (in at its middle, it moved when they came: 2026-11-29). Decoded at a few
   named sizes (`PictureSize`: poster, landscape, open card, card logo,
   screen, logo; `card(_:)` for a picture of its card's shape, a portrait or
   a studio's logo), each its largest on screen at the screen's scale,
