@@ -103,10 +103,17 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
 
 - `Cue/Screens/HomeView.swift` (~3k lines): Home's SwiftUI side
   (`HomeViewModel`, `HomeUIKitView`), billboard (`FixedFocusBillboardText`).
-- `Cue/Screens/FixedFocusRows.swift` (~4k lines): the UIKit rows
-  (`FixedFocusRowsController`, the box, `FixedFocusRowCell`).
-- `Cue/Screens/FixedFocusCards.swift` (~2k lines): the cards, the layouts,
-  `FixedFocusMotion`.
+- `Cue/Screens/FixedFocusRows.swift` (~2.4k lines): the UIKit rows
+  (`FixedFocusRows`, `FixedFocusRowsController`: focus, scrolling, the
+  billboard); `FixedFocusRowCell.swift` (a row, the large rows' box);
+  `FixedFocusRowShapes.swift` (what each row is: its cards' kind, size and
+  caption room); `FixedFocusMetrics.swift` (the cards' and rows' sizes);
+  `FixedFocusLayouts.swift` (the collection layouts).
+- `Cue/Screens/FixedFocusCards.swift` (~2.3k lines): the cards,
+  `FixedFocusMotion`; their small parts (shade, logo, placeholder) in
+  `FixedFocusCardParts.swift`.
+- `Cue/Core/Pictures.swift`: pictures decoded ahead (`PicturePreloader`),
+  `FixedFocusImages`, `PictureFaces`, `TitleExtras`; `UserAction.swift`.
 - `Cue/Screens/DetailTransition.swift` (~1k lines): the way into Details.
 - `Cue/Screens/DetailView.swift`: Details; `DetailPreparer` (data from disk at
   the press) at the end.
