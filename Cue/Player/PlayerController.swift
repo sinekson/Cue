@@ -38,13 +38,6 @@ final class PlayerController: UIViewController, UIGestureRecognizerDelegate {
     static let linksFreshSeconds: TimeInterval = 5 * 60
     /// No first frame by then: the link counts as failed.
     static let firstFrameSeconds: TimeInterval = 20
-    /// Meant to play and getting nowhere this long: the engine's own
-    /// reconnecting has had its turn and the link counts as lost.
-    static let stuckSeconds: TimeInterval = 20
-    /// Less than this ahead of the playhead, a stalled source has run dry.
-    static let dryAheadSeconds: Double = 2
-    /// An end further than this from the duration is the stream cutting out.
-    static let earlyEndSeconds: Double = 30
 
     /// The episode playing: the player stays open from one to the next.
     var meta: MetaItem
@@ -128,15 +121,8 @@ final class PlayerController: UIViewController, UIGestureRecognizerDelegate {
     var originalLanguage: String?
     var isAnimation = false
     var originalLearned = false
-    /// The clock's last value, and when it last moved.
-    var lastClock: Double = 0
-    var clockMoved = Date()
-    /// Where the picture stopped with the source gone. The engine's clock runs
-    /// on, still "playing", over a frozen picture: it can't be believed.
-    var dryAt: Double?
-    var drySince = Date()
-    /// Where a cut-short stream ended: ending there again is the file's real end.
-    var earlyEnd: Double?
+    /// Is the stream still there past the first frame (`StreamWatch`).
+    var watch = StreamWatch()
     var leftAt: Double = 0
     var away = false
     var mountPaused = false
@@ -385,7 +371,7 @@ final class PlayerController: UIViewController, UIGestureRecognizerDelegate {
     }
 
     var position: Double {
-        dryAt ?? max(engine?.currentTime ?? 0, resumeFloor)
+        watch.dryAt ?? max(engine?.currentTime ?? 0, resumeFloor)
     }
 
     var counts: Bool {

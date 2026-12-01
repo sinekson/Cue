@@ -55,7 +55,7 @@ extension PlayerController {
     }
 
     func updateOverlay(_ engine: AetherEngine) {
-        let waiting = revealed && (!hasPlayed || episodeTask != nil || dryAt != nil || engine.state == .seeking || engine.isBuffering)
+        let waiting = revealed && (!hasPlayed || episodeTask != nil || watch.dryAt != nil || engine.state == .seeking || engine.isBuffering)
         overlay.setBarFocused(barHasFocus)
         overlay.update(
             time: transport.time, duration: engine.duration,

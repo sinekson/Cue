@@ -200,48 +200,33 @@ extension PlayerController {
         return (0...2).flatMap { wanted in links.filter { rank($0) == wanted } }
     }
 
-    /// Past the first frame: an error, an end well before the duration, or the
-    /// clock stuck while it should run.
+    /// Past the first frame, the stream gone (`StreamWatch`): the same link
+    /// again from here.
     func streamLost(_ engine: AetherEngine) -> Bool {
         guard hasPlayed else { return false }
+        var stalled = false
+        if case .stalled = engine.playbackPhase { stalled = true }
         let time = engine.currentTime
-        var lost = false
-        switch engine.state {
-        case .error: lost = true
-        case .ended:
-            let early = engine.duration - time > Self.earlyEndSeconds
-                && earlyEnd.map { abs($0 - time) > Self.earlyEndSeconds } ?? true
-            if early { earlyEnd = time }
-            lost = early
-        case .playing, .seeking:
-            if case .stalled = engine.playbackPhase, engine.bufferedPosition - time < Self.dryAheadSeconds {
-                if dryAt == nil {
-                    dryAt = time
-                    drySince = Date()
-                    note(String(format: "stalled at %@, %.0f s ahead", Self.clock(time), engine.bufferedPosition - time))
-                }
-                lost = Date().timeIntervalSince(drySince) > Self.stuckSeconds
-            } else {
-                dryAt = nil
-                if time != lastClock { clockMoved = Date() }
-                lost = Date().timeIntervalSince(clockMoved) > Self.stuckSeconds
-            }
-        default:
-            dryAt = nil
-            clockMoved = Date()
-        }
-        lastClock = time
-        if lost {
+        switch watch.check(state: engine.state, stalled: stalled, time: time,
+                           buffered: engine.bufferedPosition, duration: engine.duration) {
+        case .fine:
+            return false
+        case .ranDry(let at, let ahead):
+            note(String(format: "stalled at %@, %.0f s ahead", Self.clock(at), ahead))
+            return false
+        case .lost(let lost):
+            let stuck = Int(StreamWatch.stuckSeconds)
             let why: String
-            switch engine.state {
+            switch lost {
             case .error: why = engine.errorInfo?.message ?? "an error"
-            case .ended: why = "ended \(Self.clock(engine.duration - time)) early"
-            default: why = dryAt != nil ? "stalled \(Int(Self.stuckSeconds)) s" : "clock stuck \(Int(Self.stuckSeconds)) s"
+            case .endedEarly(let by): why = "ended \(Self.clock(by)) early"
+            case .ranDry: why = "stalled \(stuck) s"
+            case .clockStuck: why = "clock stuck \(stuck) s"
             }
             note("stream lost at \(Self.clock(time)): \(why); the same link again")
             recover(engine)
+            return true
         }
-        return lost
     }
 
     /// The same link again from here, then on through the links as at the
@@ -254,7 +239,7 @@ extension PlayerController {
     func reload(_ engine: AetherEngine, from here: Double) {
         linkSearch?.cancel()
         linkSearch = nil
-        dryAt = nil
+        watch.reset()
         transport.end()
         hasPlayed = false
         audioPicked = false
@@ -263,7 +248,6 @@ extension PlayerController {
             resumeFloor = here
         }
         tried = [entry.rejectionKey]
-        clockMoved = Date()
         loadTask?.cancel()
         dropStills()
         engine.stop()

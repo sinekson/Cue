@@ -157,7 +157,7 @@ extension PlayerController {
         saves = 0
         audioPicked = false
         transport.reset()
-        dryAt = nil
+        watch.reset()
         probe = nil
         segments = nil
         prompt = nil

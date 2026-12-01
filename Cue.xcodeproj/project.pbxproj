@@ -16,6 +16,7 @@
 		052D03A538922B0D9B0ACB78 /* NuvioAccountManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C464D838A298B04AEE96A43 /* NuvioAccountManager.swift */; };
 		091FA8DF552668826D0157DB /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = A43B53E1ECE04FB2661CD6C0 /* Models.swift */; };
 		0B8D9F2F2FCB929E40CFD67A /* HomeCatalogSettingsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BD92367FC04C571B51AF825 /* HomeCatalogSettingsStore.swift */; };
+		0E856A3E649A08C20044F80E /* StreamWatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A837B45563833F8846C8AEF /* StreamWatch.swift */; };
 		0F77EEDB77C5623CEC37E313 /* Surfaces.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6AB00D19559D0FA19C0BCDAF /* Surfaces.swift */; };
 		0FA83B39DF200F1F19127A25 /* Route.swift in Sources */ = {isa = PBXBuildFile; fileRef = F228C27917038696A91C1D6F /* Route.swift */; };
 		16B111AFE5C1666726B75D23 /* AddonManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9C61F32F5FAF8106AC0232B /* AddonManager.swift */; };
@@ -228,6 +229,7 @@
 		75873F4550C7B443CEE4D6EE /* PlayerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerSheet.swift; sourceTree = "<group>"; };
 		78937D8A03863562424EB9FF /* Background.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Background.swift; sourceTree = "<group>"; };
 		7B5A2D2A438A0D95776E6F59 /* ProfileStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileStore.swift; sourceTree = "<group>"; };
+		7A837B45563833F8846C8AEF /* StreamWatch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamWatch.swift; sourceTree = "<group>"; };
 		7C464D838A298B04AEE96A43 /* NuvioAccountManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NuvioAccountManager.swift; sourceTree = "<group>"; };
 		8754CC2FD0C184520717DD39 /* WelcomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WelcomeView.swift; sourceTree = "<group>"; };
 		8C27A72377EDE6FBED88E941 /* SettingsKit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsKit.swift; sourceTree = "<group>"; };
@@ -421,6 +423,7 @@
 				1A14C3E6FF236930BB554C8C /* Subtitles.swift */,
 				E4EF35C7B0CFAE7C49E0B884 /* TrackChoice.swift */,
 				C5427161C5B0687D4E2BE224 /* TrailerPlayer.swift */,
+				7A837B45563833F8846C8AEF /* StreamWatch.swift */,
 				A3D2B33FBAAB3757C39D02E6 /* Fonts */,
 			);
 			path = Player;
@@ -736,6 +739,7 @@
 				BFF7F5BF901AB53093874A7D /* StremioAPI.swift in Sources */,
 				1F3E113207F46F2987C4A205 /* Subtitles.swift in Sources */,
 				0F77EEDB77C5623CEC37E313 /* Surfaces.swift in Sources */,
+				0E856A3E649A08C20044F80E /* StreamWatch.swift in Sources */,
 				60DD0B5C75F377556EBBE763 /* SyncCoordinator.swift in Sources */,
 				D57743DAF0ABC905DA0E8A09 /* TMDBBrowseView.swift in Sources */,
 				A5173DAE273E085414E009D2 /* TMDBService.swift in Sources */,
