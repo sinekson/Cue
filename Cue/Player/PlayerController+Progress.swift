@@ -182,8 +182,7 @@ extension PlayerController {
         closed = true
         timer?.invalidate()
         timer = nil
-        subtitleLink?.invalidate()
-        subtitleLink = nil
+        subtitles.stop()
         transport.end()
         transport.stop()
         saveFinal()
@@ -196,8 +195,6 @@ extension PlayerController {
         showTask?.cancel()
         episodeTask?.cancel()
         dropStills()
-        assTrack?.stop()
-        assTrack = nil
         engine?.stop()
         Self.isPlaying = false
     }

@@ -132,7 +132,8 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   when by `ProgressSaving`; coming in and going), `+Remote` (presses, scrubbing), `+NextUp` (the
   prompts shown and pressed, the next episode played; their rules, IntroDB's
   spans and `NextUp`, the next episode's search, in `Prompts.swift`), `+Menus` (Audio, Subtitles, the shelf), `+Screen` (tick,
-  overlay, facts, subtitles, HUD); the views `PlayerOverlay`,
+  overlay, facts, HUD); `SubtitleLayer` (the subtitles drawn, their clock
+  and delay); the views `PlayerOverlay`,
   `PlayerTransport` (shared with the trailers), `PlayerSheet` (shelf and
   the stage's sheet), `SourceCard`, `Subtitles` (`AssTrack`,
   `SubtitleText`), `PlayerControls`, `PlaybackHUD`; `TrailerPlayer`;

@@ -108,7 +108,7 @@ extension PlayerController {
         engine?.stop()
 
         meta = next.meta
-        subtitleDelay = 0
+        subtitles.delay = 0
         video = next.video
         entry = next.entry
         links = next.links

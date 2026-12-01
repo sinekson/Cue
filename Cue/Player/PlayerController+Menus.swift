@@ -220,8 +220,8 @@ extension PlayerController {
             rows.append(MenuPanel.Row(title: "Track", detail: subtitleTitle(next), separated: true, page: { [unowned self] in
                 MenuPanel.Menu(rows: subtitleTrackRows(tracks, active: active, engine))
             }))
-            rows.append(MenuPanel.Row(title: "Delay", detail: subtitleDelayText ?? "None", page: { [unowned self] in
-                subtitleDelayMenu(engine)
+            rows.append(MenuPanel.Row(title: "Delay", detail: subtitles.delayText ?? "None", page: { [unowned self] in
+                subtitleDelayMenu()
             }))
         }
         rows.append(MenuPanel.Row(title: "Style", detail: styleDetail(active),
@@ -278,23 +278,22 @@ extension PlayerController {
         }
     }
 
-    func subtitleDelayMenu(_ engine: AetherEngine) -> MenuPanel.Menu {
+    func subtitleDelayMenu() -> MenuPanel.Menu {
         func row(_ title: String, _ delay: @escaping (Double) -> Double, active: Bool = false, separated: Bool = false) -> MenuPanel.Row {
             MenuPanel.Row(title: title, active: active, separated: separated, stays: true) { [weak self] in
                 guard let self else { return }
-                subtitleDelay = delay(subtitleDelay)
-                showSubtitle(engine)
+                subtitles.delay = delay(subtitles.delay)
             }
         }
-        return MenuPanel.Menu(title: subtitleDelayText ?? "Delay", rows: [
-            row("Earlier") { $0 - Self.subtitleDelayStep },
-            row("Later") { $0 + Self.subtitleDelayStep },
-            row("No Delay", { _ in 0 }, active: subtitleDelay == 0, separated: true)
+        return MenuPanel.Menu(title: subtitles.delayText ?? "Delay", rows: [
+            row("Earlier") { $0 - SubtitleLayer.delayStep },
+            row("Later") { $0 + SubtitleLayer.delayStep },
+            row("No Delay", { _ in 0 }, active: subtitles.delay == 0, separated: true)
         ])
     }
 
     func pickSubtitle(_ track: TrackInfo, _ engine: AetherEngine) {
-        subtitleDelay = 0
+        subtitles.delay = 0
         engine.selectSubtitleTrack(index: track.id)
         PlaybackMemory.update(meta.id) {
             $0.subtitleLanguage = AudioLanguageMatch.language(code: track.language, label: track.name)
@@ -307,34 +306,13 @@ extension PlayerController {
             MenuPanel.Row(title: name, active: name == choice.name, stays: true) { [weak self] in
                 guard let self else { return }
                 choice.name = name
-                for text in [subtitleText, subtitleTop, subtitleSample] { text.render(within: view.bounds.width * 0.7) }
-                fitSubtitles()
+                subtitles.restyle()
             }
         })
     }
 
-    func fitSubtitles() {
-        let bounds = view.bounds
-        let size = subtitleText.fitted
-        subtitleText.frame = CGRect(x: (bounds.width - size.width) / 2, y: bounds.height - Self.subtitleRest - size.height,
-                                    width: size.width, height: size.height)
-        let top = subtitleTop.fitted
-        subtitleTop.frame = CGRect(x: (bounds.width - top.width) / 2, y: Self.subtitleTopInset,
-                                   width: top.width, height: top.height)
-        let sample = subtitleSample.fitted
-        subtitleSample.frame = CGRect(x: (bounds.width - sample.width) / 2, y: Self.subtitleTopInset,
-                                      width: sample.width, height: sample.height)
-    }
-
-    /// The sample line up while Subtitles is in use, a top line making way.
+    /// The sample line up while Subtitles is in use.
     func showSample() {
-        let shown = menu == .tracks && lastButton === subtitleButton
-        if shown, subtitleSample.show(Self.sampleLines, within: view.bounds.width * 0.7) { fitSubtitles() }
-        let alpha: CGFloat = shown ? 1 : 0
-        guard subtitleSample.alpha != alpha else { return }
-        UIView.animate(withDuration: Motion.fadeDuration, delay: 0, options: [.beginFromCurrentState]) {
-            self.subtitleSample.alpha = alpha
-            self.subtitleTop.alpha = 1 - alpha
-        }
+        subtitles.showSample(menu == .tracks && lastButton === subtitleButton)
     }
 }

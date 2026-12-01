@@ -132,6 +132,7 @@
 		FA524E2ACD873436DEF73AC9 /* PlayerController+Progress.swift in Sources */ = {isa = PBXBuildFile; fileRef = AEA0960344B0D81FE22B610C /* PlayerController+Progress.swift */; };
 		FBC1362844B1BF7C8C68EC62 /* AppGroupResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 586DFC0A2C5A9D694A40702C /* AppGroupResolver.swift */; };
 		FCA3F3A2F5D80F2562ED36EB /* MenuEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62C54CCACAEFDF547761C8F9 /* MenuEntry.swift */; };
+		FD7D00A22A2375C3570F8F87 /* SubtitleLayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33C756E0BD6333D83F8489FB /* SubtitleLayer.swift */; };
 		FD87EB3273885A6326FEE338 /* SearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F1FA5D4ACFC3745DE4DA4AD /* SearchView.swift */; };
 		FFA909B3C427FEBBED8DF4D3 /* RequestCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF398ABD1B4BF441EE90F3E1 /* RequestCache.swift */; };
 /* End PBXBuildFile section */
@@ -187,6 +188,7 @@
 		2EA57CC4516DF2158767C8B3 /* NuvioSyncManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NuvioSyncManager.swift; sourceTree = "<group>"; };
 		300808B71D35000E1EB1F5B0 /* DeepLinkService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeepLinkService.swift; sourceTree = "<group>"; };
 		30C905719234CA4FC33B4FC2 /* PlayerTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerTransport.swift; sourceTree = "<group>"; };
+		33C756E0BD6333D83F8489FB /* SubtitleLayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubtitleLayer.swift; sourceTree = "<group>"; };
 		36B9C17636E02393C9E95614 /* RootView+Navigation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RootView+Navigation.swift"; sourceTree = "<group>"; };
 		3B5596CA45C7D2E4C6011D27 /* SettingsAccountView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsAccountView.swift; sourceTree = "<group>"; };
 		3EACF68D973258EB865160C5 /* PlayerTempSweep.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerTempSweep.swift; sourceTree = "<group>"; };
@@ -427,6 +429,7 @@
 				7DD44ABC02EA03B3E8389C1D /* Prompts.swift */,
 				B881BF05164BA495567DBDBF /* SourceCard.swift */,
 				7A837B45563833F8846C8AEF /* StreamWatch.swift */,
+				33C756E0BD6333D83F8489FB /* SubtitleLayer.swift */,
 				1A14C3E6FF236930BB554C8C /* Subtitles.swift */,
 				E4EF35C7B0CFAE7C49E0B884 /* TrackChoice.swift */,
 				C5427161C5B0687D4E2BE224 /* TrailerPlayer.swift */,
@@ -746,6 +749,7 @@
 				0E856A3E649A08C20044F80E /* StreamWatch.swift in Sources */,
 				C04C7938B27A77940032B355 /* StreamsView.swift in Sources */,
 				BFF7F5BF901AB53093874A7D /* StremioAPI.swift in Sources */,
+				FD7D00A22A2375C3570F8F87 /* SubtitleLayer.swift in Sources */,
 				1F3E113207F46F2987C4A205 /* Subtitles.swift in Sources */,
 				0F77EEDB77C5623CEC37E313 /* Surfaces.swift in Sources */,
 				60DD0B5C75F377556EBBE763 /* SyncCoordinator.swift in Sources */,

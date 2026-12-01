@@ -6,8 +6,10 @@ import UIKit
 /// concern: `+Links` (starting, failover, fresh searches), `+Tracks`,
 /// `+Progress` (saving, coming in and going), `+Remote` (presses,
 /// scrubbing), `+NextUp` (skip prompts, the next episode), `+Menus` (Audio,
-/// Subtitles, the shelf), `+Screen` (the tick, overlay, facts, subtitles,
-/// HUD). The views are their own files (`PlayerOverlay`, `PlayerSheet`, …).
+/// Subtitles, the shelf), `+Screen` (the tick, overlay, facts, HUD); its
+/// rules and parts in types of their own (`TrackChoice`, `StreamWatch`,
+/// `NextUp`, `ProgressSaving`, `SubtitleLayer`). The views are their own
+/// files (`PlayerOverlay`, `PlayerSheet`, …).
 final class PlayerController: UIViewController, UIGestureRecognizerDelegate {
     /// What's on disk around the playhead: 2 minutes ahead at most (every
     /// byte fetched is written once; ahead more was mostly thrown away on a
@@ -22,10 +24,6 @@ final class PlayerController: UIViewController, UIGestureRecognizerDelegate {
     static var isPlaying = false
 
     static let tickInterval: TimeInterval = 0.2
-    /// How far the subtitles' time runs on past the engine's, which it updates
-    /// ten times a second. A stall stops it here.
-    static let subtitleClockReach: CFTimeInterval = 0.25
-    static let subtitleDelayStep = 0.25
     /// Links tried silently after the first, then the source list (two in a
     /// row failing usually share a cause; the list beats a third guess).
     static let maxRetries = 1
@@ -54,18 +52,8 @@ final class PlayerController: UIViewController, UIGestureRecognizerDelegate {
 
     let focusView = PlayerFocusView()
     let surface = AetherPlayerView()
-    let subtitleText = SubtitleText()
-    let subtitleImage = UIImageView()
-    let subtitleTop = SubtitleText()
-    /// A line to style by: at the top while Subtitles' list is open.
-    let subtitleSample = SubtitleText()
-    /// What stays where it is when the controls come up: signs, and lines
-    /// asking for the top.
-    let fixedSubtitles = UIView()
-    var assTrack: AssTrack?
-    /// Both kinds of subtitle: they make way as the controls come up.
-    let subtitles = UIView()
-    var subtitleFloor = PlayerController.subtitleRest
+    /// The subtitles on screen (`SubtitleLayer`).
+    let subtitles: SubtitleLayer
     let overlay: PlayerOverlay
     let audioButton = PlayerButton(icon: "waveform", label: "Audio")
     let subtitleButton = PlayerButton(icon: "captions.bubble", label: "Subtitles")
@@ -159,23 +147,11 @@ final class PlayerController: UIViewController, UIGestureRecognizerDelegate {
 
     enum Menu { case none, buttons, tracks }
 
-    /// Subtitles' foot above the bottom of the screen: at rest, and clear of
-    /// the title and the buttons.
-    static let subtitleRest: CGFloat = 90
-    static let subtitleTopInset: CGFloat = 60
-    static let subtitleClear: CGFloat = 250
     var menu = Menu.none
     weak var lastButton: PlayerButton?
     /// What On turns back on.
     var lastSubtitle: Int?
     var externalSubtitlesTask: Task<Void, Never>?
-    /// Seconds a track shows later, for a file out of sync. Until the track or
-    /// the episode changes.
-    var subtitleDelay: Double = 0
-    var subtitleClock: (time: Double, at: CFTimeInterval, shown: Double) = (0, 0, 0)
-    var subtitleLink: CADisplayLink?
-    /// The next start or end of a cue: the frame that changes what's up.
-    var nextSubtitleEdge = Double.infinity
     /// External tracks whose address doesn't say the format.
     var unknownFormats: Set<Int> = []
     var buttons: [PlayerButton] { [subtitleButton, audioButton] }
@@ -213,6 +189,7 @@ final class PlayerController: UIViewController, UIGestureRecognizerDelegate {
             engine = nil
             failure = error.localizedDescription
         }
+        subtitles = SubtitleLayer(engine: engine)
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -233,18 +210,11 @@ final class PlayerController: UIViewController, UIGestureRecognizerDelegate {
         // On pictures or glass: dark in both appearances (`CueInk`).
         overrideUserInterfaceStyle = .dark
         surface.alpha = 0
-        for sub in [focusView, surface, subtitles, fixedSubtitles, audioButton, subtitleButton, overlay,
+        for sub in [focusView, surface, subtitles.rising, subtitles.fixed, audioButton, subtitleButton, overlay,
                     promptView, trackList, shelf,
                     hud] as [UIView] {
             view.addSubview(sub)
         }
-
-        for sub in [subtitleImage, subtitleText] as [UIView] { subtitles.addSubview(sub) }
-        subtitles.isUserInteractionEnabled = false
-        fixedSubtitles.addSubview(subtitleTop)
-        fixedSubtitles.addSubview(subtitleSample)
-        subtitleSample.alpha = 0
-        fixedSubtitles.isUserInteractionEnabled = false
 
         trackList.isHidden = true
         trackList.picked = { [weak self] in self?.setMenu(.none) }
@@ -303,9 +273,7 @@ final class PlayerController: UIViewController, UIGestureRecognizerDelegate {
         focusView.frame = view.bounds
         surface.frame = view.bounds
         overlay.frame = view.bounds
-        subtitles.bounds = view.bounds
-        subtitles.center = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
-        fixedSubtitles.frame = view.bounds
+        subtitles.layout(in: view.bounds)
         placeButtons()
         shelf.bounds.size = CGSize(width: view.bounds.width - 160, height: PlayerShelf.height)
         shelf.center = CGPoint(x: view.bounds.midX, y: view.bounds.height - PlayerShelf.margin - PlayerShelf.height / 2)
@@ -320,9 +288,7 @@ final class PlayerController: UIViewController, UIGestureRecognizerDelegate {
         timer = Timer.scheduledTimer(withTimeInterval: Self.tickInterval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
-        let link = CADisplayLink(target: self, selector: #selector(subtitleFrame))
-        link.add(to: .main, forMode: .common)
-        subtitleLink = link
+        subtitles.start()
         var name = meta.name
         if let season = video?.season, let episode = video?.episode { name += " S\(season):E\(episode)" }
         note("open \(name)" + (resume.map { " from \(Self.clock($0))" } ?? ""))
@@ -433,21 +399,11 @@ final class PlayerController: UIViewController, UIGestureRecognizerDelegate {
         super.pressesCancelled(presses, with: event)
     }
 
-    var subtitleDelayText: String? {
-        guard subtitleDelay != 0 else { return nil }
-        return String(format: "%g s %@", abs(subtitleDelay), subtitleDelay > 0 ? "Later" : "Earlier")
-    }
-
     var subtitleStyleMenu: MenuPanel.Menu {
         MenuPanel.Menu(title: "Style", rows: SubtitleText.choices.map { choice in
             MenuPanel.Row(title: choice.title, detail: choice.name, page: { [unowned self] in subtitleChoiceMenu(choice) })
         })
     }
-
-    static let sampleLines: [SubtitleText.Run] = [
-        .init(text: "I didn't think you'd come back.\n", italic: false),
-        .init(text: "Neither did I.", italic: true)
-    ]
 
     /// A prompt keeps its claim while the controls are gone, so they come up on it.
     var barHasFocus: Bool {

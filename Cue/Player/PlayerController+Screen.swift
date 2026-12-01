@@ -2,7 +2,7 @@ import AVKit
 import AetherEngine
 import UIKit
 
-// The screen: the tick, the overlay, the facts, subtitles drawn, the HUD.
+// The screen: the tick, the overlay, the facts, the HUD.
 extension PlayerController {
     func tick() {
         if away { return }
@@ -39,7 +39,7 @@ extension PlayerController {
             case .device: save(engine)
             case .deviceAndAccount: saveAndPush()
             }
-            showSubtitle(engine)
+            subtitles.show()
             preferAtmos(engine)
             transport.tick()
             updateOverlay(engine)
@@ -240,106 +240,13 @@ extension PlayerController {
     /// Low at rest; above whatever comes up, on the same spring. Gone while
     /// scrubbing: the line belongs to a moment left behind.
     func placeSubtitles() {
-        var floor = overlay.isShown ? Self.subtitleClear : Self.subtitleRest
+        var floor = overlay.isShown ? SubtitleLayer.clear : SubtitleLayer.rest
         if shelfOpen {
             floor = PlayerShelf.margin + PlayerShelf.height + 24
         } else if promptView.alpha > 0 {
             floor = max(floor, PlayerPrompt.bottom - controlsShift + promptView.bounds.height + 24)
         }
-        if floor != subtitleFloor {
-            subtitleFloor = floor
-            UIView.animate(withDuration: Motion.presentDuration, delay: 0, usingSpringWithDamping: 1, initialSpringVelocity: 0) {
-                self.subtitles.transform = CGAffineTransform(translationX: 0, y: Self.subtitleRest - floor)
-            }
-        }
-        let alpha: CGFloat = transport.isScrubbing ? 0 : 1
-        if subtitles.alpha != alpha {
-            UIView.animate(withDuration: Motion.fadeDuration) {
-                self.subtitles.alpha = alpha
-                self.fixedSubtitles.alpha = alpha
-            }
-        }
-    }
-
-    /// The ASS track on, kept across ticks; nil on anything else.
-    func updateAssTrack(_ engine: AetherEngine) -> AssTrack? {
-        let track = engine.subtitleTracks.first { $0.id == engine.activeSubtitleTrackIndex }
-        guard let track, let header = track.assHeader ?? engine.sidecarASSHeader else {
-            assTrack?.stop()
-            assTrack = nil
-            return nil
-        }
-        if assTrack?.trackID != track.id {
-            assTrack?.stop()
-            assTrack = AssTrack(trackID: track.id, header: header, fonts: engine.fontAttachments, host: fixedSubtitles) { [weak self, weak engine] in
-                engine.flatMap { self?.subtitleTime($0) } ?? 0
-            }
-        }
-        return assTrack
-    }
-
-    /// The engine's time, run on between its updates, with the delay.
-    func subtitleTime(_ engine: AetherEngine) -> Double {
-        let source = engine.clock.sourceTime
-        let now = CACurrentMediaTime()
-        if source != subtitleClock.time { (subtitleClock.time, subtitleClock.at) = (source, now) }
-        var time = source
-        if engine.state == .playing { time += min(now - subtitleClock.at, Self.subtitleClockReach) }
-        // An update landing just behind isn't a step back; a seek is.
-        if time < subtitleClock.shown, subtitleClock.shown - time < Self.subtitleClockReach { time = subtitleClock.shown }
-        subtitleClock.shown = time
-        return time - subtitleDelay
-    }
-
-    @objc func subtitleFrame() {
-        guard let engine, subtitleTime(engine) >= nextSubtitleEdge else { return }
-        showSubtitle(engine)
-    }
-
-    func showSubtitle(_ engine: AetherEngine) {
-        let time = subtitleTime(engine)
-        nextSubtitleEdge = engine.subtitleCues.reduce(.infinity) { edge, cue in
-            min(edge, cue.startTime > time ? cue.startTime : .infinity, cue.endTime > time ? cue.endTime : .infinity)
-        }
-        let cues = engine.subtitleCues.filter { $0.startTime <= time && time < $0.endTime }
-        var runs: [SubtitleText.Run]
-        var top: [SubtitleText.Run] = []
-        if let ass = updateAssTrack(engine) {
-            (runs, top) = ass.dialogue(in: engine.subtitleCues, at: time)
-        } else {
-            runs = SubtitleText.joined(cues.compactMap { cue -> [SubtitleText.Run]? in
-                switch cue.body {
-                case .richText(let parts): parts.map { .init(text: $0.text, italic: $0.isItalic) }
-                case .text(let line): [.init(text: Self.plain(line), italic: false)]
-                case .image: nil
-                }
-            })
-        }
-        let image = cues.lazy.compactMap { cue -> SubtitleImage? in
-            if case .image(let picture) = cue.body { return picture }
-            return nil
-        }.first
-
-        let bounds = view.bounds
-        let bottomChanged = subtitleText.show(runs, within: bounds.width * 0.7)
-        let topChanged = subtitleTop.show(top, within: bounds.width * 0.7)
-        if bottomChanged || topChanged { fitSubtitles() }
-
-        if let image {
-            subtitleImage.image = UIImage(cgImage: image.cgImage)
-            subtitleImage.frame = CGRect(
-                x: image.position.minX * bounds.width, y: image.position.minY * bounds.height,
-                width: image.position.width * bounds.width, height: image.position.height * bounds.height
-            )
-        } else {
-            subtitleImage.image = nil
-        }
-    }
-
-    /// A line as it reads: no leftover tags.
-    static func plain(_ line: String) -> String {
-        line.replacingOccurrences(of: "<[^>]+>|\\{\\\\[^}]*\\}", with: "", options: .regularExpression)
-            .replacingOccurrences(of: "\\N", with: "\n")
+        subtitles.place(floor: floor, hidden: transport.isScrubbing)
     }
 
     /// The Playback HUD's sections (Settings → Developer): live numbers only;
@@ -424,7 +331,7 @@ extension PlayerController {
         let renderer: String? = subtitle.map { track in
             let codec = track.codec.lowercased()
             if codec.contains("pgs") || codec.contains("dvd") || codec.contains("dvb") { return "a picture, as drawn" }
-            if codec == "ass" || codec == "ssa" { return assTrack != nil ? "ours, signs by libass" : "ours" }
+            if codec == "ass" || codec == "ssa" { return subtitles.usesLibass ? "ours, signs by libass" : "ours" }
             return "ours"
         }
         sections.append(.init(title: "Subtitles", rows: [
