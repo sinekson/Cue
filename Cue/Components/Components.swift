@@ -1146,6 +1146,31 @@ struct PlaceholderShimmer: UIViewRepresentable {
 
 // MARK: - Poster card
 
+/// The app's one glass, as a backing for UIKit controls.
+final class GlassBacking: UIView {
+    private let host: UIViewController
+
+    /// `untinted`: without our dark tint (`liquidGlass(in:untinted:)`).
+    init<S: Shape>(_ shape: S, untinted: Bool = false) {
+        let host = UIHostingController(rootView: Color.clear.liquidGlass(in: shape, untinted: untinted))
+        // Near the screen's edge the safe area would push the glass off its bounds.
+        host.safeAreaRegions = []
+        self.host = host
+        super.init(frame: .zero)
+        isUserInteractionEnabled = false
+        host.view.backgroundColor = .clear
+        addSubview(host.view)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        host.view.frame = bounds
+    }
+}
+
 /// The selection / focus marker on glass (see `AppGlass`).
 struct GlassHighlight<S: Shape>: View {
     let focused: Bool

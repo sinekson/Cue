@@ -125,10 +125,21 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   `InputHold`), `AddonInstallPrompt.swift`, `FocusTrace.swift`.
 - `Cue/Components/TitleBlock.swift` (`ModeSwap`, shared title parts),
   `Components.swift` (glass, `GlassPill`, flat controls).
+- `Cue/Player/`: `CuePlayer.swift` (the request, the SwiftUI wrapper),
+  `PlayerController.swift` (its state and lifecycle) with `+Links`
+  (starting, failover, fresh searches), `+Tracks`, `+Progress` (saving,
+  coming in and going), `+Remote` (presses, scrubbing), `+NextUp` (skip,
+  next episode), `+Menus` (Audio, Subtitles, the shelf), `+Screen` (tick,
+  overlay, facts, subtitles, HUD); the views `PlayerOverlay`,
+  `PlayerTransport` (shared with the trailers), `PlayerSheet` (shelf and
+  the stage's sheet), `SourceCard`, `Subtitles` (`AssTrack`,
+  `SubtitleText`), `PlayerControls`, `PlaybackHUD`; `TrailerPlayer`;
+  `PlayerTempSweep` (the Log, `Watchdog`).
 - `Cue/Theme/`: the design tokens, one file each: `Ink.swift` (`TextLevel`,
   `CueInk`), `Surfaces.swift` (`FlatControl`, `AppGlass`, `CueColor`,
   `Color(hex:)`), `Motion.swift`, `Typography.swift` (`CueFont`, the older
-  screens'), `Layout.swift` (`CueSpacing`, `CueRadius`); and the
+  screens'), `Layout.swift` (`CueSpacing`, `CueRadius`), `SourceTint.swift` (a
+  picture's deep colour for plates and source cards); and the
   background (`Background.swift`) and appearance (`Appearance.swift`). A new
   token goes here, never as a literal in a screen.
 - `Cue/Core/`: services (Stremio, TMDB, MDBList), stores, `BillboardPicks`,
@@ -1834,7 +1845,7 @@ as its show info was read (45 s of dropped frames after a launch).
 - Inter's OFL text and copyright notice to ship with the fonts (`Cue/Player/Fonts/`); Licenses & Credits lists it.
 - Player rework (merged into main 2026-11-08): KSPlayer, VLC and the old player
   are gone (a second FFmpeg can take the engine's calls, so they can't
-  sit beside it). The new player is `CuePlayer` (`Cue/Player/CuePlayer.swift`):
+  sit beside it). The new player is `CuePlayer` (`Cue/Player/`, see the code map):
   playback, subtitles, progress, track choice, failover and scrubbing are in
   (a press is 10 s, presses add up; one seek 0.3 s after the last input,
   playback goes on until then; playing, a press held 0.5 s starts the scan,

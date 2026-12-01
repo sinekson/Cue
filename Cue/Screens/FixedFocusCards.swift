@@ -2574,3 +2574,89 @@ class EndFadeLabel: UILabel {
         super.drawText(in: CGRect(x: rect.minX, y: rect.minY, width: max(natural, rect.width), height: rect.height))
     }
 }
+
+/// One line of text. Too long for its place it runs: a rest, then round through
+/// a second copy in the same label, back where it began.
+final class RunningLine: UIView {
+    private static let gap = "          "
+    private static let speed: Double = 60
+    private static let edge: CGFloat = 40
+
+    private let font: UIFont
+    private let rest: CFTimeInterval
+    private let value = UILabel()
+    private let edgeMask = CAGradientLayer()
+    private var fittedWidth: CGFloat = 0
+    private var shift: CGFloat = 0
+
+    var text = "" {
+        didSet {
+            guard text != oldValue else { return }
+            fittedWidth = 0
+            setNeedsLayout()
+        }
+    }
+
+    var color: UIColor? {
+        get { value.textColor }
+        set { value.textColor = newValue }
+    }
+
+    /// Set again, it starts over, so it opens readable.
+    var running = true {
+        didSet { run() }
+    }
+
+    init(font: UIFont, rest: CFTimeInterval = 3) {
+        self.font = font
+        self.rest = rest
+        super.init(frame: .zero)
+        value.font = font
+        clipsToBounds = true
+        addSubview(value)
+        edgeMask.startPoint = CGPoint(x: 0, y: 0.5)
+        edgeMask.endPoint = CGPoint(x: 1, y: 0.5)
+        edgeMask.colors = [UIColor.white.cgColor, UIColor.white.cgColor, UIColor.clear.cgColor]
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard bounds.width != fittedWidth else { return }
+        fittedWidth = bounds.width
+        fit()
+        run()
+    }
+
+    private func fit() {
+        let width = (text as NSString).size(withAttributes: [.font: font]).width
+        let long = width > fittedWidth
+        let once = text + Self.gap
+        shift = long ? (once as NSString).size(withAttributes: [.font: font]).width : 0
+        value.text = long ? once + text : text
+        value.sizeToFit()
+        value.frame.origin = CGPoint(x: 0, y: (bounds.height - value.bounds.height) / 2)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        edgeMask.frame = bounds
+        edgeMask.locations = [0, NSNumber(value: Double(1 - Self.edge / max(fittedWidth, 1))), 1]
+        CATransaction.commit()
+        layer.mask = long ? edgeMask : nil
+    }
+
+    private func run() {
+        value.layer.removeAnimation(forKey: "run")
+        guard running, shift > 0 else { return }
+        let moving = Double(shift) / Self.speed
+        let total = rest + moving
+        let animation = CAKeyframeAnimation(keyPath: "transform.translation.x")
+        animation.values = [0, 0, -shift]
+        animation.keyTimes = [0, NSNumber(value: rest / total), 1]
+        animation.duration = total
+        animation.repeatCount = .infinity
+        animation.isRemovedOnCompletion = false
+        value.layer.add(animation, forKey: "run")
+    }
+}
