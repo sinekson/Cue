@@ -117,22 +117,3 @@ final class TitleMenu {
         }
     }
 }
-
-extension View {
-    /// Holding Select on a title's card: `TitleMenu` (see `HoldMenu`).
-    func titleMenu(_ item: MetaItem) -> some View {
-        modifier(TitleHoldMenu(item: item))
-    }
-}
-
-/// `.titleMenu`: the card's own focus, for its hold menu.
-private struct TitleHoldMenu: ViewModifier {
-    let item: MetaItem
-    @FocusState private var focused: Bool
-
-    func body(content: Content) -> some View {
-        content
-            .focused($focused)
-            .holdMenu(focused: focused) { TitleMenu.shared.entries(for: item) }
-    }
-}

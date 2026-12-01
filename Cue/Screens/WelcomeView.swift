@@ -70,11 +70,11 @@ struct WelcomeView: View {
     private var addonOffer: some View {
         VStack(spacing: CueSpacing.lg) {
             Text("Add add-ons?")
-                .font(FusionType.pageTitle)
-                .foregroundStyle(CuePalette.textPrimary)
+                .font(CueFont.pageTitle)
+                .foregroundStyle(CueInk.primary)
             Text("Add-ons are where Cue gets its streams. Cinemeta and OpenSubtitles are already installed. You can add more from your phone now — no typing on the remote — or any time from Settings → Add-ons.")
-                .font(FusionType.bodyText)
-                .foregroundStyle(CuePalette.textSecondary)
+                .font(CueFont.body)
+                .foregroundStyle(CueInk.secondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 900)
                 .fixedSize(horizontal: false, vertical: true)
@@ -109,12 +109,12 @@ struct WelcomeKeyStep: View {
             ATVBackground()
             VStack(spacing: CueSpacing.lg) {
                 Text("Add your TMDB key")
-                    .font(FusionType.pageTitle)
-                    .foregroundStyle(CuePalette.textPrimary)
+                    .font(CueFont.pageTitle)
+                    .foregroundStyle(CueInk.primary)
                 Text("Home's rows, Search, Discover and the pictures all come from TMDB. "
                      + ServiceKey.tmdb.howTo)
-                    .font(FusionType.bodyText)
-                    .foregroundStyle(CuePalette.textSecondary)
+                    .font(CueFont.body)
+                    .foregroundStyle(CueInk.secondary)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 1000)
                     .fixedSize(horizontal: false, vertical: true)
@@ -122,11 +122,11 @@ struct WelcomeKeyStep: View {
                     QRCodeView(string: address, side: 320)
                     Text("Scan with your phone, or open \(address) in its browser, on the same network.")
                         .font(.system(size: 22))
-                        .foregroundStyle(CuePalette.textSecondary)
+                        .foregroundStyle(CueInk.secondary)
                 } else if let error = server.lastError {
                     Text(error)
                         .font(.system(size: 22))
-                        .foregroundStyle(CuePrimitives.error)
+                        .foregroundStyle(CueColor.error)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: 900)
                 } else {
@@ -134,7 +134,7 @@ struct WelcomeKeyStep: View {
                 }
                 Text(checking ? "Checking the key…" : failed ? "That key didn't work. Check you copied all of it." : " ")
                     .font(.system(size: 22))
-                    .foregroundStyle(failed ? CuePrimitives.error : CuePalette.textSecondary)
+                    .foregroundStyle(failed ? CueColor.error : CueInk.secondary)
                 Button("Type the Key Instead") {
                     keyboard = KeyboardRequest(text: "", placeholder: "TMDB API key") { text in
                         check(text.trimmingCharacters(in: .whitespacesAndNewlines))

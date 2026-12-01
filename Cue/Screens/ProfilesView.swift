@@ -461,7 +461,7 @@ private struct GateTile: View {
             .animation(isFocused ? DetailActionButton.open : DetailActionButton.leave, value: isFocused)
             Text(profile.name)
                 .font(.system(size: 24, weight: .medium))
-                .foregroundStyle(CueInk.color(isFocused ? FixedFocusText.primary : FixedFocusText.secondary))
+                .foregroundStyle(CueInk.color(isFocused ? TextLevel.primary : TextLevel.secondary))
                 .lineLimit(1)
             // Out of the grown avatar's way: by its growth below it.
             .offset(y: isFocused ? GateSlot.step(size) : 0)
@@ -526,7 +526,7 @@ private struct GateAddTile: View {
                 .animation(isFocused ? DetailActionButton.open : DetailActionButton.leave, value: isFocused)
             Text("Add Profile")
                 .font(.system(size: 24, weight: .medium))
-                .foregroundStyle(CueInk.color(isFocused ? FixedFocusText.primary : FixedFocusText.secondary))
+                .foregroundStyle(CueInk.color(isFocused ? TextLevel.primary : TextLevel.secondary))
                 .lineLimit(1)
                 .offset(y: isFocused ? GateSlot.step(size) : 0)
                 .animation(isFocused ? DetailActionButton.open : DetailActionButton.leave, value: isFocused)
@@ -582,7 +582,7 @@ struct PinEntryView: View {
                 HStack(spacing: CueSpacing.lg) {
                     ForEach(0..<pinLength, id: \.self) { i in
                         Circle()
-                            .fill(CueInk.color(i < digits.count ? FixedFocusText.primary : 0.2))
+                            .fill(CueInk.color(i < digits.count ? TextLevel.primary : 0.2))
                             .frame(width: 28, height: 28)
                     }
                 }

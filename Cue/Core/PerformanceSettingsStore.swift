@@ -41,21 +41,7 @@ final class PerformanceSettingsStore: ObservableObject {
     /// Motion effects allowed: Reduce Motion is off.
     var motionOn: Bool { !reduceMotion }
 
-    // MARK: Motion helpers — so every theme gates focus motion the same way
-    // instead of each porting its own hardcoded scale/animation.
-
-    /// Focus zoom for a card/tile: the theme's scale unless Reduce Motion
-    /// is on, else 1 (no lift at all). Every theme's focus scale should go
-    /// through this.
-    func focusScale(_ scale: CGFloat, _ focused: Bool) -> CGFloat {
-        motionOn && focused ? scale : 1
-    }
-
-    /// A focus/state animation that snaps instead of animating under Reduce
-    /// Motion. Returns `nil` (SwiftUI's "no animation") when motion is off.
-    func motion(_ animation: Animation) -> Animation? {
-        reduceMotion ? nil : animation
-    }
+    // MARK: Motion helpers — every animation gated on Reduce Motion the same way.
 
     /// A press/control animation (none under Reduce Motion).
     func buttonMotion(_ animation: Animation) -> Animation? {

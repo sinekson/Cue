@@ -87,7 +87,7 @@ struct NuvioSignInView: View {
                         Text(account.errorMessage ?? qr.statusText)
                             .font(.system(size: 21))
                             .foregroundStyle(account.errorMessage == nil ? CueInk.secondary
-                                                                         : CuePrimitives.red300)
+                                                                         : CueColor.error)
                     }
                 } else if NuvioConfig.isConfigured {
                     CueLoadingView(label: "Preparing sign-in").frame(height: 340)
@@ -147,7 +147,7 @@ struct NuvioSignInView: View {
             if let error = account.errorMessage {
                 Text(error)
                     .font(.system(size: 21))
-                    .foregroundStyle(CuePrimitives.red300)
+                    .foregroundStyle(CueColor.error)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 800)
                     .fixedSize(horizontal: false, vertical: true)

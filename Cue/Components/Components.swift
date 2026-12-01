@@ -1146,176 +1146,6 @@ struct PlaceholderShimmer: UIViewRepresentable {
 
 // MARK: - Poster card
 
-struct PosterCard: View {
-    @EnvironmentObject private var watched: WatchedStore
-    @EnvironmentObject private var progressStore: ProgressStore
-    @ObservedObject private var perf = PerformanceSettingsStore.shared
-    @Environment(\.isFocused) private var isFocused
-
-    let item: MetaItem
-    var progress: Double? = nil
-
-    private var cardWidth: CGFloat { GridPoster.width }
-    private var cardHeight: CGFloat { cardWidth * 3 / 2 }
-    private var cornerRadius: CGFloat { GridPoster.cornerRadius }
-
-    /// Explicit progress wins; otherwise an O(1) Continue Watching lookup so
-    /// a started movie/show carries its progress bar EVERYWHERE it appears
-    /// (home rows, search, discover, library…), not just the CW row.
-    private var effectiveProgress: Double? {
-        if let progress { return progress }
-        return progressStore.continueFractions[item.id]
-    }
-
-    /// The native CardButtonStyle platter supplies focus (raise + trackpad
-    /// wiggle), so the card's own ring / scale / shadow / caption are
-    /// suppressed — posters read as clean "icons".
-    // NOTE: a `private var atv: Bool { true }` used to sit here, left over from
-    // the multi-theme era. Because it was a constant, `&& !atv` made two shipped
-    // settings unreachable: the focused-poster drop shadow (Settings →
-    // Performance → "Card shadows", whose copy promises shadows under posters)
-    // and the poster caption (Settings → Layout → "Poster labels"). Both are
-    // wired to their real settings below.
-
-    /// Focus ring fallback: a single stroked outline is one vector stroke —
-    /// no offscreen pass, nothing recomposited per frame.
-    private var showsFocusRing: Bool {
-        guard isFocused else { return false }
-        // The glow this used to defer to no longer exists (it was always
-        // `.clear` and has been removed), and the black drop shadow below is
-        // disabled on this style too — so "shadows are on" can no longer stand
-        // in for a focus cue. Ring unless something else actually moves the
-        // card: the platter's raise/wiggle, or the zoom. With Reduce Motion on,
-        // BOTH of those are suppressed while the shadow stays, which left
-        // a focused poster with no indicator at all.
-        return !perf.motionOn
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: CueSpacing.sm) {
-            ZStack(alignment: .bottom) {
-                RemoteImage(url: item.poster, maxDimension: cardHeight)
-                    .aspectRatio(2 / 3, contentMode: .fill)
-                if let progress = effectiveProgress, progress > 0 {
-                    ProgressStrip(fraction: progress)
-                        .padding(.horizontal, 10)
-                        .padding(.bottom, 10)
-                }
-            }
-            .frame(width: cardWidth, height: cardHeight)
-            .background(CuePalette.backgroundCard)
-            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-            // Fusion (§13.4): dim unfocused cards a touch so the focused one
-            // pops. This USED to be .saturation(0.94) + .brightness(-0.05) — two
-            // color-matrix filters, each an offscreen render pass, on EVERY
-            // unfocused card, every scroll frame (the single biggest scroll cost
-            // in this theme, and brutal in the simulator, which composites
-            // offscreen passes far slower than the device). A flat dark overlay
-            // is a plain alpha composite — no offscreen pass — for the same
-            // "focused pops" read. Nothing is drawn when focused.
-            .overlay {
-                // Fusion: unfocused cards rest slightly darker so the focused
-                // one pops (flat overlay — no live filters).
-                if !isFocused {
-                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .fill(Color.black.opacity(0.11))
-                }
-            }
-            .overlay(alignment: .topTrailing) {
-                if watched.isWatched(item) { WatchedBadge().padding(10) }
-            }
-            .overlay(
-                // Stremio marks focus with a thicker purple border.
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(showsFocusRing ? CuePalette.focusRing : .clear,
-                                  lineWidth: 3)
-            )
-            // FOCUSED card only. A drop shadow is an offscreen render pass per
-            // card; with the old always-on ambient shadow every visible poster
-            // paid one, which is a large share of the scroll cost on the
-            // A8/A10X boxes. One shadow (the focused pop) keeps the depth cue.
-            .shadow(color: .black.opacity(isFocused ? 0.65 : 0),
-                    radius: isFocused ? 22 : 0, y: 10)
-
-            // No caption here. Every screen that wants one wraps this card in
-            // `GridPosterCell`, which draws `ATVCardCaption` as a SIBLING below
-            // the button — keeping the poster a clean tile instead of letting
-            // the native platter bridge artwork and text together. That is where
-            // Settings → Layout → "Poster labels" is honoured.
-        }
-        // 1.0, i.e. no scale of our own: the native tvOS card platter supplies
-        // the lift and the trackpad tilt. (This used to branch on a theme flag
-        // that has been a constant `true` since the other themes were retired.)
-        .focusLift(1.0, isFocused)
-    }
-}
-
-struct ProgressStrip: View {
-    let fraction: Double
-
-    var body: some View {
-        // No GeometryReader: a full-width fill Capsule scaled horizontally to
-        // the fraction. Every Continue Watching card carries one of these, and
-        // GeometryReader forces each into its own layout pass — measurable
-        // scroll cost across a row of them. scaleEffect is a cheap transform.
-        Capsule().fill(Color.white.opacity(0.35))
-            .overlay(alignment: .leading) {
-                Capsule()
-                    .fill(CuePalette.secondary)
-                    .scaleEffect(x: CGFloat(min(max(fraction, 0.02), 1)), y: 1, anchor: .leading)
-            }
-            .frame(height: 6)
-    }
-}
-
-/// The app's ONE glass language — every glass element (top bar, action
-/// buttons, row end cards, …) uses these, so surface, highlight and text
-/// never drift apart:
-/// - `glassSurface`: the material (real Liquid Glass where available);
-/// - `glassHighlight`: the selection / focus marker ON glass — itself glass,
-///   tinted: bright when focused (tvOS focus look, like the system glass
-///   buttons), faint when merely current;
-/// - `AppGlass` text colours: `text` (white), `textMuted` (grey),
-///   `textOnFocus` (dark, on the bright focus highlight).
-enum AppGlass {
-    static let focusTint = Color.white.opacity(0.92)
-    static let currentTint = Color.white.opacity(0.18)
-    /// (Nothing in the UI is pure white — `FixedFocusText.primary`.)
-    static let text = CueInk.primary
-    static let textMuted = CueInk.secondary
-    static let textOnFocus = Color.black.opacity(0.85)
-    /// THE glass: every Liquid Glass surface in the app is this one —
-    /// `.regular`, darkened by this tint (text stays crisp over bright art;
-    /// tried: untinted, Apple's as it is).
-    /// Only floating things are glass (docs/UI-DESIGN.md §1).
-    static let surfaceTint = Color.black.opacity(0.3)
-
-    /// Real Liquid Glass is used (tvOS 26+, boxes that can afford it).
-    static var isReal: Bool {
-        if #available(tvOS 26.0, *) {
-            return !(PerformanceProfile.isLowPower || PerformanceProfile.isMidPower)
-        }
-        return false
-    }
-}
-
-/// THE FLAT CONTROL — everything in the page that you press (buttons,
-/// pills, tabs, keys, rows, tiles): translucent white at rest, solid white
-/// with dark content when focused. Each control keeps its own shape and
-/// size; these are its colours (docs/UI-DESIGN.md §1).
-enum FlatControl {
-    /// (Light: white over the grey, as tvOS's light rows.)
-    static let rest = CueInk.fill(dark: 0.13, light: 0.32)
-    /// Lists of many (Settings rows): fainter, or the page turns grey.
-    static let restSubtle = CueInk.fill(dark: 0.07, light: 0.24)
-    /// The current one of a set (a selected pill or tab).
-    static let selected = CueInk.fill(dark: 0.28, light: 0.55)
-    static let focus = Color.white
-    static let content = CueInk.color(1)
-    static let contentOnFocus = Color.black
-    static let focusChange: Animation = .easeOut(duration: 0.18)
-}
-
 /// The selection / focus marker on glass (see `AppGlass`).
 struct GlassHighlight<S: Shape>: View {
     let focused: Bool
@@ -1385,7 +1215,7 @@ final class LoadingSymbol: UIView {
     private var dots: [CALayer] = []
     private(set) var isAnimating = false
 
-    var color: UIColor = CueInk.ui(FixedFocusText.primary) {
+    var color: UIColor = CueInk.ui(TextLevel.primary) {
         didSet { paint() }
     }
 
@@ -1501,7 +1331,7 @@ private struct GlassSurface<S: Shape>: ViewModifier {
         // in one scroller, and the rail was a full-height live blur that
         // re-composited through its own expand/collapse animation.
         if PerformanceProfile.isLowPower || PerformanceProfile.isMidPower {
-            content.background(FusionMaterials.dialog, in: shape)
+            content.background(AppGlass.fallback, in: shape)
                 .environment(\.colorScheme, .dark)
         } else if #available(tvOS 26.0, *) {
             content.glassEffect(untinted ? .regular : .regular.tint(AppGlass.surfaceTint), in: shape)
@@ -1510,154 +1340,6 @@ private struct GlassSurface<S: Shape>: ViewModifier {
             content.background(.ultraThinMaterial, in: shape)
                 .environment(\.colorScheme, .dark)
         }
-    }
-}
-
-/// Caption shown BELOW an Apple TV–theme card, OUTSIDE the focus platter.
-/// The native `CardButtonStyle` draws its raised platter behind the whole
-/// button label, so any caption kept inside the button gets bridged to the
-/// artwork by a connecting slab (the "weird square"). Rendering the label as a
-/// sibling below the button — the way the real tvOS home screen and TV app do
-/// it — keeps the poster a clean tile and the title a free-floating label.
-struct ATVCardCaption: View {
-    @ObservedObject private var perf = PerformanceSettingsStore.shared
-    let title: String
-    var subtitle: String? = nil
-    var width: CGFloat
-    /// True while this caption's card is focused: the native platter grows the
-    /// artwork downward past the caption's resting gap, so the caption eases
-    /// down in step to keep a constant distance from the poster's bottom edge.
-    var lowered: Bool = false
-    /// How far to drop while lowered — the platter's bottom-edge growth plus
-    /// breathing room, so the gap reads clearly at couch distance.
-    var dropDistance: CGFloat = 18
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(title)
-                .font(FusionType.cardTitle)
-                .foregroundStyle(CuePalette.textPrimary)
-                .lineLimit(1)
-            if let subtitle, !subtitle.isEmpty {
-                Text(subtitle)
-                    .font(FusionType.metadata)
-                    .foregroundStyle(CuePalette.textSecondary)
-                    .lineLimit(1)
-            }
-        }
-        .frame(width: width, alignment: .leading)
-        .padding(.top, 4)
-        // The drop exists to keep a constant gap as the native platter grows the
-        // artwork downward — so it must not happen when the platter is off. With
-        // the parallax suppressed (Reduce Motion, or the Apple TV HD's own tier
-        // defaults) the caption used to slide 18pt away from a poster that had
-        // not moved: an unrequested animation AND a layout bug. It also had no
-        // Reduce Motion gate of its own, unlike everything else on the card.
-        .offset(y: lowered && perf.motionOn ? dropDistance : 0)
-        .animation(perf.motion(FusionMotion.focusEntry), value: lowered)
-    }
-}
-
-/// A grid poster cell in the app's one look: native platter focus, hold menu,
-/// ⏯ straight to the source picker, and the caption easing down while focused
-/// so the grown platter never crowds it. Used by the Home grid and Search.
-struct GridPosterCell: View {
-    let item: MetaItem
-    let captionWidth: CGFloat
-    let onSelect: (MetaItem) -> Void
-    var onPlayManually: (MetaItem, MetaVideo?) -> Void = { _, _ in }
-    /// Optional external focus tracking (Discover's back-to-top uses it).
-    var gridFocus: FocusState<String?>.Binding? = nil
-    @State private var focused = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            button
-
-            ATVCardCaption(
-                title: item.name,
-                subtitle: item.year,
-                width: captionWidth,
-                lowered: focused
-            )
-        }
-    }
-
-    @ViewBuilder
-    private var button: some View {
-        let base = Button {
-            onSelect(item)
-        } label: {
-            PosterCard(item: item)
-                .onFocusChange {
-                    focused = $0
-                    // Honest router note (no handler): a rail exit from a grid
-                    // falls back to the engine's pick instead of teleporting
-                    // to the last routed ROW the viewer was in.
-                    if $0 { ContentFocusRouter.shared.noteFocused(row: "grid") }
-                }
-        }
-        .mediaCardButtonStyle()
-        .titleMenu(item)
-        .onPlayPauseCommand { onPlayManually(item, nil) }
-
-        if let gridFocus {
-            base.focused(gridFocus, equals: item.id)
-        } else {
-            base
-        }
-    }
-}
-
-/// Card-button chrome: the native tvOS `CardButtonStyle` — the raised platter
-/// with the trackpad tilt/wiggle parallax, exactly like home-screen icons.
-private struct MediaCardButtonStyleModifier: ViewModifier {
-    @ObservedObject private var perf = PerformanceSettingsStore.shared
-    var onPressChanged: ((Bool) -> Void)?
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if perf.motionOn {
-            // Native platter: raised card + trackpad tilt/parallax.
-            content.buttonStyle(CardButtonStyle())
-        } else {
-            // Reduce Motion: a scale-only focus. Cards still respond to focus;
-            // their own glow/border (drawn off \.isFocused) still shows.
-            content.buttonStyle(FlatCardButtonStyle(onPressChanged: onPressChanged))
-        }
-    }
-}
-
-/// Parallax off: focus is a plain scale with no native platter. The card's own
-/// focus glow/border still render (they read `\.isFocused`, which this style
-/// leaves intact).
-struct FlatCardButtonStyle: ButtonStyle {
-    var onPressChanged: ((Bool) -> Void)? = nil
-
-    func makeBody(configuration: Configuration) -> some View {
-        Chrome(configuration: configuration, onPressChanged: onPressChanged)
-    }
-
-    private struct Chrome: View {
-        @Environment(\.isFocused) private var isFocused
-        let configuration: ButtonStyle.Configuration
-        let onPressChanged: ((Bool) -> Void)?
-
-        var body: some View {
-            configuration.label
-                .focusLift(CueFocus.card, isFocused)
-                .cardPressDip(configuration.isPressed)
-                .onChange(of: configuration.isPressed) { _, pressed in
-                    onPressChanged?(pressed)
-                }
-        }
-    }
-}
-
-extension View {
-    /// Apply to Buttons whose label is a media card (poster / landscape).
-    func mediaCardButtonStyle(onPressChanged: ((Bool) -> Void)? = nil) -> some View {
-        modifier(MediaCardButtonStyleModifier(onPressChanged: onPressChanged))
     }
 }
 
@@ -1684,47 +1366,8 @@ private struct CardPressDip: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .scaleEffect(perf.motionOn && isPressed ? FusionFocus.pressScale : 1)
-            .animation(perf.buttonMotion(FusionFocus.pressAnimation), value: isPressed)
-    }
-}
-
-/// The one focus-motion vocabulary the whole app speaks.
-///
-/// Every focusable element picks a ROLE here instead of writing its own
-/// `.scaleEffect(isFocused ? 1.0x : 1)`: they all go through
-/// `View.focusLift(_:_:)` and settle on the same curve.
-///
-/// Roles differ from ONE ANOTHER on purpose: a 300pt poster and a 72pt
-/// settings row should not grow by the same fraction.
-///
-/// Adding a theme? Don't add scales — reuse these roles and the theme
-/// automatically inherits the app's focus behaviour, the "Focus zoom"
-/// performance switch and Reduce Motion.
-enum CueFocus {
-    /// Full-width list rows: settings rows, side-panel rows, dropdown options.
-    static let row: CGFloat = 1.02
-    /// The default for anything card-shaped: posters, tiles, episode cards,
-    /// chips, pills and ordinary buttons.
-    static let card: CGFloat = 1.05
-
-}
-
-/// The shared focus lift for a themed card/tile: the theme's own scale, but
-/// gated by "Cards spring slightly larger when focused" + Reduce Motion, and
-/// animated on one curve so a focus move settles at the same rate in every
-/// theme. The `.animation` also carries the card's focus ring / colour change,
-/// so under Reduce Motion those snap instead of easing.
-private struct FocusLift: ViewModifier {
-    @ObservedObject private var perf = PerformanceSettingsStore.shared
-    let scale: CGFloat
-    let focused: Bool
-    let animation: Animation
-
-    func body(content: Content) -> some View {
-        content
-            .scaleEffect(perf.focusScale(scale, focused))
-            .animation(perf.motion(animation), value: focused)
+            .scaleEffect(perf.motionOn && isPressed ? Motion.pressScale : 1)
+            .animation(perf.buttonMotion(Motion.press), value: isPressed)
     }
 }
 
@@ -1733,30 +1376,9 @@ extension View {
     func cardPressDip(_ isPressed: Bool) -> some View {
         modifier(CardPressDip(isPressed: isPressed))
     }
-
-    /// Replaces a hand-rolled `.scaleEffect(focused ? x : 1)` +
-    /// `.animation(…, value: focused)` pair, so everything obeys Reduce Motion.
-    func focusLift(_ scale: CGFloat, _ focused: Bool,
-                   animation: Animation = FusionFocus.liftAnimation) -> some View {
-        modifier(FocusLift(scale: scale, focused: focused, animation: animation))
-    }
 }
 
 // MARK: - Badges & meta
-
-/// Small "watched" checkmark chip shown on poster/landscape cards.
-struct WatchedBadge: View {
-    var body: some View {
-        Image(systemName: "checkmark")
-            .font(.system(size: 20, weight: .heavy))
-            .foregroundStyle(.white)
-            .padding(9)
-            .background(Circle().fill(CuePrimitives.success))
-            // The white ring provides the contrast; no shadow — each shadow is
-            // an offscreen pass, and one rides on EVERY watched card in a row.
-            .overlay(Circle().strokeBorder(.white.opacity(0.9), lineWidth: 2))
-    }
-}
 
 /// A row of MDBList source ratings (IMDb, TMDB, RT, Metacritic, …) as
 /// chips in the title badge's shape (`TitleBadge`), so they sit with it as
@@ -1804,38 +1426,33 @@ struct RatingBadgeStyle {
 
 extension MDBListProvider {
     var badgeStyle: RatingBadgeStyle {
-        func rgb(_ hex: UInt32) -> Color {
-            Color(red: Double((hex >> 16) & 0xFF) / 255,
-                  green: Double((hex >> 8) & 0xFF) / 255,
-                  blue: Double(hex & 0xFF) / 255)
-        }
         switch self {
         case .imdb:
-            return .init(fill: AnyShapeStyle(CuePrimitives.imdb))
+            return .init(fill: AnyShapeStyle(Color(hex: 0xF5C518)))
         case .trakt:
-            return .init(fill: AnyShapeStyle(rgb(0xED1C24)))
+            return .init(fill: AnyShapeStyle(Color(hex: 0xED1C24)))
         case .tmdb:
             // TMDB's green-to-blue gradient.
             return .init(fill: AnyShapeStyle(LinearGradient(
-                colors: [rgb(0x90CEA1), rgb(0x01B4E4)],
+                colors: [Color(hex: 0x90CEA1), Color(hex: 0x01B4E4)],
                 startPoint: .leading, endPoint: .trailing)))
         case .letterboxd:
             // Its middle dot's green.
-            return .init(fill: AnyShapeStyle(rgb(0x00E054)))
+            return .init(fill: AnyShapeStyle(Color(hex: 0x00E054)))
         case .tomatoes:
-            return .init(fill: AnyShapeStyle(rgb(0xFA320A)))
+            return .init(fill: AnyShapeStyle(Color(hex: 0xFA320A)))
         case .audience:
             // The popcorn's yellow (its icon's; was #FFB600, too orange).
-            return .init(fill: AnyShapeStyle(rgb(0xFED500)))
+            return .init(fill: AnyShapeStyle(Color(hex: 0xFED500)))
         case .myanimelist:
             // MyAnimeList's blue (#2E51A2) lightened to read as an outline
             // on dark pictures, still dark enough under the plate's white
             // letters (tried: #6E8FE0 — the outline, the plate its own blue).
-            return .init(fill: AnyShapeStyle(rgb(0x4F72CC)))
+            return .init(fill: AnyShapeStyle(Color(hex: 0x4F72CC)))
         case .metacritic:
             // Its ring's yellow (tried: its score scale, green 61+ / yellow /
             // red — not its look).
-            return .init(fill: AnyShapeStyle(rgb(0xFFCC34)))
+            return .init(fill: AnyShapeStyle(Color(hex: 0xFFCC34)))
         }
     }
 }
@@ -1855,7 +1472,7 @@ struct RatingChip: View {
             RatingMark(provider: provider)
             if let score {
                 Text(score)
-                    .font(Font(FixedFocusText.infoFont(FixedFocusMetrics.textSize)))
+                    .font(Font(TextLevel.infoFont(FixedFocusMetrics.textSize)))
                     .foregroundStyle(CueInk.primary)
             }
         }
@@ -1878,17 +1495,12 @@ struct RatingMark: View {
         return CGSize(width: frame.width / k, height: 14)
     }
 
-    private static func rgb(_ hex: UInt32) -> Color {
-        Color(red: Double((hex >> 16) & 0xFF) / 255,
-              green: Double((hex >> 8) & 0xFF) / 255,
-              blue: Double(hex & 0xFF) / 255)
-    }
-    private static let tomatoRed = rgb(0xFA320A)
+    private static let tomatoRed = Color(hex: 0xFA320A)
 
     var body: some View {
         switch provider {
         case .imdb: plate("IMDb", text: .black)
-        case .tmdb: plate("TMDB", text: Self.rgb(0x0D253F))
+        case .tmdb: plate("TMDB", text: Color(hex: 0x0D253F))
         case .myanimelist: plate("MAL", text: .white)
         case .trakt: trakt
         case .letterboxd: dots
@@ -1914,7 +1526,7 @@ struct RatingMark: View {
             var context = context
             let size = Self.grid(frame, &context)
             let disc = CGRect(origin: .zero, size: size)
-            context.fill(Path(ellipseIn: disc), with: .color(Self.rgb(0xED1C24)))
+            context.fill(Path(ellipseIn: disc), with: .color(Color(hex: 0xED1C24)))
             context.stroke(Path(ellipseIn: disc.insetBy(dx: 3.25, dy: 3.25)),
                            with: .color(.white), lineWidth: 1.5)
         }
@@ -1924,7 +1536,7 @@ struct RatingMark: View {
     /// Letterboxd: its three dots, orange, green, blue, overlapping in its
     /// dark slate.
     private var dots: some View {
-        let colours = [Self.rgb(0xFF8000), Self.rgb(0x00E054), Self.rgb(0x40BCF4)]
+        let colours = [Color(hex: 0xFF8000), Color(hex: 0x00E054), Color(hex: 0x40BCF4)]
         let diameter: CGFloat = 16, step: CGFloat = 14   // the logo's ~88 %
         return Canvas { context, _ in
             let dots = (0..<3).map { i in
@@ -1932,7 +1544,7 @@ struct RatingMark: View {
             }
             for (dot, colour) in zip(dots, colours) { context.fill(dot, with: .color(colour)) }
             for i in 0..<2 {
-                context.fill(dots[i].intersection(dots[i + 1]), with: .color(Self.rgb(0x556678)))
+                context.fill(dots[i].intersection(dots[i + 1]), with: .color(Color(hex: 0x556678)))
             }
         }
         .frame(width: 2 * step + diameter, height: diameter)
@@ -1951,7 +1563,7 @@ struct RatingMark: View {
                               control: CGPoint(x: size.width / 2, y: -1.5))
             leaf.addQuadCurve(to: CGPoint(x: size.width / 2 - 4.5, y: 1.5),
                               control: CGPoint(x: size.width / 2, y: 5.5))
-            context.fill(leaf, with: .color(Self.rgb(0x3FB34F)))
+            context.fill(leaf, with: .color(Color(hex: 0x3FB34F)))
         }
         .frame(width: Self.size, height: Self.size)
     }
@@ -1977,7 +1589,7 @@ struct RatingMark: View {
             }
             for (x, y, d) in [(0.0, 2.0, 5.0), (3.5, 0.0, 5.5), (7.0, 2.0, 5.0)] as [(CGFloat, CGFloat, CGFloat)] {
                 context.fill(Path(ellipseIn: CGRect(x: x, y: y, width: d, height: d)),
-                             with: .color(Self.rgb(0xFED500)))
+                             with: .color(Color(hex: 0xFED500)))
             }
         }
         .frame(width: 12 * Self.size / 14, height: Self.size)
@@ -1989,7 +1601,7 @@ struct RatingMark: View {
             var context = context
             let size = Self.grid(frame, &context)
             let disc = CGRect(origin: .zero, size: size)
-            context.fill(Path(ellipseIn: disc), with: .color(Self.rgb(0xFFCC34)))
+            context.fill(Path(ellipseIn: disc), with: .color(Color(hex: 0xFFCC34)))
             context.fill(Path(ellipseIn: disc.insetBy(dx: 1.75, dy: 1.75)), with: .color(.black))
             context.draw(Text("m").font(.system(size: 10, weight: .heavy)).foregroundColor(.white),
                          at: CGPoint(x: size.width / 2, y: size.height / 2 - 0.5))
@@ -2025,7 +1637,7 @@ struct CueLoadingView: View {
             LoadingSpinner()
             Text(label)
                 .font(.system(size: 24))
-                .foregroundStyle(CuePalette.textSecondary)
+                .foregroundStyle(CueInk.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -2045,13 +1657,13 @@ struct CueEmptyState: View {
             if holdsFocus { FocusAnchor() }
             Image(systemName: icon)
                 .font(.system(size: 60))
-                .foregroundStyle(CuePalette.textTertiary)
+                .foregroundStyle(CueInk.tertiary)
             Text(title)
                 .font(.system(size: 30, weight: .semibold))
-                .foregroundStyle(CuePalette.textPrimary)
+                .foregroundStyle(CueInk.primary)
             Text(message)
                 .font(.system(size: 23))
-                .foregroundStyle(CuePalette.textSecondary)
+                .foregroundStyle(CueInk.secondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 700)
         }
@@ -2065,7 +1677,7 @@ struct CueEmptyState: View {
 
 /// Lightweight app-wide toast center for browsing-side confirmations
 /// (Added to Library, Marked Watched, Rating Saved…). Separate from the
-/// player's own `toast`. Auto-dismisses after `FusionMotion.toastVisibleSeconds`.
+/// player's own `toast`. Auto-dismisses after `Motion.Toast.visible`.
 @MainActor
 final class ToastCenter: ObservableObject {
     static let shared = ToastCenter()
@@ -2074,15 +1686,15 @@ final class ToastCenter: ObservableObject {
     private var task: Task<Void, Never>?
 
     func show(_ message: String, icon: String? = nil) {
-        withAnimation(FusionMotion.toastEnter) {
+        withAnimation(Motion.Toast.show) {
             self.message = message
             self.icon = icon
         }
         task?.cancel()
         task = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(FusionMotion.toastVisibleSeconds * 1_000_000_000))
+            try? await Task.sleep(nanoseconds: UInt64(Motion.Toast.visible * 1_000_000_000))
             guard !Task.isCancelled else { return }
-            withAnimation(FusionMotion.toastExit) { self?.message = nil }
+            withAnimation(Motion.Toast.hide) { self?.message = nil }
         }
     }
 }
@@ -2100,10 +1712,10 @@ struct FusionToastHost: View {
                     if let icon = center.icon {
                         Image(systemName: icon)
                             .font(.system(size: 22, weight: .semibold))
-                            .foregroundStyle(CuePalette.secondary)
+                            .foregroundStyle(CueColor.symbol)
                     }
                     Text(message)
-                        .font(FusionType.button)
+                        .font(CueFont.button)
                         .foregroundStyle(CueInk.primary)
                 }
                 .padding(.horizontal, CueSpacing.xl)
@@ -2117,16 +1729,6 @@ struct FusionToastHost: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
-
-// MARK: - Shared themed card row
-
-// NOTE: `ThemedCardRow` lived here — "the horizontal card strip every themed
-// home builds" — along with `View.focusExpand` and the `FocusExpand` modifier it
-// drove. It had ZERO call sites: the 210->560pt focused-card growth belonged to
-// the themes that were retired in the glass redesign, and the four rows that
-// remain (HomePosterRow, ContinueWatchingRow, and the two collection rows) each
-// build their own strip. `FusionMotion.rowExpand`, whose comment recorded a real
-// fix for a spring that visibly wobbled, went with it.
 
 // MARK: - Shared content-rating lookup
 

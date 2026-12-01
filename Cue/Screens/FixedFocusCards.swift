@@ -82,15 +82,15 @@ final class FixedFocusBannerCell: UICollectionViewCell, FixedFocusDestinationIte
         fade.locations = [0, 0.3, 0.5, 0.75]
         card.layer.addSublayer(fade)
         name.font = .systemFont(ofSize: 52, weight: .bold)
-        name.textColor = CueInk.ui(FixedFocusText.primary)
+        name.textColor = CueInk.ui(TextLevel.primary)
         name.numberOfLines = 2
         // As on the billboard: the facts bright, the tagline quiet and italic.
         facts.font = .systemFont(ofSize: FixedFocusMetrics.textSize, weight: .medium)
-        facts.textColor = CueInk.ui(FixedFocusText.body)
+        facts.textColor = CueInk.ui(TextLevel.body)
         tagline.font = UIFont(descriptor: UIFont.systemFont(ofSize: FixedFocusMetrics.textSize)
             .fontDescriptor.withSymbolicTraits(.traitItalic) ?? UIFont.systemFont(ofSize: FixedFocusMetrics.textSize).fontDescriptor,
                               size: FixedFocusMetrics.textSize)
-        tagline.textColor = CueInk.ui(FixedFocusText.secondary)
+        tagline.textColor = CueInk.ui(TextLevel.secondary)
         chips.view.backgroundColor = .clear
         chips.safeAreaRegions = []
         for view: UIView in [logo, name, chips.view, facts, tagline] { card.addSubview(view) }
@@ -336,15 +336,15 @@ final class FixedFocusShowcaseCell: UICollectionViewCell, FixedFocusDestinationI
         logo.contentMode = .scaleAspectFit
         logo.areaShare = 0.55
         name.font = .systemFont(ofSize: 40, weight: .semibold)
-        name.textColor = CueInk.ui(FixedFocusText.primary)
+        name.textColor = CueInk.ui(TextLevel.primary)
         name.numberOfLines = 2
-        facts.font = FixedFocusText.infoFont(FixedFocusMetrics.captionSize)
-        facts.textColor = CueInk.ui(FixedFocusText.body)
+        facts.font = TextLevel.infoFont(FixedFocusMetrics.captionSize)
+        facts.textColor = CueInk.ui(TextLevel.body)
         place.font = .systemFont(ofSize: 44, weight: .bold)
-        place.textColor = CueInk.ui(FixedFocusText.primary)
+        place.textColor = CueInk.ui(TextLevel.primary)
         corner.contentMode = .topLeft
         tagline.font = UIFont.italicSystemFont(ofSize: FixedFocusMetrics.captionSize)
-        tagline.textColor = CueInk.ui(FixedFocusText.secondary)
+        tagline.textColor = CueInk.ui(TextLevel.secondary)
         for view: UIView in [corner, place, badges, title, facts, tagline] { words.addSubview(view) }
         title.addSubview(logo)
         title.addSubview(name)
@@ -1156,10 +1156,10 @@ final class FixedFocusDestinationCell: UICollectionViewCell, FixedFocusDestinati
         picture.insertSubview(onCardShade, belowSubview: edge)
         onCardText.isUserInteractionEnabled = false
         picture.insertSubview(onCardText, belowSubview: edge)
-        onCardName.font = FixedFocusText.titleFont(FixedFocusMetrics.captionSize)
-        onCardName.textColor = UIColor.white.withAlphaComponent(FixedFocusText.primary)
-        onCardDetail.font = FixedFocusText.infoFont(FixedFocusMetrics.captionSize)
-        onCardDetail.textColor = UIColor.white.withAlphaComponent(FixedFocusText.body)
+        onCardName.font = TextLevel.titleFont(FixedFocusMetrics.captionSize)
+        onCardName.textColor = UIColor.white.withAlphaComponent(TextLevel.primary)
+        onCardDetail.font = TextLevel.infoFont(FixedFocusMetrics.captionSize)
+        onCardDetail.textColor = UIColor.white.withAlphaComponent(TextLevel.body)
         for label in [onCardName, onCardDetail] {
             label.isHidden = true
             onCardText.addSubview(label)
@@ -1173,10 +1173,10 @@ final class FixedFocusDestinationCell: UICollectionViewCell, FixedFocusDestinati
         contentView.addSubview(outline)
         FixedFocusRing.attachShadow(to: outline)
         // Like the fixed box's text (see its `InfoPage`), a little smaller
-        // (`FixedFocusText.titleFont`, `infoFont`).
-        name.font = FixedFocusText.titleFont(FixedFocusMetrics.captionSize)
-        detail.font = FixedFocusText.infoFont(FixedFocusMetrics.captionSize)
-        detail.textColor = CueInk.ui(FixedFocusText.infoLevel(focused: false))
+        // (`TextLevel.titleFont`, `infoFont`).
+        name.font = TextLevel.titleFont(FixedFocusMetrics.captionSize)
+        detail.font = TextLevel.infoFont(FixedFocusMetrics.captionSize)
+        detail.textColor = CueInk.ui(TextLevel.infoLevel(focused: false))
         for label in [name, detail] {
             label.translatesAutoresizingMaskIntoConstraints = false
             contentView.addSubview(label)
@@ -1452,7 +1452,7 @@ final class FixedFocusDestinationCell: UICollectionViewCell, FixedFocusDestinati
             // over the logo's plate.)
             FixedFocusImages.load(nil, into: picture, maxDimension: 0)
             logo.image = nil
-            logo.tintColor = CueInk.ui(FixedFocusText.primary)
+            logo.tintColor = CueInk.ui(TextLevel.primary)
             FixedFocusImages.load(art, into: logo, maxDimension: PictureSize.card(card),
                                   waiting: { [weak self] waiting in
                 guard let self else { return }
@@ -1590,8 +1590,8 @@ final class FixedFocusDestinationCell: UICollectionViewCell, FixedFocusDestinati
     private func applyFocus(_ focused: Bool) {
         focusedNow = focused
         // Out of focus one level down: the name secondary, the line tertiary.
-        name.textColor = CueInk.ui(FixedFocusText.titleLevel(focused: focused))
-        detail.textColor = CueInk.ui(FixedFocusText.infoLevel(focused: focused))
+        name.textColor = CueInk.ui(TextLevel.titleLevel(focused: focused))
+        detail.textColor = CueInk.ui(TextLevel.infoLevel(focused: focused))
         // Focused, a caption too long for the card runs (the player's
         // shelf's way); at rest it fades out at its end.
         name.running = focused
@@ -2123,7 +2123,7 @@ final class FixedFocusBadges: UIView {
     /// The symbols, Netflix's way: grey, some with one part in Cue's colour, the
     /// app icon's red (its top, Display P3; `Tools/AppIcon/render.swift`).
     static let cue = UIColor(displayP3Red: 1, green: 0x38 / 255, blue: 0x73 / 255, alpha: 1)
-    static let symbolGrey = CueInk.ui(FixedFocusText.body)
+    static let symbolGrey = CueInk.ui(TextLevel.body)
 
     /// What a plate shows: a symbol and words, or a rating's mark (in its
     /// own colours) and score.
@@ -2419,13 +2419,13 @@ final class FixedFocusBadges: UIView {
             if let mark = badge.mark {
                 symbol.image = mark
             } else if let glyph = badge.symbol {
-                let colours = glyph.colours.map { $0 == FixedFocusBadges.symbolGrey ? ink(FixedFocusText.body) : $0 }
+                let colours = glyph.colours.map { $0 == FixedFocusBadges.symbolGrey ? ink(TextLevel.body) : $0 }
                 symbol.image = UIImage(systemName: glyph.name, withConfiguration:
                     UIImage.SymbolConfiguration(pointSize: 21, weight: .semibold)
                         .applying(UIImage.SymbolConfiguration(paletteColors: colours)))
             } else { symbol.image = nil }
             let words: [NSAttributedString.Key: Any] = [.font: FixedFocusBadges.font,
-                                                         .foregroundColor: ink(FixedFocusText.primary)]
+                                                         .foregroundColor: ink(TextLevel.primary)]
             label.attributedText = NSAttributedString(string: badge.text, attributes: words)
             while extras.count < badge.more.count {
                 let mark = UIImageView(), score = UILabel()

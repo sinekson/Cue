@@ -1,13 +1,5 @@
 import Foundation
 
-/// The portrait poster grids (collections, See All, studio pages): one
-/// size and corner radius, until those screens get the new design.
-enum GridPoster {
-    /// Width in points; the height is width × 3/2.
-    static let width: CGFloat = 220
-    static let cornerRadius: CGFloat = 12
-}
-
 /// How the Continue Watching row is ordered (mirrors Android's
 /// ContinueWatchingSortMode).
 enum ContinueWatchingSortMode: String, CaseIterable, Identifiable, Codable {

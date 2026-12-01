@@ -2039,7 +2039,7 @@ final class UpcomingStripController: UIViewController {
         view.addSubview(strip)
         month.font = FixedFocusRowCell.titleFont
         // Home's row names' level.
-        month.textColor = CueInk.ui(FixedFocusText.secondary)
+        month.textColor = CueInk.ui(TextLevel.secondary)
         month.frame = CGRect(x: FixedFocusMetrics.titleInset,
                              y: StagePictureView.homeCard.minY + FixedFocusMetrics.titleDrop,
                              width: 1200, height: FixedFocusMetrics.titleLine)
@@ -2471,7 +2471,7 @@ final class UpcomingDayView: UIView, UIScrollViewDelegate {
         let number = UILabel()
         number.text = day.formatted(.dateTime.day())
         number.font = .monospacedDigitSystemFont(ofSize: 48, weight: .bold)
-        number.textColor = today && onPicture ? .black : ink(FixedFocusText.primary)
+        number.textColor = today && onPicture ? .black : ink(TextLevel.primary)
         number.sizeToFit()
         var x: CGFloat = 0
         if today {
@@ -2489,7 +2489,7 @@ final class UpcomingDayView: UIView, UIScrollViewDelegate {
             let monthName = UILabel()
             monthName.text = day.formatted(.dateTime.month(.abbreviated)).uppercased()
             monthName.font = .systemFont(ofSize: 24, weight: .semibold)
-            monthName.textColor = ink(FixedFocusText.body)
+            monthName.textColor = ink(TextLevel.body)
             monthName.sizeToFit()
             // On the number's baseline.
             monthName.frame.origin = CGPoint(x: x, y: number.font.ascender - monthName.font.ascender
@@ -2500,7 +2500,7 @@ final class UpcomingDayView: UIView, UIScrollViewDelegate {
         weekday.attributedText = NSAttributedString(
             string: today ? "TODAY" : day.formatted(.dateTime.weekday(.wide)).uppercased(),
             attributes: [.font: UIFont.systemFont(ofSize: 23, weight: .semibold), .kern: 1,
-                         .foregroundColor: ink(today ? FixedFocusText.primary : FixedFocusText.body)])
+                         .foregroundColor: ink(today ? TextLevel.primary : TextLevel.body)])
         weekday.sizeToFit()
         weekday.frame.origin = CGPoint(x: 0, y: number.frame.maxY + 2)
         box.addSubview(weekday)
@@ -2592,9 +2592,9 @@ final class UpcomingLineView: UIView {
     }
 
     private func paint() {
-        name.textColor = lit ? .black : CueInk.ui(seen ? FixedFocusText.secondary : FixedFocusText.primary)
+        name.textColor = lit ? .black : CueInk.ui(seen ? TextLevel.secondary : TextLevel.primary)
         let infoColor = lit ? UIColor.black.withAlphaComponent(0.6)
-            : CueInk.ui(seen ? FixedFocusText.tertiary : FixedFocusText.body)
+            : CueInk.ui(seen ? TextLevel.tertiary : TextLevel.body)
         let text = NSMutableAttributedString()
         if seen, let check = UIImage(systemName: "checkmark", withConfiguration: UIImage.SymbolConfiguration(font: info.font)) {
             text.append(NSAttributedString(attachment: NSTextAttachment(image: check.withTintColor(infoColor, renderingMode: .alwaysOriginal))))

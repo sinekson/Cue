@@ -791,13 +791,13 @@ struct RootView: View {
             if let picked {
                 let type = args.contains("-detailMovie") ? "movie" : "series"
                 return AnyView(ZStack {
-                    CuePalette.background.ignoresSafeArea()
+                    CueColor.darkPage.ignoresSafeArea()
                     DetailView(item: MetaItem(id: picked, type: type, name: picked))
                 })
             }
             return AnyView(
                 ZStack {
-                    CuePalette.background.ignoresSafeArea()
+                    CueColor.darkPage.ignoresSafeArea()
                     DetailView(
                         item: series
                             ? MetaItem(id: "tt0903747", type: "series", name: "Breaking Bad",

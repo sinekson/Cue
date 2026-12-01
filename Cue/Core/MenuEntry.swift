@@ -524,7 +524,7 @@ private final class MenuPanelRow: UICollectionViewCell {
         chevron.contentMode = .center
         separator.backgroundColor = UIColor.white.withAlphaComponent(0.2)
         header.font = MenuPanel.headingFont
-        header.textColor = CueInk.ui(FixedFocusText.secondary)
+        header.textColor = CueInk.ui(TextLevel.secondary)
         for sub in [separator, header, face] as [UIView] { contentView.addSubview(sub) }
         for sub in [platter, check, icon, title, detail, chevron] as [UIView] { face.addSubview(sub) }
         paint()
@@ -585,12 +585,12 @@ private final class MenuPanelRow: UICollectionViewCell {
     private func paint() {
         let focused = isFocused
         let color = isDestructive ? Self.destructive
-            : focused ? UIColor.black.withAlphaComponent(0.85) : CueInk.ui(FixedFocusText.primary)
+            : focused ? UIColor.black.withAlphaComponent(0.85) : CueInk.ui(TextLevel.primary)
         title.color = color
         check.tintColor = color
         icon.tintColor = color
         chevron.tintColor = color
-        detail.color = focused ? UIColor.black.withAlphaComponent(0.6) : CueInk.ui(FixedFocusText.secondary)
+        detail.color = focused ? UIColor.black.withAlphaComponent(0.6) : CueInk.ui(TextLevel.secondary)
         platter.alpha = focused ? 1 : 0
         let scale: CGFloat = focused && !isHighlighted ? 1.02 : 1
         face.transform = CGAffineTransform(scaleX: scale, y: scale)
@@ -692,7 +692,7 @@ final class MenuPanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
         glassMask.layer.cornerRadius = radius
         glassMask.layer.cornerCurve = .continuous
         heading.font = Self.headingFont
-        heading.textColor = CueInk.ui(FixedFocusText.secondary)
+        heading.textColor = CueInk.ui(TextLevel.secondary)
         content.addSubview(heading)
         list.backgroundColor = .clear
         list.contentInsetAdjustmentBehavior = .never

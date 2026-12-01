@@ -1248,7 +1248,7 @@ enum AppProbe {
             [
                 "tab=\(tab)  screen=\(screen)  depth=\(depth)  scene=\(scene)",
                 "where=\(breadcrumb)",
-                "rail=\(rail)  lastFocusedRow=\(ContentFocusRouter.shared.lastRowID ?? "—")",
+                "rail=\(rail)",
                 "thermal=\(thermalLabel(ProcessInfo.processInfo.thermalState))"
                     + "  lowPower=\(ProcessInfo.processInfo.isLowPowerModeEnabled.probe)"
                     + "  cpus=\(ProcessInfo.processInfo.activeProcessorCount)",

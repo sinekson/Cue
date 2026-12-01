@@ -323,7 +323,7 @@ extension PlayStageView {
 
     private var name: some View {
         Text(scene.title)
-            .font(FusionType.heroTitle)
+            .font(CueFont.heroTitle)
             .foregroundStyle(CueInk.primary)
             .lineLimit(2)
             .minimumScaleFactor(0.74)
@@ -500,7 +500,7 @@ struct SweepLine: UIViewRepresentable {
         private var running: CGFloat?
         /// At rest the words a level down; the light past the primary, on
         /// purpose: at the primary it barely showed.
-        private static let rest = FixedFocusText.secondary
+        private static let rest = TextLevel.secondary
         private static let peak: CGFloat = 0.85
         private static let pass: CFTimeInterval = 1.0
         private static let pause: CFTimeInterval = 0.6
@@ -531,7 +531,7 @@ struct SweepLine: UIViewRepresentable {
 
         private func paint() {
             label.textColor = light ? .black : .white
-            label.alpha = sweeping ? 1 : level(FixedFocusText.body)
+            label.alpha = sweeping ? 1 : level(TextLevel.body)
             let dim = UIColor(white: 0, alpha: level(Self.rest)).cgColor
             let lit = UIColor(white: 0, alpha: level(Self.peak)).cgColor
             band.colors = [dim, dim, lit, dim, dim]
@@ -544,7 +544,7 @@ struct SweepLine: UIViewRepresentable {
             if label.text != text { running = nil }
             label.text = text
             self.sweeping = sweeping
-            label.alpha = sweeping ? 1 : level(FixedFocusText.body)
+            label.alpha = sweeping ? 1 : level(TextLevel.body)
             holder.layer.mask = sweeping ? band : nil
             setNeedsLayout()
             layoutIfNeeded()

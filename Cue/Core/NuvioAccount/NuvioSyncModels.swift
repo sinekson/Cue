@@ -370,3 +370,13 @@ enum AnyJSON: Decodable {
         return string
     }
 }
+
+/// The synced slice of the old theme settings. Fixed now, but still written so
+/// the preferences blob keeps its shape; nothing reads it back.
+struct ThemeSnapshot: Codable, Equatable {
+    var paletteID: String
+    var amoled: Bool
+    var font: String
+
+    static let fixed = ThemeSnapshot(paletteID: "white", amoled: false, font: "system")
+}

@@ -51,7 +51,6 @@ enum SettingsMetrics {
     /// a little larger (the width's share).
     static let focusScale: CGFloat = 1.012
     static let focusGrowth: CGFloat = 4.5
-    static let descriptionWidth: CGFloat = 880
     static let descriptionTextSize: CGFloat = 29
     /// The first row's (or section label's) top, whether the page starts
     /// with a label or a row: as far under the title as Apple's (its 189
@@ -62,7 +61,7 @@ enum SettingsMetrics {
 
     static let restingFill = FlatControl.restSubtle
     static let focusedText = Color.black
-    /// The app's text levels (`FixedFocusText`): names and titles, values
+    /// The app's text levels (`TextLevel`): names and titles, values
     /// and descriptions, section labels.
     static let primaryText = CueInk.primary
     static let secondaryText = CueInk.secondary
@@ -1153,33 +1152,6 @@ struct SettingsScrollingPage<Accessory: View, Content: View>: View {
     }
 }
 
-/// The focused row's description (else the page's), left of the rows,
-/// under the icon, staying there; plain text, centred, the new one
-/// crossfading in. Nothing to say: it fades away.
-struct SettingsDescriptionText: View {
-    let text: String
-    @State private var shown = ""
-
-    var body: some View {
-        Text(shown)
-            .font(.system(size: SettingsMetrics.descriptionTextSize))
-            .foregroundStyle(CueInk.body)
-            .lineSpacing(2)
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
-            .id(shown)
-            .transition(.opacity)
-            .frame(width: SettingsMetrics.descriptionWidth, alignment: .top)
-            .opacity(text.isEmpty ? 0 : 1)
-            .onChange(of: text, initial: true) { _, new in
-                guard !new.isEmpty else { return }
-                withAnimation(Motion.fade) { shown = new }
-            }
-            .animation(Motion.fade, value: text.isEmpty)
-            .allowsHitTesting(false)
-    }
-}
-
 private struct SettingsScrollKey: EnvironmentKey {
     static let defaultValue: ScrollViewProxy? = nil
 }
@@ -1467,7 +1439,7 @@ enum UISettings {
     static var quietOnPlate: UIColor { UIColor.black.withAlphaComponent(0.6) }
 
     static func label(_ size: CGFloat = textSize, _ weight: UIFont.Weight = .regular,
-                      _ level: CGFloat = FixedFocusText.primary) -> UILabel {
+                      _ level: CGFloat = TextLevel.primary) -> UILabel {
         let label = UILabel()
         label.font = .systemFont(ofSize: size, weight: weight)
         label.textColor = CueInk.ui(level)
@@ -1684,7 +1656,7 @@ final class UISettingsChoicePill: UISettingsPill {
     required init?(coder: NSCoder) { fatalError() }
 
     override func styleContent(focused: Bool) {
-        label.textColor = focused ? .black : CueInk.ui(chosen ? FixedFocusText.primary : FixedFocusText.secondary)
+        label.textColor = focused ? .black : CueInk.ui(chosen ? TextLevel.primary : TextLevel.secondary)
     }
 
     override var intrinsicContentSize: CGSize {
@@ -1740,7 +1712,7 @@ final class UISettingsRoundButton: UISettingsPill {
 
     override func styleContent(focused: Bool) {
         symbol.tintColor = danger ? .systemRed : focused ? .black
-            : onLitRow ? UISettings.quietOnPlate : CueInk.ui(FixedFocusText.primary)
+            : onLitRow ? UISettings.quietOnPlate : CueInk.ui(TextLevel.primary)
         words.textColor = symbol.tintColor
     }
 
@@ -2128,8 +2100,8 @@ final class UISettingsLinkRow: UIView, UISettingsRowView {
     private var model: UISettingsRow.Link
     private let compact: Bool
     private let title = UISettings.label(UISettings.textSize, .medium)
-    private let detail = UISettings.label(UISettings.textSize, .regular, FixedFocusText.body)
-    private let value = UISettings.label(UISettings.textSize, .regular, FixedFocusText.body)
+    private let detail = UISettings.label(UISettings.textSize, .regular, TextLevel.body)
+    private let value = UISettings.label(UISettings.textSize, .regular, TextLevel.body)
     private let check = UIImageView(image: UISettings.symbol("checkmark", 22)?.withRenderingMode(.alwaysTemplate))
     private let chevron = UIImageView(image: UISettings.symbol("chevron.right", 20)?.withRenderingMode(.alwaysTemplate))
     private let row = UIStackView()
@@ -2200,12 +2172,12 @@ final class UISettingsLinkRow: UIView, UISettingsRowView {
     }
 
     private func paint(_ lit: Bool) {
-        title.textColor = model.danger ? .systemRed : lit ? .black : CueInk.ui(FixedFocusText.primary)
-        let quiet = lit ? UISettings.quietOnPlate : CueInk.ui(FixedFocusText.body)
+        title.textColor = model.danger ? .systemRed : lit ? .black : CueInk.ui(TextLevel.primary)
+        let quiet = lit ? UISettings.quietOnPlate : CueInk.ui(TextLevel.body)
         detail.textColor = quiet
         value.textColor = quiet
         chevron.tintColor = quiet
-        check.tintColor = lit ? .black : CueInk.ui(FixedFocusText.primary)
+        check.tintColor = lit ? .black : CueInk.ui(TextLevel.primary)
     }
 
     override var canBecomeFocused: Bool { reachable() }
@@ -2241,7 +2213,7 @@ final class UISettingsLinkRow: UIView, UISettingsRowView {
 /// focus to the control it prefers (`entry`): SwiftUI's `focusSection`.
 class UISettingsControlRow: UIView {
     let title = UISettings.label(UISettings.textSize, .medium)
-    let detail = UISettings.label(UISettings.textSize, .regular, FixedFocusText.body)
+    let detail = UISettings.label(UISettings.textSize, .regular, TextLevel.body)
     let controls = UIStackView()
     let row = UIStackView()
     let text: UIStackView
@@ -2549,7 +2521,7 @@ final class UISettingsActionRow: UISettingsControlRow, UISettingsRowView {
 /// A row only to read: name and value, the value in the body's level.
 final class UISettingsInfoRow: UIView, UISettingsRowView {
     private let title = UISettings.label(UISettings.textSize, .medium)
-    private let value = UISettings.label(UISettings.textSize, .regular, FixedFocusText.body)
+    private let value = UISettings.label(UISettings.textSize, .regular, TextLevel.body)
 
     init(title: String, value: String) {
         super.init(frame: .zero)
@@ -2588,7 +2560,7 @@ final class UISettingsInfoRow: UIView, UISettingsRowView {
 
 /// A line of text in a card (an empty list, how to get a key).
 final class UISettingsNoteRow: UIView, UISettingsRowView {
-    private let label = UISettings.label(UISettings.textSize, .regular, FixedFocusText.body)
+    private let label = UISettings.label(UISettings.textSize, .regular, TextLevel.body)
 
     init(_ text: String) {
         super.init(frame: .zero)
@@ -2783,7 +2755,7 @@ final class UISettingsTile: UIView, UISettingsGridTile {
     }
 
     private func paint() {
-        name.textColor = isFocused ? .black : CueInk.ui(FixedFocusText.primary)
+        name.textColor = isFocused ? .black : CueInk.ui(TextLevel.primary)
     }
 
     private func plate(_ focused: Bool) -> UISettingsHosted {
@@ -2942,7 +2914,7 @@ final class UISettingsRoundTile: UIView, UISettingsGridTile {
             self.rim.layer.borderColor = UIColor.white.withAlphaComponent(focused && outlines == .high ? 0.75 : 0.30).cgColor
             self.rim.alpha = outlines == .off || (plate && focused) ? 0 : 1
             self.disc.layer.shadowOpacity = focused ? 0.45 : 0
-            self.caption.textColor = CueInk.ui(focused ? FixedFocusText.primary : FixedFocusText.secondary)
+            self.caption.textColor = CueInk.ui(focused ? TextLevel.primary : TextLevel.secondary)
         }
         let grow = {
             let scale = focused ? ProfileGate.focusScale : 1
@@ -3029,7 +3001,7 @@ final class UISettingsTileGridRow: UIView, UISettingsRowView {
             labels = []
             for group in model.groups {
                 if round == nil {
-                    let label = UISettings.label(UISettings.textSize, .semibold, FixedFocusText.tertiary)
+                    let label = UISettings.label(UISettings.textSize, .semibold, TextLevel.tertiary)
                     label.text = group.name
                     labels.append(label)
                     addSubview(label)
@@ -3291,8 +3263,8 @@ final class UISettingsPosterTile: UIView, UISettingsGridTile {
         let fade = {
             self.ring.alpha = focused ? 1 : 0
             self.shadow.alpha = focused ? 1 : 0
-            self.name.textColor = CueInk.ui(focused ? FixedFocusText.primary : FixedFocusText.secondary)
-            self.detail.textColor = CueInk.ui(focused ? FixedFocusText.body : FixedFocusText.tertiary)
+            self.name.textColor = CueInk.ui(focused ? TextLevel.primary : TextLevel.secondary)
+            self.detail.textColor = CueInk.ui(focused ? TextLevel.body : TextLevel.tertiary)
         }
         let grow = {
             let scale = focused ? 1 + lift : 1
@@ -3379,7 +3351,7 @@ final class UISettingsPosterGridRow: UIView, UISettingsRowView, UIScrollViewDele
         scroll.contentInsetAdjustmentBehavior = .never
         addSubview(scroll)
         name.font = FixedFocusRowCell.titleFont
-        name.textColor = CueInk.ui(FixedFocusText.primary)
+        name.textColor = CueInk.ui(TextLevel.primary)
         addSubview(name)
         build()
     }
@@ -3697,7 +3669,7 @@ struct UISettingsSection {
 /// A section's view: its label (24 pt semibold, tertiary, at the words'
 /// edge, 30 pt tall and 12 above the card), then its card.
 final class UISettingsSectionView: UIView {
-    let label = UISettings.label(UISettings.textSize, .semibold, FixedFocusText.tertiary)
+    let label = UISettings.label(UISettings.textSize, .semibold, TextLevel.tertiary)
     let card: UISettingsCard
     private var labelHeight: NSLayoutConstraint!
     private var cardTop: NSLayoutConstraint!

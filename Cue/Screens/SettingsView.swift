@@ -27,50 +27,6 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
 
 // MARK: - Detail scaffolding
 
-/// A rounded, accent-tinted tile holding an SF Symbol. Gives every settings row
-/// a consistent, scannable icon "chip" (iOS-Settings style) — the core visual
-/// motif of the redesigned panes.
-struct SettingsIconTile: View {
-    let symbol: String
-    var size: CGFloat = 48
-
-    var body: some View {
-        RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-            .fill(
-                LinearGradient(
-                    colors: [CuePalette.secondary.opacity(0.32), CuePalette.secondary.opacity(0.16)],
-                    startPoint: .topLeading, endPoint: .bottomTrailing
-                )
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-                    .strokeBorder(CuePalette.secondary.opacity(0.35), lineWidth: 1)
-            )
-            .overlay(
-                Image(systemName: symbol)
-                    .font(.system(size: size * 0.46, weight: .semibold))
-                    .foregroundStyle(CuePalette.secondary)
-            )
-            .frame(width: size, height: size)
-    }
-}
-
-/// Shared row backdrop for the redesigned settings: transparent when idle so
-/// rows read as one grouped list, and an accent-tinted, ringed highlight when
-/// focused. No per-row scale — the fill/ring alone carries focus.
-struct SettingsRowBackground: View {
-    let isFocused: Bool
-
-    var body: some View {
-        RoundedRectangle(cornerRadius: CueRadius.md, style: .continuous)
-            .fill(isFocused ? CuePalette.focusBackground : Color.clear)
-            .overlay(
-                RoundedRectangle(cornerRadius: CueRadius.md, style: .continuous)
-                    .strokeBorder(isFocused ? CuePalette.focusRing : .clear, lineWidth: 3)
-            )
-    }
-}
-
 /// Every cache by kind with its size and allowance, and one clear for all
 /// of it (`CacheStorage`): everything here loads again as needed.
 struct CachePage: View {
@@ -521,11 +477,11 @@ final class CardSettingsController: UIViewController {
 
     private func buildChrome() {
         heading.font = .systemFont(ofSize: Self.headingSize, weight: .semibold)
-        heading.textColor = CueInk.ui(FixedFocusText.primary)
+        heading.textColor = CueInk.ui(TextLevel.primary)
         heading.textAlignment = .center
         heading.frame = CGRect(x: 0, y: Self.wizardHeadingY, width: 1920, height: 70)
         subheading.font = .systemFont(ofSize: 24, weight: .regular)
-        subheading.textColor = CueInk.ui(FixedFocusText.body)
+        subheading.textColor = CueInk.ui(TextLevel.body)
         subheading.textAlignment = .center
         subheading.frame = CGRect(x: 0, y: heading.frame.maxY + 8, width: 1920, height: 34)
         for view in [heading, subheading] as [UIView] { self.view.addSubview(view) }
@@ -570,13 +526,13 @@ final class CardSettingsController: UIViewController {
                     .overlay { Circle().strokeBorder(Color.white.opacity(0.30), lineWidth: 1.5) }
                 Text(small.name)
                     .font(.system(size: 24, weight: .medium))
-                    .foregroundStyle(CueInk.color(FixedFocusText.primary))
+                    .foregroundStyle(CueInk.color(TextLevel.primary))
                     .lineLimit(1)
-                Text("·").font(.system(size: 24, weight: .medium)).foregroundStyle(CueInk.color(FixedFocusText.tertiary))
+                Text("·").font(.system(size: 24, weight: .medium)).foregroundStyle(CueInk.color(TextLevel.tertiary))
             }
             Text(text)
                 .font(.system(size: 24, weight: .medium))
-                .foregroundStyle(CueInk.color(FixedFocusText.secondary))
+                .foregroundStyle(CueInk.color(TextLevel.secondary))
         }.frame(width: 1920, height: Self.stepLineHeight))
         if let stepLine { stepLine.set(line) } else {
             let made = UISettingsHosted(line)
@@ -676,7 +632,7 @@ final class CardSettingsController: UIViewController {
         for (index, name) in names.enumerated() {
             let last = index == names.count - 1
             text.append(NSAttributedString(string: name + (last ? "" : "  ›  "), attributes: [
-                .foregroundColor: CueInk.ui(last ? FixedFocusText.primary : FixedFocusText.tertiary),
+                .foregroundColor: CueInk.ui(last ? TextLevel.primary : TextLevel.tertiary),
             ]))
         }
         crumbs.attributedText = text
@@ -2802,7 +2758,7 @@ private final class UINewProfilePage: UISettingsPage {
                         .frame(width: 180, height: 180)
                     Text(locked ? "PIN set" : "No PIN")
                         .font(.system(size: 24, weight: .medium))
-                        .foregroundStyle(CueInk.color(FixedFocusText.secondary))
+                        .foregroundStyle(CueInk.color(TextLevel.secondary))
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 24))

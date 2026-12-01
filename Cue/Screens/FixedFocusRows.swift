@@ -2955,7 +2955,7 @@ struct FixedFocusSeasonFace: View {
             .padding(.horizontal, GlassSidebar.slotPadding)
             .frame(height: FixedFocusHeaderButton.height)
             .modifier(TopNavFocus(lit: lit,
-                                  rest: CueInk.color(selected ? FixedFocusText.primary : FixedFocusText.secondary),
+                                  rest: CueInk.color(selected ? TextLevel.primary : TextLevel.secondary),
                                   pill: selected))
             .animation(.easeOut(duration: 0.18), value: selected)
     }
@@ -3479,7 +3479,7 @@ final class FixedFocusLogo: UIImageView {
     override var image: UIImage? {
         didSet {
             if let image, image.renderingMode != .alwaysTemplate, Self.isDark(image) {
-                tintColor = CueInk.ui(FixedFocusText.primary)
+                tintColor = CueInk.ui(TextLevel.primary)
                 self.image = image.withRenderingMode(.alwaysTemplate)
                 return
             }
@@ -3944,7 +3944,7 @@ final class FixedFocusRowCell: UICollectionViewCell, UICollectionViewDataSource,
         contentView.clipsToBounds = false
         title.font = Self.titleFont
         // Secondary: Apple TV's are ~50 %, primary read too bright.
-        title.textColor = CueInk.ui(FixedFocusText.secondary)
+        title.textColor = CueInk.ui(TextLevel.secondary)
         // The name in a holder: the holder lifts (`titleLift`), the name in
         // it scales from its left edge (`titleScale`).
         title.layer.anchorPoint = CGPoint(x: 0, y: 0.5)

@@ -338,8 +338,8 @@ enum TopShelfCardRenderer {
             let pad = FixedFocusBadges.padding * k
             let plateH = FixedFocusBadges.height * k
             let font = UIFont.systemFont(ofSize: FixedFocusBadges.font.pointSize * k, weight: .semibold)
-            let ink = tint.map { SourceTint.ink($0, FixedFocusText.primary) }
-                ?? CueInk.ui(FixedFocusText.primary)
+            let ink = tint.map { SourceTint.ink($0, TextLevel.primary) }
+                ?? CueInk.ui(TextLevel.primary)
             func plate(_ text: String, leading: Bool) {
                 let words = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: ink])
                 let width = ceil(words.size().width) + 2 * pad

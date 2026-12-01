@@ -21,26 +21,26 @@ struct AddonPhoneAddView: View {
             ATVBackground()
             VStack(spacing: CueSpacing.lg) {
                 Text(configuring.map { "Configure \($0.displayName)" } ?? "Add from your phone")
-                    .font(FusionType.pageTitle)
-                    .foregroundStyle(CuePalette.textPrimary)
+                    .font(CueFont.pageTitle)
+                    .foregroundStyle(CueInk.primary)
 
                 if let address = server.address {
                     Text(configuring == nil
                          ? "Scan with your phone, or open \(address) in its browser. Both devices have to be on the same network."
                          : "Scan with your phone: it opens the add-on's settings. If they give you a new link, paste it there — it replaces this add-on. Both devices have to be on the same network.")
-                        .font(FusionType.bodyText)
-                        .foregroundStyle(CuePalette.textSecondary)
+                        .font(CueFont.body)
+                        .foregroundStyle(CueInk.secondary)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: 900)
                         .fixedSize(horizontal: false, vertical: true)
                     QRCodeView(string: address, side: 360)
                     Text(address)
                         .font(.system(size: 24, weight: .medium, design: .monospaced))
-                        .foregroundStyle(CuePalette.secondary)
+                        .foregroundStyle(CueColor.symbol)
                 } else if let error = server.lastError {
                     Text(error)
-                        .font(FusionType.bodyText)
-                        .foregroundStyle(CuePrimitives.red300)
+                        .font(CueFont.body)
+                        .foregroundStyle(CueColor.error)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: 900)
                         .fixedSize(horizontal: false, vertical: true)
@@ -64,10 +64,10 @@ struct AddonPhoneAddView: View {
                                                 in: RoundedRectangle(cornerRadius: 8))
                                 Text(addon.name)
                                     .font(.system(size: 24, weight: .semibold))
-                                    .foregroundStyle(CuePalette.textPrimary)
+                                    .foregroundStyle(CueInk.primary)
                                 Image(systemName: "checkmark.circle.fill")
                                     .font(.system(size: 22))
-                                    .foregroundStyle(CuePrimitives.success)
+                                    .foregroundStyle(CueColor.success)
                             }
                         }
                     }

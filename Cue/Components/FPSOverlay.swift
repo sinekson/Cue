@@ -96,14 +96,14 @@ private final class FrameRatePanel: UIView {
         layer.cornerCurve = .continuous
         dot.layer.cornerRadius = 7
         rate.font = .monospacedDigitSystemFont(ofSize: 44, weight: .semibold)
-        rate.textColor = .white.withAlphaComponent(FixedFocusText.primary)
+        rate.textColor = .white.withAlphaComponent(TextLevel.primary)
         unit.text = "fps"
         unit.font = .systemFont(ofSize: 24, weight: .medium)
-        unit.textColor = .white.withAlphaComponent(FixedFocusText.secondary)
+        unit.textColor = .white.withAlphaComponent(TextLevel.secondary)
         caption.text = "main thread · \(Int(refresh)) Hz"
         for label in [caption, drops, system] {
             label.font = .monospacedDigitSystemFont(ofSize: 23, weight: .regular)
-            label.textColor = .white.withAlphaComponent(label === caption ? FixedFocusText.tertiary : FixedFocusText.body)
+            label.textColor = .white.withAlphaComponent(label === caption ? TextLevel.tertiary : TextLevel.body)
         }
         guides.strokeColor = UIColor.white.withAlphaComponent(0.25).cgColor
         guides.lineWidth = 1

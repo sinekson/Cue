@@ -601,7 +601,7 @@ struct TopNavLabel: View {
         .frame(height: GlassSidebar.topBarItemHeight)
         label
             .modifier(TopNavFocus(lit: focused,
-                                  rest: CueInk.color(current ? FixedFocusText.primary : FixedFocusText.secondary),
+                                  rest: CueInk.color(current ? TextLevel.primary : TextLevel.secondary),
                                   pill: current))
             .animation(.easeOut(duration: 0.18), value: current)
     }
@@ -628,7 +628,7 @@ struct ProfileItem: View {
         .padding(.leading, GlassSidebar.slotPadding)
         .padding(.trailing, GlassSidebar.avatarInset)
         .frame(height: GlassSidebar.topBarItemHeight)
-        item.modifier(TopNavFocus(lit: lit, rest: CueInk.color(FixedFocusText.secondary)))
+        item.modifier(TopNavFocus(lit: lit, rest: CueInk.color(TextLevel.secondary)))
     }
 }
 

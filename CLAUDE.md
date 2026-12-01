@@ -116,6 +116,12 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
 - `Cue/CueApp.swift`: navigation, `LaunchPreloader`, `TitlePreloader`.
 - `Cue/Components/TitleBlock.swift` (`ModeSwap`, shared title parts),
   `Components.swift` (glass, `GlassPill`, flat controls).
+- `Cue/Theme/`: the design tokens, one file each: `Ink.swift` (`TextLevel`,
+  `CueInk`), `Surfaces.swift` (`FlatControl`, `AppGlass`, `CueColor`,
+  `Color(hex:)`), `Motion.swift`, `Typography.swift` (`CueFont`, the older
+  screens'), `Layout.swift` (`CueSpacing`, `CueRadius`); and the
+  background (`Background.swift`) and appearance (`Appearance.swift`). A new
+  token goes here, never as a literal in a screen.
 - `Cue/Core/`: services (Stremio, TMDB, MDBList), stores, `BillboardPicks`,
   `MenuEntry.swift` (HoldMenu, `MenuPanel`), `SourcePicker.swift` (with `PlayStage`).
 
@@ -130,10 +136,9 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   never from screenshots; Match Dynamic Range's blackout rules SDR out).
 - **Light and dark** follow tvOS's setting (no `UIUserInterfaceStyle` in
   Info.plist), unless Settings → Appearance → Appearance says Light or
-  Dark (`AppAppearance` in `ATVTheme.swift`, 2026-11-29: on the app's
+  Dark (`AppAppearance` in `Theme/Appearance.swift`, 2026-11-29: on the app's
   window, so every read of the mode follows it; a change goes through
-  `ModeChangeCover`; on this device only, never synced). Text and page fills go through `CueInk` (end of the
-  `FixedFocusText` part of `HomeView.swift`): dark, white at the level;
+  `ModeChangeCover`; on this device only, never synced). Text and page fills go through `CueInk` (`Theme/Ink.swift`): dark, white at the level;
   light, black at 77, 69, 60, 49 % (secondary, the row names, at Apple
   TV's light row names, measured ~60 %, 2026-11-28; 58/52/46/40 was
   before: row names at 46 % read faint; the controls' words to full
@@ -159,7 +164,7 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   badges), a frost with no rim.
   In the player the glass sits directly on the picture: no shade or dimming under it (a shade made it read dark; without the glass's dark tint it was at times unreadable, so the tint stays).
 - **Text:** the system font; 24 pt regular is the base, 23–25 pt the floor.
-  Four levels, everywhere (`FixedFocusText`): primary 82 %, body 72 %,
+  Four levels, everywhere (`TextLevel`): primary 82 %, body 72 %,
   secondary 62 %, tertiary 50 % (75/65/55/45 was too muted). Never
   brighter. A title and its info line, everywhere (under the box, card
   captions, page headers): the name medium at body, the line under it
@@ -167,7 +172,7 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   brighter than Apple TV's); captions out of focus each a level down
   (secondary, tertiary); row names secondary (Apple TV's ~50 %, ours were
   82 %; a level under a focused card's name, chosen knowing names
-  dimmer than captions were dropped once at 55 %) (`FixedFocusText.titleFont`/`infoFont`/`titleLevel`/`infoLevel`;
+  dimmer than captions were dropped once at 55 %) (`TextLevel.titleFont`/`infoFont`/`titleLevel`/`infoLevel`;
   both regular, the line a level dimmer, read as one; semibold was tried).
   Text cut short never ends in "…": it fades out over its last 40 pt
   (`EndFadeLabel` in UIKit, `.endFade()` in SwiftUI; Cast & Crew's
@@ -867,7 +872,7 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   colour were talked over: no), the name under it in one line's room
   (`captionRoom`: rows with no second line reserve one, not two); About's band white over the page in light. The
   page the title's colours as
-  bands (`TitleBands`, end of `ATVTheme.swift`: the app background's
+  bands (`TitleBands` in `Theme/Background.swift`: the app background's
   bands from its picture, stronger — each colour's saturation 1.5× the picture's (1.8 was before; k-means and the blur greyed them: barely noticeable); dark, the background's spots stronger (`detailsSpot` 0.09; dimmed 30 % with a 0.34 ceiling was before: a dark picture near black, a bright one loud, apart from the background); light a
   deeper tint, `liftedStrong` — drawn when focus rests on a title, so
   the press finds them; without it Details read as Home; each picture's
@@ -1463,7 +1468,7 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   wide (episode, earlier episodes, season, series), Add to / Remove from
   Library, Not for Me, Use as Background, Background Preview (a
   developer tool, title cards: `BackgroundPreview` at the end of
-  `ATVTheme.swift`: the title's background alone, a dark plate of its
+  `Theme/Background.swift`: the title's background alone, a dark plate of its
   values (`BandsPicture.Tuning`) changed with Left/Right, Light/Dark
   flipped, the palette's swatches with share and strength; Backdrop's
   colours, levels, blur and Shape (hidden, Left/Right another shape),
@@ -1635,7 +1640,7 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   own response cache stays: the rows' TMDB lists come from it at launch.
   Pictures' dates (the trim's order) move at most once a day. Playback scratch
   (`aether-*`, `cue-ass-fonts`: 192 MB once) is also swept at launch.
-- **Background** (`BackgroundPicks`, `BackgroundStore` in `ATVTheme.swift`):
+- **Background** (`BackgroundPicks`, `BackgroundStore` in `Theme/Background.swift`):
   one Home title's TMDB backdrop as its colours (k-means, up to four).
   The app's (2026-11-27, `BandsPicture.backdrop`, `Tuning.method`
   `.backdrop`): tvOS's own backdrop, measured off its Photos screens, light

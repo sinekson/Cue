@@ -82,7 +82,7 @@ private final class PlayerButton: UIButton {
         let symbol = UIImage.SymbolConfiguration(pointSize: 28, weight: .medium)
         setImage(UIImage(systemName: icon, withConfiguration: symbol)?.withRenderingMode(.alwaysTemplate), for: .normal)
         adjustsImageWhenHighlighted = false
-        tintColor = CueInk.ui(FixedFocusText.primary)
+        tintColor = CueInk.ui(TextLevel.primary)
         platter.backgroundColor = .white
         platter.alpha = 0
         platter.isUserInteractionEnabled = false
@@ -121,7 +121,7 @@ private final class PlayerButton: UIButton {
     private func paint() {
         platter.alpha = isFocused ? 1 : 0
         tintColor = isFocused ? UIColor.black.withAlphaComponent(0.85)
-                              : CueInk.ui(FixedFocusText.primary)
+                              : CueInk.ui(TextLevel.primary)
     }
 
     private func paintSize() {
@@ -344,7 +344,7 @@ private final class PanelTab: UIView {
     }
 
     private func paint() {
-        let level = chosen || glass != nil ? FixedFocusText.primary : FixedFocusText.body
+        let level = chosen || glass != nil ? TextLevel.primary : TextLevel.body
         title.textColor = isFocused ? UIColor.black.withAlphaComponent(0.85)
             : onPage ? CueInk.ui(level) : UIColor.white.withAlphaComponent(level)
         icon.tintColor = title.textColor
@@ -440,7 +440,7 @@ class PlayerSheet: UIView {
     fileprivate static func foundLabel() -> UILabel {
         let found = UILabel()
         found.font = .systemFont(ofSize: 24, weight: .medium)
-        found.textColor = CueInk.ui(FixedFocusText.body)
+        found.textColor = CueInk.ui(TextLevel.body)
         found.layer.shadowColor = UIColor.black.cgColor
         found.layer.shadowOffset = .zero
         found.layer.shadowRadius = 8
@@ -981,8 +981,8 @@ private final class DetailsPage: UIView {
         override init(frame: CGRect) {
             super.init(frame: frame)
             name.font = Self.font
-            name.textColor = CueInk.ui(FixedFocusText.secondary)
-            value.color = CueInk.ui(FixedFocusText.primary)
+            name.textColor = CueInk.ui(TextLevel.secondary)
+            value.color = CueInk.ui(TextLevel.primary)
             addSubview(name)
             addSubview(value)
         }
@@ -1209,7 +1209,7 @@ private final class SourceBadge: UIView {
     private let plate = UIView()
     private let label = UILabel()
     /// The outline and plate: the card's ink.
-    var colour = UIColor(white: 1, alpha: FixedFocusText.primary) {
+    var colour = UIColor(white: 1, alpha: TextLevel.primary) {
         didSet {
             layer.borderColor = colour.cgColor
             plate.backgroundColor = colour
@@ -1595,11 +1595,11 @@ final class SourceCard: UICollectionViewCell {
         weight.attributedText = weightText(ink)
         rule.backgroundColor = ink(0.3)
         // Under the card: the caption's white, brighter focused.
-        let caption = UIColor.white.withAlphaComponent(isFocused ? FixedFocusText.primary : FixedFocusText.secondary)
+        let caption = UIColor.white.withAlphaComponent(isFocused ? TextLevel.primary : TextLevel.secondary)
         playing.textColor = isRaw ? ink(0.55) : caption
         bars.colour = isRaw ? ink(0.7) : caption
         mark.tintColor = playing.textColor
-        resolution.colour = ink(FixedFocusText.primary)
+        resolution.colour = ink(TextLevel.primary)
         foot.attributedText = footWords.map { footText($0, ink(0.7)) }
         let words = nameLines + detailLines + [title, score, weight, language, video, audio, foot] + (isRaw ? [playing] : [])
         words.forEach(Self.press)
@@ -1616,7 +1616,7 @@ final class SourceCard: UICollectionViewCell {
     private func weightText(_ ink: (CGFloat) -> UIColor) -> NSAttributedString {
         let text = NSMutableAttributedString()
         let number: [NSAttributedString.Key: Any] = [.font: Self.weightFont, .foregroundColor: ink(0.85)]
-        let quiet: [NSAttributedString.Key: Any] = [.font: Self.detailFont, .foregroundColor: ink(FixedFocusText.secondary)]
+        let quiet: [NSAttributedString.Key: Any] = [.font: Self.detailFont, .foregroundColor: ink(TextLevel.secondary)]
         for (index, part) in weightParts.enumerated() {
             if index > 0 { text.append(NSAttributedString(string: " at ", attributes: quiet)) }
             text.append(NSAttributedString(string: part.number, attributes: number))
@@ -2616,11 +2616,11 @@ final class PlayerOverlay: UIView {
 
 
         episode.font = .systemFont(ofSize: 26, weight: .medium)
-        episode.textColor = CueInk.ui(FixedFocusText.body)
+        episode.textColor = CueInk.ui(TextLevel.body)
         title.text = text
         episode.text = line
         title.font = .systemFont(ofSize: 32, weight: .medium)
-        title.textColor = CueInk.ui(FixedFocusText.primary)
+        title.textColor = CueInk.ui(TextLevel.primary)
         for label in [title, episode] {
             label.layer.shadowColor = UIColor.black.cgColor
             label.layer.shadowOffset = .zero
@@ -2629,13 +2629,13 @@ final class PlayerOverlay: UIView {
         }
         for label in [elapsed, remaining] {
             label.font = .monospacedDigitSystemFont(ofSize: 24, weight: .regular)
-            label.textColor = CueInk.ui(FixedFocusText.primary)
+            label.textColor = CueInk.ui(TextLevel.primary)
         }
         remaining.textAlignment = .right
-        markIcon.tintColor = CueInk.ui(FixedFocusText.primary)
+        markIcon.tintColor = CueInk.ui(TextLevel.primary)
         markIcon.isHidden = true
         markNumber.font = .monospacedDigitSystemFont(ofSize: 24, weight: .medium)
-        markNumber.textColor = CueInk.ui(FixedFocusText.primary)
+        markNumber.textColor = CueInk.ui(TextLevel.primary)
         bar.backgroundColor = UIColor.white.withAlphaComponent(0.25)
         bar.layer.cornerRadius = Self.barHeight / 2
         bar.clipsToBounds = true
@@ -3059,9 +3059,9 @@ private final class PlayerPrompt: UIView {
 
     private func restyle() {
         heading.textColor = isFocused ? UIColor.black.withAlphaComponent(0.85)
-                                      : CueInk.ui(FixedFocusText.primary)
+                                      : CueInk.ui(TextLevel.primary)
         detail.textColor = isFocused ? UIColor.black.withAlphaComponent(0.65)
-                                     : CueInk.ui(FixedFocusText.secondary)
+                                     : CueInk.ui(TextLevel.secondary)
     }
 
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
@@ -5627,16 +5627,16 @@ final class PlaybackHUD: UIView {
             if index > 0 { out.append(NSAttributedString(string: "\n")) }
             out.append(NSAttributedString(string: section.title.uppercased() + "\n", attributes: [
                 .font: UIFont.systemFont(ofSize: 23, weight: .semibold),
-                .foregroundColor: UIColor.white.withAlphaComponent(FixedFocusText.tertiary),
+                .foregroundColor: UIColor.white.withAlphaComponent(TextLevel.tertiary),
                 .paragraphStyle: index > 0 ? heading : NSParagraphStyle(),
             ]))
             for (rowIndex, row) in section.rows.enumerated() {
                 out.append(NSAttributedString(string: row.label + "\t", attributes: [
-                    .font: font, .foregroundColor: UIColor.white.withAlphaComponent(FixedFocusText.secondary),
+                    .font: font, .foregroundColor: UIColor.white.withAlphaComponent(TextLevel.secondary),
                     .paragraphStyle: style,
                 ]))
                 out.append(NSAttributedString(string: row.value + (rowIndex < section.rows.count - 1 ? "\n" : ""), attributes: [
-                    .font: font, .foregroundColor: UIColor.white.withAlphaComponent(FixedFocusText.primary),
+                    .font: font, .foregroundColor: UIColor.white.withAlphaComponent(TextLevel.primary),
                     .paragraphStyle: style,
                 ]))
             }

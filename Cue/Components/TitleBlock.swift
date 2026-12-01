@@ -125,7 +125,7 @@ struct SectionHint: View {
     static let size: CGFloat = 21
     static let weight: Font.Weight = .medium
     static let tracking: CGFloat = 2.5
-    static let opacity: Double = FixedFocusText.secondary
+    static let opacity: Double = TextLevel.secondary
     /// The idle bob: how far, how often.
     static let bob: CGFloat = 5
     static let bobEvery: Duration = .seconds(3.5)
@@ -228,7 +228,7 @@ struct BadgeLabel: View {
                     .foregroundStyle(colours[0], colours.count > 1 ? colours[1] : colours[0])
             }
             Text(badge.text)
-                .font(Font(FixedFocusText.infoFont(FixedFocusMetrics.textSize)))
+                .font(Font(TextLevel.infoFont(FixedFocusMetrics.textSize)))
                 .foregroundStyle(CueInk.primary)
         }
         .frame(height: 30)

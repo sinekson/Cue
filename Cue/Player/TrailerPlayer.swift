@@ -1585,7 +1585,7 @@ private final class TrailerDownHint: UIView {
         isUserInteractionEnabled = false
         alpha = 0
         transform = CGAffineTransform(translationX: 0, y: Self.drop)
-        let color = CueInk.ui(FixedFocusText.body)
+        let color = CueInk.ui(TextLevel.body)
         chevron.image = UIImage(systemName: "chevron.down",
                                 withConfiguration: UIImage.SymbolConfiguration(pointSize: 22, weight: .semibold))
         chevron.tintColor = color

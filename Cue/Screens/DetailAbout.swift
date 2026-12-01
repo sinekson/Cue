@@ -476,7 +476,3 @@ private struct SummaryPanelStyle: ButtonStyle {
 
 // MARK: - Text
 
-@Observable private final class TextPanelFade {
-    var shown = false
-}
-
