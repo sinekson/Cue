@@ -153,7 +153,11 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   picture's deep colour for plates and source cards); and the
   background (`Background.swift`) and appearance (`Appearance.swift`). A new
   token goes here, never as a literal in a screen.
-- `Cue/Core/`: services (Stremio, TMDB, MDBList), stores, `BillboardPicks`,
+- `Cue/Core/TMDB/`: `TMDBService` by concern: the client and its caches
+  (`TMDBService.swift`), ids, search, Details' data, browse pages and
+  their subjects, the billboard's picks, Cue's rows' lists, Upcoming's
+  dates; `TMDBSettings` (kept for the sync's round-trip).
+- `Cue/Core/`: services (Stremio, MDBList), stores, `BillboardPicks`,
   `MenuEntry.swift` (HoldMenu, `MenuPanel`), `SourcePicker.swift` (with `PlayStage`).
 
 ## Design rules
