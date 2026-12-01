@@ -5,7 +5,8 @@ import XCTest
 /// Environment (passed as TEST_RUNNER_<name> through xcodebuild; see
 /// `remote.sh`):
 /// - `KEYS`: comma-separated steps — `up` `down` `left` `right` `select`
-///   `menu` `playpause` `home`, `hold` (Select held 1 s), `hold:<key>` (that
+///   `menu` `playpause` `home`, `hold` (Select held 1 s), `holdfor:<s>`
+///   (Select held that long), `hold:<key>` (that
 ///   key held 1 s: `hold:up`), `wait:<seconds>`,
 ///   `shot:<name>` (screenshot to `SHOTS`/<name>.png), `focus` (log what
 ///   has focus). A step `<key>*<n>` repeats it.
@@ -56,6 +57,11 @@ final class Remote: XCTestCase {
                 case "hold": remote.press(.select, forDuration: 1)
                 case "focus": logFocus("now")
                 default:
+                    // `holdfor:<seconds>`: Select held that long (a quick hold).
+                    if step.hasPrefix("holdfor:") {
+                        remote.press(.select, forDuration: Double(step.dropFirst(8)) ?? 1)
+                        continue
+                    }
                     if step.hasPrefix("hold:") {
                         let keys: [String: XCUIRemote.Button] = ["up": .up, "down": .down, "left": .left,
                                                                  "right": .right, "select": .select]

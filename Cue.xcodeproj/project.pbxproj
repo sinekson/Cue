@@ -22,6 +22,7 @@
 		16B111AFE5C1666726B75D23 /* AddonManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9C61F32F5FAF8106AC0232B /* AddonManager.swift */; };
 		16E76E61881ED1CB11301075 /* AddonImportServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0AB684825AA665A3AC7D960 /* AddonImportServer.swift */; };
 		1AD5C74792CE13AAB1C96067 /* DeepLinkService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 300808B71D35000E1EB1F5B0 /* DeepLinkService.swift */; };
+		1E34C21022FEBF4EBF0CDFD3 /* BillboardCardFocus.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07DF3D9FAD1ADDB52B542B87 /* BillboardCardFocus.swift */; };
 		1F3E113207F46F2987C4A205 /* Subtitles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A14C3E6FF236930BB554C8C /* Subtitles.swift */; };
 		2249DAE898CE934F7BF83266 /* ProfilesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4BBC739E3399FA6DA063F27 /* ProfilesView.swift */; };
 		23CDC3C70C9FE9A61F1C332F /* Launch.swift in Sources */ = {isa = PBXBuildFile; fileRef = B52C2E3B52623EC04CF3CCCD /* Launch.swift */; };
@@ -171,6 +172,7 @@
 /* Begin PBXFileReference section */
 		04B527BB0670656CB223AD52 /* FPSOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FPSOverlay.swift; sourceTree = "<group>"; };
 		06BCEB90C3CF32A1EB5D62F8 /* CueApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CueApp.swift; sourceTree = "<group>"; };
+		07DF3D9FAD1ADDB52B542B87 /* BillboardCardFocus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BillboardCardFocus.swift; sourceTree = "<group>"; };
 		099CB4B3137198EB5745261A /* Inter-Bold.otf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Inter-Bold.otf"; sourceTree = "<group>"; };
 		0B579DDB0DCC6D5653FD0C85 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		0DD915573A0855D6D5E17575 /* TopShelfExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TopShelfExporter.swift; sourceTree = "<group>"; };
@@ -336,6 +338,7 @@
 			isa = PBXGroup;
 			children = (
 				2D8EA33A7A9ABD7C430A3FAF /* AddonPhoneAddView.swift */,
+				07DF3D9FAD1ADDB52B542B87 /* BillboardCardFocus.swift */,
 				E9E1BA33775847CEF217F4C0 /* DetailAbout.swift */,
 				2D7B03CD83C5198350DA484D /* DetailTransition.swift */,
 				9390D85D459598B237A2DDF2 /* DetailView.swift */,
@@ -681,6 +684,7 @@
 				2805EBADC519E05898889E8D /* Atomic.swift in Sources */,
 				38065B64097111CBD3F90A75 /* AudioLanguageMatch.swift in Sources */,
 				ED3359EA6C84DE32A2D5421A /* Background.swift in Sources */,
+				1E34C21022FEBF4EBF0CDFD3 /* BillboardCardFocus.swift in Sources */,
 				EC263304AE7415B356028A1A /* BillboardPicks.swift in Sources */,
 				C726E04055FB457A18739D04 /* BoundedConcurrency.swift in Sources */,
 				9FE2C5C6ADF167F08AD68F7C /* CollectionsStore.swift in Sources */,

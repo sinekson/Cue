@@ -117,21 +117,11 @@ struct FixedFocusRows: UIViewControllerRepresentable {
     /// — over the rows it hides them from focus (tvOS skips what's covered).
     var billboardOverlayHeight: CGFloat = 1080
     /// The overlay UNDER the rows (Home: its dots reach down over the first
-    /// row's peek — over the rows it would hide it from focus; its buttons
-    /// go over them, `billboardControls`).
+    /// row's peek — over the rows it would hide it from focus).
     var billboardOverlayBelowRows = false
-    /// The billboard's buttons, over the rows when the text is under them
-    /// (Home), from the screen's top, `billboardControlsHeight` tall.
-    var billboardControls: AnyView? = nil
-    var billboardControlsHeight: CGFloat = 1080
     /// The billboard's text ON its pictures (Home): each picture carries
     /// its title's text — one card, sliding as one (`StagePictureView`).
     var billboardPageText: ((MetaItem) -> AnyView)? = nil
-    /// A press during the billboard's slide paged (+1 / -1).
-    var onBillboardStep: (Int) -> Void = { _ in }
-    /// Focus on the billboard's last button (+1, Next) / first (-1, Details),
-    /// else 0 — holding Left/Right there pages on.
-    var billboardEdge: () -> Int = { 0 }
     /// RIGID billboard (Home): its picture doesn't scroll with the rows — it
     /// stays, blurs and darkens on the way down, then gives way to the
     /// background's colours (`StagePictureView.blursBelow`).
@@ -189,8 +179,6 @@ struct FixedFocusRows: UIViewControllerRepresentable {
             AnyView($0.environmentObject(mdblist))
         }
         controller.billboardPageText = billboardPageText
-        controller.onBillboardStep = onBillboardStep
-        controller.billboardEdge = billboardEdge
         controller.onFocusItem = onFocusItem
         controller.onDepth = onDepth
         controller.externalBillboard = externalBillboard
@@ -244,8 +232,6 @@ struct FixedFocusRows: UIViewControllerRepresentable {
         controller.pinnedBillboardPicture = pinnedBillboardPicture
         billboardTrailer?.stage = controller.pinnedStage
         controller.setBillboardOverlay(billboardOverlay)
-        controller.billboardControlsHeight = billboardControlsHeight
-        controller.setBillboardControls(billboardControls)
         controller.setPageHeader(pageHeader, height: pageHeaderHeight)
     }
 }
@@ -691,7 +677,7 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
             return [cell]
         }
         // On the billboard, its focus is the overlay's (Details' Play).
-        if pendingFocusRow == nil, billboardFocusOutside, let host = controlsHost ?? overlayHost { return [host] }
+        if pendingFocusRow == nil, billboardFocusOutside, let host = overlayHost { return [host] }
         if let index = pendingFocusRow {
             pendingFocusRow = nil
             if let rowCell = outer.cellForItem(at: IndexPath(item: index, section: 0)) as? FixedFocusRowCell,
@@ -888,7 +874,7 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
             passingUp = nil
             // Onto the billboard's buttons: the page is at its top, whatever
             // was said before (a stale depth left Home's top bar lifted).
-            if billboardFocusOutside, let host = controlsHost, next.isDescendant(of: host.view) {
+            if billboardFocusOutside, let host = overlayHost, next.isDescendant(of: host.view) {
                 onDepth(0)
             }
             return
@@ -1390,14 +1376,6 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
 
     /// The billboard's overlay (see `FixedFocusRows.billboardOverlay`).
     private var overlayHost: UIHostingController<AnyView>?
-    /// The billboard's buttons (see `FixedFocusRows.billboardControls`).
-    private var controlsHost: UIHostingController<AnyView>?
-    /// …in their place, which moves with the billboard (up and down); the
-    /// buttons slide sideways inside it — two layers, so the rows' own
-    /// updates never restart the slide on another curve (they did: the
-    /// buttons drifted from their card).
-    private let controlsPlace = UIView()
-    var billboardControlsHeight: CGFloat = 1080
     var billboardOverlayHeight: CGFloat = 1080
     var billboardOverlayBelowRows = false
     var rigidBillboardTravel: CGFloat?
@@ -1412,7 +1390,7 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
             let shrink = DetailTransition.shrinkTime
             UIView.animate(withDuration: fade, delay: full ? 0 : shrink - fade,
                            options: [.curveEaseInOut, .beginFromCurrentState]) {
-                for part in [self.outer, self.overlayHost?.view, self.controlsHost?.view].compactMap({ $0 }) {
+                for part in [self.outer, self.overlayHost?.view].compactMap({ $0 }) {
                     part.alpha = full ? 0 : 1
                 }
             }
@@ -1532,8 +1510,8 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
             stage.transform = CGAffineTransform(translationX: 0, y: -billboardUp(depth: depth))
                 .scaledBy(x: cardScale, y: cardScale)
             billboardShadow?.transform = stage.transform
-            billboardShadow?.alpha = billboardLit ? 1 : 0
-            stage.cardLit = billboardLit
+            billboardShadow?.alpha = cardFocus.lit ? 1 : 0
+            stage.cardLit = cardFocus.lit
             // Home's top bar with the card — set here, in the same
             // animation, so it moves as printed on the page with it. Its
             // place, not its growth (following the top edge as it grew,
@@ -1635,38 +1613,6 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
         UIView.performWithoutAnimation { applyOverlayPosition() }
     }
 
-    /// The billboard's buttons over the rows — the text under them (Home:
-    /// `billboardOverlayBelowRows`) — reaching down to them and their
-    /// captions, no further (it would cover the rows from focus). Moved and
-    /// dimmed with the overlay.
-    func setBillboardControls(_ content: AnyView?) {
-        guard content != nil || controlsHost != nil else { return }
-        loadViewIfNeeded()
-        guard let content else {
-            controlsPlace.removeFromSuperview()
-            controlsHost?.willMove(toParent: nil)
-            controlsHost?.view.removeFromSuperview()
-            controlsHost?.removeFromParent()
-            controlsHost = nil
-            return
-        }
-        if let controlsHost {
-            controlsHost.rootView = environment(content)
-            return
-        }
-        let host = UIHostingController(rootView: environment(content))
-        host.overrideUserInterfaceStyle = .dark
-        host.view.backgroundColor = .clear
-        host.safeAreaRegions = []
-        addChild(host)
-        if controlsPlace.superview == nil { view.addSubview(controlsPlace) }
-        controlsPlace.addSubview(host.view)
-        host.didMove(toParent: self)
-        controlsHost = host
-        layoutOverlay()
-        UIView.performWithoutAnimation { applyOverlayPosition() }
-    }
-
     /// From the top of the screen, its height; moved by a transform (see
     /// `applyOverlayPosition`).
     private func layoutOverlay() {
@@ -1675,35 +1621,17 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
             host.view.bounds = CGRect(x: 0, y: 0, width: view.bounds.width, height: height)
             host.view.center = CGPoint(x: view.bounds.midX, y: height / 2)
         }
-        if let host = controlsHost {
-            let height = min(billboardControlsHeight, view.bounds.height)
-            let bounds = CGRect(x: 0, y: 0, width: view.bounds.width, height: height)
-            controlsPlace.bounds = bounds
-            controlsPlace.center = CGPoint(x: view.bounds.midX, y: height / 2)
-            host.view.bounds = bounds
-            host.view.center = CGPoint(x: bounds.midX, y: bounds.midY)
-        }
     }
 
-    /// HOME'S BILLBOARD CARD focused: grown as every card (the wide ones'
-    /// growth on its width), its dots with it.
-    private var billboardLit = false
-    /// Held (its hold menu open): half its focus growth more, as every card.
-    private var billboardHeld = false
-    /// Select down on it: a little less grown, as every card (the press
-    /// reaches the hidden focus cell, not the card).
-    private var billboardPressed = false
-    private var cardScale: CGFloat {
-        guard billboardLit, let card = pinnedStage?.cardFrame else { return 1 }
-        return 1 + FixedFocusMetrics.focusLift(card.size)
-            - (billboardPressed ? FixedFocusMetrics.pressDrop(card.size) : 0)
-            + (billboardHeld ? FixedFocusMetrics.heldGrowth(card.size) : 0)
-    }
+    /// Home's billboard card's growth: focused, pressed, held, the page's
+    /// dip (`BillboardCardFocus`).
+    private var cardFocus = BillboardCardFocus()
+    private var cardScale: CGFloat { cardFocus.scale(card: pinnedStage?.cardFrame?.size) }
 
     /// The cards' press timing (`FixedFocusDestinationCell.setPressed`).
     private func setBillboardPressed(_ pressed: Bool) {
-        guard pressed != billboardPressed, !pressed || (billboardLit && isFeatured(focusedRow)) else { return }
-        billboardPressed = pressed
+        guard pressed != cardFocus.pressed, !pressed || (cardFocus.lit && isFeatured(focusedRow)) else { return }
+        cardFocus.pressed = pressed
         UIView.animate(withDuration: pressed ? 0.12 : 0.2, delay: 0,
                        options: [.curveEaseOut, .beginFromCurrentState, .allowUserInteraction]) {
             self.applyOverlayPosition()
@@ -1725,7 +1653,7 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
     /// Its hold menu: the card itself held (not the hidden focus cell), the
     /// panel over its right as Today's Pick's (too wide for a side).
     fileprivate func billboardHoldMenu(_ entries: [MenuEntry]) -> HoldMenuRequest? {
-        guard billboardLit, let size = pinnedStage?.cardFrame?.size else { return nil }
+        guard cardFocus.lit, let size = pinnedStage?.cardFrame?.size else { return nil }
         let lit = 1 + FixedFocusMetrics.focusLift(size)
         guard let held = billboardCardRect(scale: lit + FixedFocusMetrics.heldGrowth(size)),
               let now = billboardCardRect(scale: cardScale),
@@ -1737,70 +1665,29 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
     static let billboardMenuInset: CGFloat = 32
 
     private func setBillboardHeld(_ held: Bool) {
-        guard held != billboardHeld else { return }
-        billboardHeld = held
-        billboardPressed = false
+        guard held != cardFocus.held else { return }
+        cardFocus.held = held
+        cardFocus.pressed = false
         UIView.animate(withDuration: FixedFocusMetrics.heldDuration, delay: 0,
                        options: [.curveEaseOut, .beginFromCurrentState]) {
             self.applyOverlayPosition()
         }
     }
 
-    /// A page on Home's card: it dips to its resting size, its
-    /// text and dots with it (the picture alone, the text still, felt
-    /// disconnected) — down quickly (`dipDown`), up slowly (`dipUp`): the
-    /// drop reads as the press, the rise is calm. A press while it's low
-    /// or rising goes back down from where it is and rises again, so quick
-    /// paging is one dip, not a bounce a press. (All the way down and up on one
-    /// 0.35 s curve, as the large rows' box, was heavy on so large a card;
-    /// a third faint and bobbing; half too faint.) (Lit only on the billboard,
-    /// at its place: grown is a plain scale.)
-    static let dipDepth: CGFloat = 1
-    static let dipDown: Double = 0.12
-    static let dipUp: Double = 0.4
-    /// The running dip, to start the next from where it is.
-    private var dipRun: (start: CFTimeInterval, from: CGFloat, low: CGFloat, down: Double)?
-    /// The dip's own factor now (1: none), on its two eased legs.
-    private func dipFactor(at time: CFTimeInterval) -> CGFloat {
-        guard let run = dipRun else { return 1 }
-        let t = time - run.start
-        if t < run.down {
-            let p = CGFloat(t / run.down)
-            return run.from + (run.low - run.from) * (1 - (1 - p) * (1 - p))
-        }
-        let p = CGFloat(min(1, (t - run.down) / Self.dipUp))
-        return run.low + (1 - run.low) * (p * p * (3 - 2 * p))
-    }
-
-    /// Added onto the card's own transform (a scale relative to it), so the
-    /// dip rides on whatever else moves it: a page while the rows are still
-    /// scrolling to the billboard (replacing the transform dropped the
-    /// scroll: the card jumped to its place, then the scroll went on).
+    /// A page on Home's card: it dips to its resting size and up again, its
+    /// text and shadow with it (the picture alone, the text still, felt
+    /// disconnected).
     private func dipBillboardCard() {
-        guard billboardLit, let stage = pinnedStage, stage.cardFrame != nil else { return }
-        let grown = cardScale
-        let low = (1 + (grown - 1) * (1 - Self.dipDepth)) / grown
-        let clock = CACurrentMediaTime()
-        let now = dipFactor(at: clock)
-        // Down only as far as it still has to go.
-        let left = low < 1 ? max(0, min(1, (now - low) / (1 - low))) : 1
-        let down = Self.dipDown * Double(left)
-        dipRun = (clock, now, low, down)
-        let dip = CAKeyframeAnimation(keyPath: "transform")
-        dip.isAdditive = true
-        dip.values = [now, low, 1].map { CATransform3DMakeScale($0, $0, 1) }
-        dip.keyTimes = [0, NSNumber(value: down / (down + Self.dipUp)), 1]
-        dip.timingFunctions = [CAMediaTimingFunction(name: .easeOut), CAMediaTimingFunction(name: .easeInEaseOut)]
-        dip.duration = down + Self.dipUp
+        guard let stage = pinnedStage,
+              let dip = cardFocus.dipAnimation(card: stage.cardFrame?.size) else { return }
         for layer in [stage.layer, overlayHost?.view.layer, billboardShadow?.layer].compactMap({ $0 }) {
             layer.add(dip, forKey: "dip")
         }
     }
 
     private func setBillboardLit(_ lit: Bool, inScroll: Bool = false) {
-        guard lit != billboardLit, billboardCardFocus, pinnedStage?.cardFrame != nil else { return }
-        billboardLit = lit
-        if !lit { billboardPressed = false; billboardHeld = false }
+        guard lit != cardFocus.lit, billboardCardFocus, pinnedStage?.cardFrame != nil else { return }
+        cardFocus.lit = lit
         // The scroll's move places it (`applyOverlayPosition`), grown or not.
         if inScroll { return }
         UIView.animate(springDuration: Motion.focusDuration, bounce: 0, initialSpringVelocity: 0, delay: 0,
@@ -1816,9 +1703,8 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
         let depth = max(focusedRow - featured, 0)
         applyPinnedStage(depth: depth)
         let scroll = billboardUp(depth: depth)
-        for moved in [overlayHost?.view, controlsHost == nil ? nil : controlsPlace].compactMap({ $0 }) {
-            moved.transform = CGAffineTransform(translationX: 0, y: -scroll)
-                .scaledBy(x: moved === overlayHost?.view ? cardScale : 1, y: moved === overlayHost?.view ? cardScale : 1)
+        if let moved = overlayHost?.view {
+            moved.transform = CGAffineTransform(translationX: 0, y: -scroll).scaledBy(x: cardScale, y: cardScale)
             moved.alpha = 1
         }
     }
@@ -1893,97 +1779,19 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
         }
     }
 
-    /// While the billboard slides, Left/Right page again from any of its
-    /// buttons (no walking along them to Play or Next first).
-    private var slidingUntil: CFTimeInterval = 0
-    /// …in its first half only: later, a press moves along the buttons
-    /// (when that's possible again is easy to tell).
-    private static let pagingShare: CFTimeInterval = 0.75
-    /// A step from a press during the slide, not yet taken.
-    private var slideStepQueued = false
-    /// The way the running slide goes (+1 / -1): only a press that way
-    /// pages again — the other way moves along the buttons (no reversing).
-    private var slideDirection = 0
-    /// A press during the slide that paged: focus to the side it went
-    /// (+1: the last button, Next; -1: the first, Play).
-    var onBillboardStep: (Int) -> Void = { _ in }
-
-    /// The buttons in with the new card: from where it started, in its
-    /// spring (inside their place — see `controlsPlace`).
-    private func slideControls(from offset: CGFloat) {
-        guard let host = controlsHost else { return }
-        // (From `offset` itself: a slide still running would have started
-        // this one from where the buttons were — the wrong side, a reverse.)
-        host.view.layer.removeAnimation(forKey: "transform")
-        host.view.mask = nil
-        UIView.performWithoutAnimation {
-            host.view.transform = CGAffineTransform(translationX: offset, y: 0)
-        }
-        FixedFocusMotion.run(duration: StagePictureView.slideDuration) {
-            host.view.transform = .identity
-        } completion: { _ in }
-    }
-
-    /// HOLDING Left/Right on the billboard's buttons: tvOS repeats focus
-    /// moves along them, and once at the end (Details going left, Next going
-    /// right) — nowhere to go — it pages on, steadily, while held.
-    var billboardEdge: () -> Int = { 0 }
-    private var holdTimer: Timer?
-    private static let holdInterval: TimeInterval = 0.15
-
-    private func arrow(_ presses: Set<UIPress>) -> Int? {
-        if presses.contains(where: { $0.type == .rightArrow }) { return 1 }
-        if presses.contains(where: { $0.type == .leftArrow }) { return -1 }
-        return nil
-    }
-
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         if presses.contains(where: { $0.type == .select }) { setBillboardPressed(true) }
-        if let step = arrow(presses), billboardFocusOutside {
-            holdTimer?.invalidate()
-            holdTimer = Timer.scheduledTimer(withTimeInterval: Self.holdInterval, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    guard let self, self.billboardFocusOutside, self.billboardEdge() == step,
-                          let featured = self.featuredIndex, self.rows.indices.contains(featured) else { return }
-                    let id = self.rows[featured].id
-                    self.step(rowID: id, by: step)
-                }
-            }
-        }
         super.pressesBegan(presses, with: event)
     }
 
     override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         if presses.contains(where: { $0.type == .select }) { setBillboardPressed(false) }
-        if arrow(presses) != nil { holdTimer?.invalidate(); holdTimer = nil }
         super.pressesEnded(presses, with: event)
     }
 
     override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         if presses.contains(where: { $0.type == .select }) { setBillboardPressed(false) }
-        if arrow(presses) != nil { holdTimer?.invalidate(); holdTimer = nil }
         super.pressesCancelled(presses, with: event)
-    }
-
-    /// A reverse whose leaving card is in front: the buttons (over
-    /// everything) show only beside its edge — a mask moving with it, in
-    /// the buttons' own coordinates (both in the same spring: so is the
-    /// edge there).
-    private func coverControls(_ cover: (from: CGFloat, to: CGFloat, showsRight: Bool), startOffset: CGFloat) {
-        guard let host = controlsHost else { return }
-        let size = host.view.bounds.size
-        func shown(_ edge: CGFloat) -> CGRect {
-            cover.showsRight ? CGRect(x: edge, y: 0, width: 3 * size.width, height: size.height)
-                : CGRect(x: edge - 3 * size.width, y: 0, width: 3 * size.width, height: size.height)
-        }
-        let mask = UIView(frame: shown(cover.from - startOffset))
-        mask.backgroundColor = .black
-        host.view.mask = mask
-        FixedFocusMotion.run(duration: StagePictureView.slideDuration) {
-            mask.frame = shown(cover.to)
-        } completion: { _ in
-            if host.view.mask === mask { host.view.mask = nil }
-        }
     }
 
     /// The billboard to a title (`page` command).
@@ -2000,29 +1808,10 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
         selected[rowID] = index
         let item = row.items[index]
         let direction: CGFloat = index > old ? 1 : -1
-        slideDirection = Int(direction)
         let cell = outer.cellForItem(at: IndexPath(item: rowIndex, section: 0)) as? FixedFocusRowCell
         // Its hidden cards at the title (the way back up lands there).
         cell?.jump(to: index)
-        // The buttons go with the cards: a still copy out on the old one,
-        // the buttons themselves in on the new one.
-        if billboardFocusOutside, let stage = pinnedStage, let host = controlsHost {
-            // Drawn at rest, the frost as a flat stand-in (`ActionFace.still`:
-            // a blur can't be drawn into an image — it came out black).
-            let size = host.view.bounds.size
-            let renderer = ImageRenderer(content: host.rootView
-                .environment(\.actionFaceStill, true)
-                .frame(width: size.width, height: size.height))
-            renderer.scale = view.traitCollection.displayScale
-            if let image = renderer.uiImage { stage.carry(UIImageView(image: image), from: host.view) }
-        }
         cell?.showStage(item, direction: direction, animated: true)
-        if billboardFocusOutside {
-            let start = pinnedStage?.lastStartOffset ?? direction * StagePictureView.pictureSize.width
-            slideControls(from: start)
-            if let cover = pinnedStage?.lastCover { coverControls(cover, startOffset: start) }
-        }
-        slidingUntil = CACurrentMediaTime() + StagePictureView.slideDuration * Self.pagingShare
         onFocusItem(item, FixedFocusBillboardPosition(index: index, count: row.items.count))
         TitlePreloader.shared.focused(rows: rows, row: rowIndex, index: index)
     }
@@ -2097,26 +1886,6 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
         if backing, !context.focusHeading.isEmpty { return false }
         // (The rows, not this view: the billboard's overlay is in it too.)
         let previousInside = context.previouslyFocusedView?.isDescendant(of: outer) == true
-        // Left/Right DURING the billboard's slide, the way it goes: the title
-        // after that, focus staying on its button. (The other way: along
-        // the buttons, as at rest.)
-        let heading = context.focusHeading.contains(.right) ? 1 : context.focusHeading.contains(.left) ? -1 : 0
-        if CACurrentMediaTime() < slidingUntil, heading != 0, heading == slideDirection,
-           let host = controlsHost,
-           context.previouslyFocusedView?.isDescendant(of: host.view) == true,
-           let featured = featuredIndex, rows.indices.contains(featured) {
-            // (One press asks this for every candidate it tries: one step.)
-            guard !slideStepQueued else { return false }
-            slideStepQueued = true
-            let step = heading
-            let id = rows[featured].id
-            DispatchQueue.main.async {
-                self.slideStepQueued = false
-                self.step(rowID: id, by: step)
-                self.onBillboardStep(step)
-            }
-            return false
-        }
         // Down from the billboard's own focus (Details' buttons) that doesn't
         // reach the rows — the first row's current card isn't under the
         // button (an episode further along) and the search settled back on

@@ -107,7 +107,8 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   (`FixedFocusRows`, `FixedFocusRowsController`: focus, scrolling, the
   billboard); `FixedFocusRowCell.swift` (a row, the large rows' box);
   `FixedFocusRowShapes.swift` (what each row is: its cards' kind, size and
-  caption room); `FixedFocusMetrics.swift` (the cards' and rows' sizes);
+  caption room); `BillboardCardFocus.swift` (Home's card grown, pressed,
+  held, its page's dip); `FixedFocusMetrics.swift` (the cards' and rows' sizes);
   `FixedFocusLayouts.swift` (the collection layouts).
 - `Cue/Screens/FixedFocusCards.swift` (~2.3k lines): the cards,
   `FixedFocusMotion`; their small parts (shade, logo, placeholder) in
@@ -826,8 +827,7 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   sat right.) Select opens Details as a window growing out of the card
   (below). It never pages while Details is up or opening (from the
   press, `DetailTransition.busy`): Back finds the title it left; one
-  that changed is a bug. Still to do: the buttons' host in `FixedFocusRows`
-  (`billboardControls`) is unused.
+  that changed is a bug.
   Picture in UIKit, text in SwiftUI, content from `BillboardPicks`, dots
   in UIKit on Left/Right's spring, the timer's fill a linear UIView
   animation (`BillboardDotsView`: in SwiftUI the main thread's paging
@@ -1823,6 +1823,12 @@ as its show info was read (45 s of dropped frames after a launch).
 
 ## Open / later
 
+- Quick holds lost (noticed 2026-12-01 on the sim): a hold soon after a
+  focus move or a menu closing didn't open the menu. Not reproduced with
+  the driver's remote holds (`holdfor:<s>`), nor slower since the rows
+  refactor; the sim's held key may be the cause. Check on the TV; if
+  there too, time the hold by the presses' own timestamps (`HoldMenu`'s
+  timer runs on the main thread, late after a move's work).
 - The billboard's auto-paging is still buggy (found 2026-11-27, to come
   back to; Select opening the first title is fixed). Its rules to talk
   over then: a press only restarts the 5 s; it stops at the last title for

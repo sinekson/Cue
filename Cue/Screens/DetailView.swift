@@ -1754,14 +1754,7 @@ struct DetailActionButton: View {
 /// seasons' tabs): at rest a glass pill (`pill`; without it, the content
 /// with the text's small shadow); focused, a white capsule, dark content,
 /// fading in and out (`DetailActionButton.open`, `out`).
-extension EnvironmentValues {
-    /// Drawn into an image (the billboard's buttons going out with their
-    /// card): the glass pill as a flat stand-in — glass can't be drawn.
-    @Entry var actionFaceStill = false
-}
-
 struct ActionFace: ViewModifier {
-    @Environment(\.actionFaceStill) private var still
     let lit: Bool
     var rest: Color = DetailActionButton.restContent
     /// At rest on the glass pill; false: nothing behind it (the billboard's
@@ -1781,7 +1774,7 @@ struct ActionFace: ViewModifier {
     var leave = DetailActionButton.out
     var leaveFade = DetailActionButton.outFade
 
-    /// A flat pill's edge (the still's, Search's): a faint light edge
+    /// A flat pill's edge (Search's): a faint light edge
     /// brighter along the top.
     static let pillEdge = LinearGradient(colors: [.white.opacity(0.22), .white.opacity(0.06)],
                                          startPoint: .top, endPoint: .bottom)
@@ -1798,16 +1791,8 @@ struct ActionFace: ViewModifier {
                     if current {
                         Capsule().fill(FlatControl.selected).opacity(pill ? 1 : 0)
                     } else {
-                        ZStack {
-                            if still {
-                                Capsule().fill(Color.white.opacity(0.18))
-                                Capsule().strokeBorder(Self.pillEdge, lineWidth: 1)
-                            } else {
-                                // (The glass has its own edge.)
-                                Color.clear.liquidGlass(in: Capsule(), untinted: untintedGlass)
-                            }
-                        }
-                        .opacity(pill ? 1 : 0)
+                        Color.clear.liquidGlass(in: Capsule(), untinted: untintedGlass)
+                            .opacity(pill ? 1 : 0)
                     }
                     Capsule().fill(DetailActionButton.focusFill)
                         .shadow(color: .black.opacity(0.35), radius: 12, y: 6)

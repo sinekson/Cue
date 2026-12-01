@@ -114,8 +114,6 @@ final class StagePictureView: UIView {
         /// Where its faces are, down the picture (0 top, 1 foot; nil: none
         /// found, it stays centred).
         var faces: CGFloat? { didSet { if faces != oldValue { setNeedsLayout() } } }
-        /// Copies riding on it (the buttons going out with it).
-        var carried: [UIView] = []
         private var textHost: UIHostingController<AnyView>?
         /// Its text (the trailer full screen: out).
         var textView: UIView? { textHost?.view }
@@ -188,24 +186,6 @@ final class StagePictureView: UIView {
     /// The card a slide is taking out, while it's moving (a change back to
     /// it reverses the slide).
     private var leaving: Page?
-    /// The last change: where the incoming card started, from its place
-    /// (the buttons follow it in — `FixedFocusRowsController`).
-    private(set) var lastStartOffset: CGFloat = 0
-    /// …and, a reverse whose leaving card is in FRONT: its edge toward the
-    /// returning card, from / to (screen x), and whether what's on the
-    /// returning card shows right of it (else left) — the buttons hide
-    /// behind it (they're over everything; they showed in front of it).
-    private(set) var lastCover: (from: CGFloat, to: CGFloat, showsRight: Bool)?
-
-    /// A still copy of something on screen (the billboard's buttons) put
-    /// on the current card where it shows: it goes out with the card.
-    func carry(_ copy: UIView, from source: UIView) {
-        copy.frame = source.convert(source.bounds, to: page)
-        copy.isUserInteractionEnabled = false
-        page.addSubview(copy)
-        page.carried.append(copy)
-    }
-
     /// The trailer (`StageTrailer`) onto the current card, over its
     /// picture, under its shade: it goes out with the card.
     func attachTrailer(_ surface: TrailerSurface) {
@@ -409,8 +389,6 @@ final class StagePictureView: UIView {
         // the card's edge, a deck of cards and a carousel — each glitched
         // on a quick turn back, retargeted or hurried.)
         if cardFrame != nil {
-            lastStartOffset = 0
-            lastCover = nil
             let incoming = Page(frame: pageFrame)
             incoming.itemID = item?.id
             incoming.url = url
@@ -447,22 +425,14 @@ final class StagePictureView: UIView {
         if let back = leaving, back.superview != nil, back.itemID == item?.id, back.url == url {
             let current = page
             let backInFront = (zoom.subviews.firstIndex(of: back) ?? 0) > (zoom.subviews.firstIndex(of: current) ?? 0)
-            // Both from exactly where they are, at rest (as the buttons:
-            // blended into the running slide, the cards took another path
-            // than the buttons).
+            // Both from exactly where they are, at rest (blended into the
+            // running slide, the cards took another path).
             for moving in [back, current] {
                 let shown = moving.layer.presentation()?.frame ?? moving.frame
                 moving.layer.removeAllAnimations()
                 moving.frame = shown
             }
-            lastStartOffset = back.frame.minX - target.minX
             let leavingTo = target.offsetBy(dx: -direction * (backInFront ? width * Self.outgoingShare : off), dy: 0)
-            // (Going right, the front card leaves to the left: its right edge.)
-            lastCover = backInFront ? nil
-                : direction > 0 ? (current.frame.maxX, leavingTo.maxX, true)
-                : (current.frame.minX, leavingTo.minX, false)
-            back.carried.forEach { $0.removeFromSuperview() }
-            back.carried = []
             page = back
             leaving = current
             FixedFocusMotion.run(duration: Self.slideDuration) {
@@ -474,8 +444,6 @@ final class StagePictureView: UIView {
         // SLIDE: the new picture comes in over the old one from the side
         // you went, fast then slow; the old one goes only half as far, the
         // same way (it's covered as it goes — no fade).
-        lastStartOffset = direction * off
-        lastCover = nil
         let incoming = Page(frame: target.offsetBy(dx: direction * off, dy: 0))
         incoming.itemID = item?.id
         incoming.url = url
