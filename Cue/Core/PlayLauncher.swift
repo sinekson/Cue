@@ -13,13 +13,15 @@ final class PlayLauncher: ObservableObject {
     /// The title / episode a source is being found for (`key`).
     @Published private(set) var searching: String?
 
+    /// Plays a link: from its saved position, or from the start.
+    typealias Start = (MetaItem, MetaVideo?, StreamEntry, [StreamEntry], _ fromStart: Bool) -> Void
+
     /// What finding and playing needs from the app, set once at launch.
     struct Context {
         let addonManager: AddonManager
         let progress: ProgressStore
         let watched: WatchedStore
-        /// Plays a link: from its saved position, or from the start.
-        let start: (MetaItem, MetaVideo?, StreamEntry, [StreamEntry], _ fromStart: Bool) -> Void
+        let start: Start
     }
 
     private var context: Context?

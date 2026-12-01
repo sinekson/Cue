@@ -1673,7 +1673,7 @@ struct CueEmptyState: View {
 
 // MARK: - Formatting helpers
 
-// MARK: - Toasts (§54)
+// MARK: - Toasts
 
 /// Lightweight app-wide toast center for browsing-side confirmations
 /// (Added to Library, Marked Watched, Rating Saved…). Separate from the
@@ -1701,7 +1701,7 @@ final class ToastCenter: ObservableObject {
 
 /// Lower-center toast (§54): dark glass pill, white text, optional accent icon.
 /// Never takes focus. Hosted at the app root.
-struct FusionToastHost: View {
+struct ToastHost: View {
     @ObservedObject private var center = ToastCenter.shared
 
     var body: some View {

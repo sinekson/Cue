@@ -994,6 +994,56 @@ final class ProgressStore: ObservableObject {
         return accountKeys
     }
 
+    /// What a Continue Watching row plays as (Select, Start Over, Choose
+    /// Source): its id and type repaired from what sync sources leave behind
+    /// — `tmdb:` ids (Cinemeta and the stream add-ons only speak `tt`), rows
+    /// typed "tv", "show" or "anime", a season and episode only in the key —
+    /// and the stored row moved to the repaired key, so playing it doesn't
+    /// fork a second card.
+    func playIdentity(for progress: WatchProgress) async -> (MetaItem, MetaVideo?) {
+        // "tv", "show", "anime" too: tested as `!= "series"`, those went down
+        // TMDB's movie endpoint and into `/stream/tv/…` (no sources).
+        let isSeries = ["series", "tv", "show", "tvshow", "anime"].contains(progress.type.lowercased())
+        // A synced row can carry no season or episode while its key still
+        // spells them ("tt123:2:5"); without them it asked for the show's
+        // streams (none for a series).
+        var season = progress.season
+        var episode = progress.episode
+        if isSeries, season == nil || episode == nil {
+            let parts = progress.id.split(separator: ":")
+            if parts.count >= 3, let s = Int(parts[parts.count - 2]), let e = Int(parts[parts.count - 1]) {
+                season = s
+                episode = e
+            }
+        }
+        var metaID = progress.metaID
+        if metaID.hasPrefix("tmdb:"), let n = Int(metaID.dropFirst("tmdb:".count)),
+           let tt = await TMDBService.imdbID(tmdbID: n, isMovie: !isSeries) {
+            metaID = tt
+        }
+        // The episode's id built from its parts, not trusted from the row: a
+        // synced row's falls back to the bare show id when the account sent
+        // none. Only for `tt` shows; other id schemes and films as they are.
+        var episodeID = progress.id
+        if metaID.hasPrefix("tt"), let season, let episode {
+            episodeID = ShowParts.videoID(metaID, season: season, episode: episode)
+        } else if metaID != progress.metaID, !isSeries {
+            // A film's `tmdb:` → `tt`: its id is the film's. Never a series
+            // (with no episode to recover it would collapse to the show's).
+            episodeID = metaID
+        }
+        if episodeID != progress.id || metaID != progress.metaID {
+            recanonicalize(oldID: progress.id, newID: episodeID, newMetaID: metaID)
+        }
+        // Only "series" and "movie" exist in a stream add-on's path.
+        let meta = MetaItem(id: metaID, type: isSeries ? "series" : "movie", name: progress.name,
+                            poster: progress.poster, background: progress.background, logo: progress.logo)
+        let video = season != nil || episode != nil
+            ? MetaVideo(id: episodeID, title: progress.episodeTitle, season: season, episode: episode)
+            : nil
+        return (meta, video)
+    }
+
     /// Rewrite a progress entry's identifiers to their canonical IMDb (`tt`)
     /// form, preserving position/timestamps. Used when resuming a TMDB-sourced
     /// item whose stored `tmdb:` key can't be served by Cinemeta/Torrentio —
