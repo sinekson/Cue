@@ -149,18 +149,6 @@ final class PlayerController: UIViewController, UIGestureRecognizerDelegate {
     var exactWanted = false
     var exactStale: OSAllocatedUnfairLock<Bool>?
 
-    /// Its link is looked for this much before it comes up.
-    static let nextSearchSeconds: Double = 60
-    /// Between the end of the file and the next episode playing by itself.
-    static let nextCountdown: TimeInterval = 5
-    /// Skip goes this long before what it skips ends: by then there's nothing left to save.
-    static let skipGoneSeconds: Double = 3
-
-    enum Prompt: Equatable {
-        case skip(String, to: Double)
-        case next
-    }
-
     var segments: PlayerSegments?
     var segmentsTask: Task<Void, Never>?
     var prompt: Prompt?
@@ -173,10 +161,8 @@ final class PlayerController: UIViewController, UIGestureRecognizerDelegate {
     /// `skipAlone`, then only with the controls, going with them.
     var promptShownAt: Date?
     static let skipAlone: TimeInterval = 5
-    var nextUp: PlayLauncher.NextEpisode?
-    var nextPicture: UIImage?
-    var nextTask: Task<Void, Never>?
-    var nextSearched = false
+    /// The episode after this one (`NextUp`).
+    let nextUp = NextUp()
     var endedAt: Date?
 
     enum Menu { case none, buttons, tracks }

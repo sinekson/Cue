@@ -200,7 +200,7 @@ extension PlayerController {
         refreshTask?.cancel()
         segmentsTask?.cancel()
         externalSubtitlesTask?.cancel()
-        nextTask?.cancel()
+        nextUp.reset()
         showTask?.cancel()
         episodeTask?.cancel()
         dropStills()

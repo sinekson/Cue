@@ -129,8 +129,9 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   `PlayerController.swift` (its state and lifecycle) with `+Links`
   (starting, failover, fresh searches; a stream lost mid-play found by
   `StreamWatch`), `+Tracks` (applies `TrackChoice`'s picks: the audio and subtitle rules, `TrackChoice.swift`), `+Progress` (saving,
-  coming in and going), `+Remote` (presses, scrubbing), `+NextUp` (skip,
-  next episode), `+Menus` (Audio, Subtitles, the shelf), `+Screen` (tick,
+  coming in and going), `+Remote` (presses, scrubbing), `+NextUp` (the
+  prompts shown and pressed, the next episode played; their rules, IntroDB's
+  spans and `NextUp`, the next episode's search, in `Prompts.swift`), `+Menus` (Audio, Subtitles, the shelf), `+Screen` (tick,
   overlay, facts, subtitles, HUD); the views `PlayerOverlay`,
   `PlayerTransport` (shared with the trailers), `PlayerSheet` (shelf and
   the stage's sheet), `SourceCard`, `Subtitles` (`AssTrack`,

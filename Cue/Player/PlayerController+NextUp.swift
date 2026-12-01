@@ -14,50 +14,17 @@ extension PlayerController {
         }
     }
 
-    /// Where the next episode comes up: the outro, else two minutes before the end.
-    func nextStart(_ engine: AetherEngine) -> Double {
-        WatchProgress.finishPoint(duration: engine.duration, outro: segments?.outro?.lowerBound, episode: true)
-    }
-
     func findNext(_ engine: AetherEngine) {
-        guard !nextSearched, !isDemo, hasPlayed, let video, engine.duration > 0,
-              position >= nextStart(engine) - Self.nextSearchSeconds else { return }
-        nextSearched = true
-        let (meta, current) = (meta, entry)
-        nextTask = Task { [weak self] in
-            let next = await PlayLauncher.shared.next(after: meta, video, current: current)
-            // The episode's picture as Details shows it (`EpisodePicture`).
-            var picture: UIImage?
-            if let next, let season = next.video.season, let episode = next.video.episode,
-               let address = await EpisodePictures.shared.picture(
-                   metaID: next.meta.id, type: next.meta.type, season: season, episode: episode,
-                   thumbnail: next.video.thumbnail, backdrop: next.meta.background) {
-                picture = await Self.picture(address)
-            }
-            guard !Task.isCancelled else { return }
-            self?.nextUp = next
-            self?.nextPicture = picture
-            self?.nextTask = nil
-        }
-    }
-
-    static func picture(_ address: String) async -> UIImage? {
-        guard let url = URL(string: address),
-              let data = try? await ImageCache.shared.download(url) else { return nil }
-        return ImageCache.decodeDownsampled(data)
+        guard !isDemo, hasPlayed, let video else { return }
+        nextUp.searchIfDue(after: meta, video, current: entry, position: position,
+                           duration: engine.duration, segments: segments)
     }
 
     func wantedPrompt(_ engine: AetherEngine) -> Prompt? {
         guard hasPlayed, engine.duration > 0 else { return nil }
-        let time = transport.landing ?? position
-        let gone = time + Self.skipGoneSeconds
-        if nextUp != nil, engine.state == .ended || time >= nextStart(engine) { return .next }
-        if let recap = segments?.recap, recap.contains(time), recap.contains(gone) { return .skip("Skip Recap", to: recap.upperBound) }
-        if let intro = segments?.intro, intro.contains(time), intro.contains(gone) { return .skip("Skip Intro", to: intro.upperBound) }
-        if nextUp == nil, nextTask == nil, let outro = segments?.outro, outro.contains(time), outro.contains(gone) {
-            return .skip("Skip Credits", to: outro.upperBound)
-        }
-        return nil
+        return Prompt.wanted(at: transport.landing ?? position, duration: engine.duration,
+                             ended: engine.state == .ended, segments: segments,
+                             nextFound: nextUp.found != nil, nextSearching: nextUp.isSearching)
     }
 
     func updatePrompt(_ engine: AetherEngine) {
@@ -70,9 +37,9 @@ extension PlayerController {
             case .skip(let label, let end):
                 promptView.showPill(label, detail: "Ends at \(PlayerOverlay.clock(end))")
             case .next:
-                if let nextUp {
-                    promptView.showCard(heading: "Next Episode", detail: nextUp.video.title ?? nextUp.meta.name,
-                                        picture: nextPicture)
+                if let next = nextUp.found {
+                    promptView.showCard(heading: "Next Episode", detail: next.video.title ?? next.meta.name,
+                                        picture: nextUp.picture)
                 }
             case nil: break
             }
@@ -115,18 +82,18 @@ extension PlayerController {
     func reachedEnd(_ engine: AetherEngine) {
         guard dismissedPrompt != .next, !isDemo else { return close() }
         // Scrubbed to the very end: its link may still be coming.
-        if nextTask != nil { return }
-        guard nextUp != nil else { return close() }
+        if nextUp.isSearching { return }
+        guard nextUp.found != nil else { return close() }
         let ended = endedAt ?? Date()
         endedAt = ended
         updatePrompt(engine)
-        let left = Self.nextCountdown - Date().timeIntervalSince(ended)
+        let left = NextUp.countdown - Date().timeIntervalSince(ended)
         guard left > 0 else { return playNext() }
         promptView.setHeading("Next in \(Int(left.rounded(.up)))")
     }
 
     func playNext() {
-        guard let next = nextUp else { return }
+        guard let next = nextUp.found else { return }
         play(next, finished: true)
     }
 
@@ -162,16 +129,12 @@ extension PlayerController {
         segments = nil
         prompt = nil
         dismissedPrompt = nil
-        nextUp = nil
-        nextPicture = nil
-        nextSearched = false
+        nextUp.reset()
         endedAt = nil
 
         overlay.setTitle(next.meta.name, episode: next.video.title)
         promptView.alpha = 0
         promptView.takesFocus = false
-        nextTask?.cancel()
-        nextTask = nil
         setShelf(false)
         setMenu(.none)
         showControls()
