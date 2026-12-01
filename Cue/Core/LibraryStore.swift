@@ -151,7 +151,6 @@ final class LibraryStore: ObservableObject {
     /// but defaulting to 1 here meant a device on any other profile decoded
     /// profile 1's blob on the main actor and then decoded the correct one a
     /// moment later — twice the launch cost, and a reload cascade on top.
-    /// `RatingsStore` and `TraktStore` already do this.
     private static let activeProfileKey = "cue.profiles.active"
     private var profileID = UserDefaults.standard.object(forKey: activeProfileKey) as? Int ?? 1
     private var storageKey: String {
@@ -219,11 +218,6 @@ final class LibraryStore: ObservableObject {
     private func clearRemoval(_ key: String) {
         guard removedItems.removeValue(forKey: key) != nil else { return }
         saveRemovedItems()
-    }
-
-    /// The saved row for an id/type pair, if any.
-    func item(id: String, type: String) -> SavedLibraryItem? {
-        items["\(type)|\(id)"]
     }
 
     /// Saved items, newest first — the order the Library grid renders in.

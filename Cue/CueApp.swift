@@ -291,7 +291,6 @@ struct RootView: View {
     @EnvironmentObject private var homeCatalogSettings: HomeCatalogSettingsStore
     @EnvironmentObject private var playerSettings: PlayerSettingsStore
     @EnvironmentObject private var tmdbSettings: TMDBSettingsStore
-    @EnvironmentObject private var mdblistSettings: MDBListSettingsStore
     @Environment(\.scenePhase) private var scenePhase
 
     // One navigation stack per tab (tvOS expects TabView at the top level with
@@ -299,7 +298,6 @@ struct RootView: View {
     // NavigationStack makes the tab bar hard to reach and focus feel stuck).
     @State private var homePath: [Route] = []
     @State private var searchPath: [Route] = []
-    @State private var libraryPath: [Route] = []
     @State private var discoverPath: [Route] = []
     @State private var upcomingPath: [Route] = []
     @State private var settingsPath: [Route] = []
@@ -429,7 +427,7 @@ struct RootView: View {
                 if sync == nil {
                     // Finishing a title records it in watched history.
                     progressStore.onFinished = { [weak watched] meta, video in
-                        watched?.mark(meta: meta, video: video, fromPlayback: true)
+                        watched?.mark(meta: meta, video: video)
                     }
                     // A synced row for an episode finished AFTER that row was
                     // written is a stale copy; no merge may restore it (see
@@ -548,7 +546,6 @@ struct RootView: View {
                     // used to drive the ATV theme's settings in the sim.
                     if args.contains("-settingsTabDemo") { selectedTab = 3 }
                     if args.contains("-searchDemo") { selectedTab = 1 }
-                    if args.contains("-libraryDemo") { selectedTab = 2 }
                     // A browse page (genre, tag, studio, network, person),
                     // opened from Home: `-browseDemo <kind> <tmdb id> <name>`.
                     if let flag = args.firstIndex(of: "-browseDemo"), flag + 3 < args.count,
@@ -761,7 +758,7 @@ struct RootView: View {
     }
 
     /// Dev-only: `-detailDemo` jumps straight to a Detail screen for a known
-    /// title so TMDB/Trakt enrichment (cast, trailers, more-like-this, comments)
+    /// title so TMDB enrichment (cast, trailers, more-like-this, comments)
     /// can be verified without navigating there by remote.
     private func startDetailDemoIfRequested() {
         let args = ProcessInfo.processInfo.arguments
@@ -864,7 +861,6 @@ struct RootView: View {
         switch selectedTab {
         case 0: return homePath.isEmpty && detailLayers[0]?.leaving != false
         case 1: return searchPath.isEmpty
-        case 2: return libraryPath.isEmpty
         case 6: return discoverPath.isEmpty
         case 7: return upcomingPath.isEmpty
         default: return true   // Settings keeps the rail
@@ -950,9 +946,8 @@ struct RootView: View {
                     // sliding under the glass.
                     .safeAreaPadding(.top, tab != .home && tab != .search && (showSidebar || !active)
                                      ? GlassSidebar.topBarClearance : 0)
-                    // Search and Library draw no background of their own:
-                    // the tab gives them one.
-                    .background { if tab == .search || tab == .library { ATVBackground() } }
+                    // Search draws no background of its own: the tab gives it one.
+                    .background { if tab == .search { ATVBackground() } }
                     .opacity(active ? 1 : 0)
                     .accessibilityHidden(!active)
                     .zIndex(active ? 1 : 0)
@@ -1039,12 +1034,6 @@ struct RootView: View {
             // the safe-area inset, and sat under the bar — a plain one here,
             // 20 pt more than the other pages' (the field read cramped under it).
             .padding(.top, searchPath.isEmpty ? GlassSidebar.topBarClearance + 20 : 0)
-        case .library:
-            NavigationStack(path: $libraryPath) {
-                libraryRoot
-                    .onExitCommand { focusSidebar(2) }
-                    .navigationDestination(for: Route.self) { destination(for: $0, path: trail($libraryPath)) }
-            }
         case .settings:
             NavigationStack(path: $settingsPath) {
                 CardSettingsRoot { focusSidebar(tab.rawValue) }
@@ -1310,7 +1299,7 @@ struct RootView: View {
     /// Launched into a screen to look at: no gate covering it.
     static var demoMode: Bool {
         let args = ProcessInfo.processInfo.arguments
-        return ["-detailDemo", "-detailDemoSeries", "-homeDemo", "-settingsDemo", "-searchDemo", "-libraryDemo",
+        return ["-detailDemo", "-detailDemoSeries", "-homeDemo", "-settingsDemo", "-searchDemo",
                 "-discoverDemo", "-accountDemo", "-settingsTabDemo", "-settingsPage",
                 "-playerDemo", "-playerDemoMKV", "-playerDemoFailover", "-playerDemoDead"].contains { args.contains($0) }
     }
@@ -1389,14 +1378,6 @@ struct RootView: View {
         .probeScreen("Search")
     }
 
-    private var libraryRoot: some View {
-        LibraryView(
-            onSelect: { openDetail($0) { libraryPath.append($0) } },
-            onBackAtRoot: { focusSidebar(2) }
-        )
-        .probeScreen("Library")
-    }
-
     /// Shared navigation destinations. `path` is the binding for whichever
     /// tab's stack is presenting, so nested pushes stay within that tab.
     /// Every pushed screen goes through here, so ONE marker covers all of
@@ -1434,7 +1415,6 @@ struct RootView: View {
                 path = detailLayers[AppTab.home.rawValue].map { !$0.leaving } == true
                     ? detailLayerPath(.home) : trail($homePath)
             case .search: path = trail($searchPath)
-            case .library: path = trail($libraryPath)
             case .discover: path = trail($discoverPath)
             case .upcoming: path = trail($upcomingPath)
             default: return
@@ -2551,35 +2531,6 @@ protocol PreparedPage: AnyObject {
     var isReady: Bool { get }
 }
 
-/// A page's data, loading: started at the press (`PagePreparer`) or by
-/// the page itself. `value` nil: the page shows its placeholders.
-@MainActor
-final class PageLoad<Value>: ObservableObject, PreparedPage {
-    @Published private(set) var value: Value?
-    /// `value` is all of it (not only the first screen's).
-    private(set) var whole = false
-    private var started = false
-    var isReady: Bool { value != nil }
-
-    /// Starts `fetch` (once).
-    func start(_ fetch: @escaping @MainActor () async -> Value) {
-        start { _ in await fetch() }
-    }
-
-    /// Starts `fetch` (once), which may hand over what's on screen first
-    /// (`show`) before the whole (a folder's first rows — the page opens
-    /// with them).
-    func start(_ fetch: @escaping @MainActor (_ show: @escaping @MainActor (Value) -> Void) async -> Value) {
-        guard !started else { return }
-        started = true
-        Task { @MainActor in
-            let all = await fetch { [weak self] in self?.value = $0 }
-            whole = true
-            value = all
-        }
-    }
-}
-
 /// Opening a page whose content loads: its data starts at the press, and
 /// the page opens once it's in — or after `wait` at the latest, then with
 /// placeholders the content takes over as it arrives. One press, one page:
@@ -2607,22 +2558,6 @@ final class PagePreparer {
     func takeOpening() -> (page: PreparedPage, deadline: ContinuousClock.Instant)? {
         defer { opening = nil }
         return opening
-    }
-
-    /// A page's data, loading: started now, kept for the page.
-    func open<Value>(_ key: String, fetch: @escaping @MainActor () async -> Value,
-                     push: @escaping () -> Void) {
-        open(key, showing: { _ in await fetch() }, push: push)
-    }
-
-    /// The same, `fetch` handing over the first screen ahead of the whole.
-    func open<Value>(_ key: String,
-                     showing fetch: @escaping @MainActor (_ show: @escaping @MainActor (Value) -> Void) async -> Value,
-                     push: @escaping () -> Void) {
-        guard !PageFade.shared.busy else { return }
-        let load = PageLoad<Value>()
-        load.start(fetch)
-        open(key, load, push: push)
     }
 
     /// What the page's press prepared (nil: opened otherwise — the page

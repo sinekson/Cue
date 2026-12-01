@@ -424,8 +424,6 @@ final class HomeViewModel: ObservableObject {
 struct HomeView: View {
     @EnvironmentObject private var addonManager: AddonManager
     @EnvironmentObject private var progressStore: ProgressStore
-    /// Continue Watching's order.
-    @EnvironmentObject private var homeCatalogSettings: HomeCatalogSettingsStore
     @EnvironmentObject private var watched: WatchedStore
     @EnvironmentObject private var tmdbSettings: TMDBSettingsStore
     @EnvironmentObject private var mdblist: MDBListSettingsStore
@@ -435,7 +433,6 @@ struct HomeView: View {
     // (empty) model → a "Loading catalogs" spinner with no focusable element →
     // focus falls back to the sidebar, which reopened the panel.
     @ObservedObject var viewModel: HomeViewModel
-    @ObservedObject private var perf = PerformanceSettingsStore.shared
     @EnvironmentObject private var library: LibraryStore
     /// Discover's sentences put on Home.
     @ObservedObject private var pins = DiscoverPins.shared
@@ -932,7 +929,6 @@ final class HomeBack {
 
 struct HomeUIKitView: View {
     @EnvironmentObject private var mdblist: MDBListSettingsStore
-    @EnvironmentObject private var library: LibraryStore
     let rows: [HomeRow]
     /// The Featured row's id: the billboard (full screen, no posters).
     let featuredRowID: String
@@ -1461,19 +1457,10 @@ struct BillboardCorners: View {
 /// status — read from its record (`TitleRecords`).
 @MainActor
 enum FixedFocusShowInfo {
-    static func known(_ item: MetaItem) -> TMDBService.ShowSize? { TitleRecords.shared.size(item) }
 
     /// A series' status chip: AIRING, RETURNING or "ENDED 2019" (see
     /// `TitleRecords.status`) — the catalog's years until it's known.
     static func status(_ item: MetaItem) -> String? { TitleRecords.shared.status(item) }
-
-    /// Seasons and episodes, specials not counted — once its record has
-    /// them (looked up if missing or a day old).
-    static func load(_ item: MetaItem) async -> TMDBService.ShowSize? {
-        guard item.isSeries else { return nil }
-        await TitleRecords.shared.refresh(item, [.show, .facts])
-        return TitleRecords.shared.size(item)
-    }
 
     /// How close "airing" is: an episode out within this, or due within it.
     static let airingWindow: TimeInterval = 10 * 24 * 60 * 60
@@ -1587,13 +1574,6 @@ enum FixedFocusRing {
     /// the rim only (focus is the shadow and the grow); off — neither.
     enum Outlines: String, CaseIterable {
         case high, low, off
-        var label: String {
-            switch self {
-            case .high: "Edges and Focus"
-            case .low: "Edges Only"
-            case .off: "Off"
-            }
-        }
     }
     static let outlinesKey = "cue.appearance.cardOutlines"
     /// Set: every card follows at once (`refreshAll`) — set from the

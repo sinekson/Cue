@@ -42,9 +42,6 @@ enum ContinueActions {
             guard let (season, episode) = episode(progress) else { return }
             video = MetaVideo(id: progress.id, title: progress.episodeTitle ?? progress.name,
                               season: season, episode: episode, thumbnail: progress.episodeThumbnail)
-            // Recorded FIRST, as a user action (not `fromPlayback`): the
-            // player's `onFinished` marks the same key as "already reported by
-            // the stop scrobble", which would make the Trakt push skip it.
             if !watched.isWatched(contentID: progress.metaID, season: season, episode: episode) {
                 watched.mark(meta: meta, video: video)
             }

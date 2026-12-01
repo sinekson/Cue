@@ -112,21 +112,6 @@ enum AudioLanguageMatch {
         return aliases.first { !$0.value.isDisjoint(with: words) }?.key
     }
 
-    /// A human-readable name for a language tag, preserving the raw tag as the
-    /// fallback when Foundation doesn't recognize it. Returns nil only for an
-    /// empty tag, so callers can still choose their own "Unknown" wording.
-    static func displayName(for code: String?) -> String? {
-        guard let code, !code.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
-        if let name = Locale.current.localizedString(forLanguageCode: normalizedCode(code)),
-           !name.isEmpty {
-            return name
-        }
-        if let name = Locale.current.localizedString(forLanguageCode: code), !name.isEmpty {
-            return name
-        }
-        return code
-    }
-
     /// Does this track carry the preferred language?
     ///
     /// - Parameters:

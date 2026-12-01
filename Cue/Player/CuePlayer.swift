@@ -1136,7 +1136,6 @@ enum SourceCardStyle: String, CaseIterable {
     static let key = "cue.appearance.sourceCards"
     static var current: Self { UserDefaults.standard.string(forKey: key).flatMap(Self.init) ?? .styled }
 
-    var label: String { self == .styled ? "Styled" : "Raw" }
 }
 
 /// What's playing, as Music's: three thin bars rising and falling, each at its
@@ -1922,7 +1921,6 @@ final class StageSheet: PlayerSheet, UICollectionViewDataSource, UICollectionVie
 }
 
 enum ShelfShape {
-    static let width: CGFloat = 1920 - 160
     /// The cards' left edge in the sheet.
     static let cardsIn = PlayerSheet.inset + PlayerShelf.rowInsets.left
     /// On the stage's page: the cards at the rows' edge, the sheet's foot
@@ -1940,8 +1938,6 @@ enum ShelfShape {
     }
     /// Details' scroll (`Motion.verticalDuration`, the rows' no-bounce spring).
     static let stageScrollAnimation: Animation = .spring(duration: Motion.verticalDuration, bounce: 0)
-    /// Its top, tabs included; it ends `margin` above the screen's foot.
-    static let top: CGFloat = 1080 - PlayerShelf.margin - PlayerShelf.height
     static let height = PlayerShelf.height
     static let rowInsets = PlayerShelf.rowInsets
 }
@@ -1978,7 +1974,6 @@ private final class PlayerShelf: PlayerSheet, UICollectionViewDataSource, UIColl
     fileprivate static let card = CGSize(width: FixedFocusMetrics.landscapeWidth(height: cardHeight), height: cardHeight)
     private static let growth: CGFloat = 15
     fileprivate static let rowInsets = UIEdgeInsets(top: growth, left: 8, bottom: growth, right: 8)
-    fileprivate static let cardWidth = card.width
     /// A card and its one caption line (an episode's name), to the line's
     /// baseline: what shows, so it sits centred in the page.
     fileprivate static let cardRow = card.height + FixedFocusMetrics.infoGap + captionBaseline

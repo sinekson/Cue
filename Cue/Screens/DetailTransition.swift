@@ -303,7 +303,6 @@ final class DetailTransition {
                 ModeSwap.shared.billboardItemID = item.id
                 ModeSwap.shared.billboardRatings = nil
                 ModeSwap.shared.billboardFacts = nil
-                ModeSwap.shared.billboardSeriesSize = nil
                 appeared = nil
                 DetailOpenProbe.note("push")
                 DetailsOpen.shared.depth += 1

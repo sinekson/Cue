@@ -30,19 +30,6 @@ final class DiscoverModel: ObservableObject, PreparedPage {
     enum Slot: String, CaseIterable, Identifiable {
         case genre, style, type, theme, origin, era, rating, order, watched
         var id: String { rawValue }
-        var title: String {
-            switch self {
-            case .genre: "Genre"
-            case .style: "Style"
-            case .type: "Movies or Shows"
-            case .theme: "Theme"
-            case .origin: "Language"
-            case .era: "Year"
-            case .rating: "Rating"
-            case .order: "Order"
-            case .watched: "Watched"
-            }
-        }
     }
 
     /// One choice in a slot: its word in the sentence, its name in the list,
@@ -119,13 +106,6 @@ final class DiscoverModel: ObservableObject, PreparedPage {
     }
 
     var isReady: Bool { loadedOnce }
-
-    /// The words a subject's sentence has (no theme or language: a
-    /// person's credits carry no keywords, and one shape for all three).
-    static func slots(for subject: Subject?) -> [Slot] {
-        guard let subject else { return Slot.allCases }
-        return [.genre, .style] + (subject.kind == .network ? [] : [.type]) + [.era, .rating, .order, .watched]
-    }
 
     /// The page's model under `subject`, kept for the page.
     static func key(_ subject: Subject) -> String { "browse|\(subject.kind)|\(subject.id)" }
@@ -267,11 +247,6 @@ final class DiscoverModel: ObservableObject, PreparedPage {
         }
         return Array(out.prefix(5))
     }
-
-    /// The sentence as a name, in sentence case: "Well rated fantasy anime
-    /// movies about isekai from the 2010s" (the order only when it's
-    /// popular or newest; anime's Japanese not said again).
-    var title: String { Self.name(of: picks, extras: extras, subject: subject) }
 
     static func name(of picks: [Slot: String], extras: [Slot: [Option]] = [:], subject: Subject? = nil) -> String {
         func option(_ slot: Slot) -> Option? {

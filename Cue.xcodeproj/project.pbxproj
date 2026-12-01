@@ -33,7 +33,6 @@
 		4236D220243714F07E4B7C2C /* SettingsKit.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C27A72377EDE6FBED88E941 /* SettingsKit.swift */; };
 		434B79EF1B503FF19DF14B20 /* Secrets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E34823403F7BB0680738BFD /* Secrets.swift */; };
 		471C3F310AB3E82B7CD8DBC6 /* LibraryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F6F8D325C67E7A6D506D338 /* LibraryStore.swift */; };
-		47F246950A8E0B5A4717B874 /* TraktService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2A13952D7A45BC795F0CCFC /* TraktService.swift */; };
 		4819AE91275956F9D3F32CB8 /* ContentFocusRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4EDB66B1027E31D29B8CFB1 /* ContentFocusRouter.swift */; };
 		48E04631B1EDE403BEBD7D55 /* NuvioSyncManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EA57CC4516DF2158767C8B3 /* NuvioSyncManager.swift */; };
 		4ABA98FC431EC05D2418155B /* PerformanceSettingsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA64AEEE89DD0DEF9662A9C0 /* PerformanceSettingsStore.swift */; };
@@ -61,7 +60,6 @@
 		8438A0F618536F89C9B89061 /* Inter-Bold.otf in Resources */ = {isa = PBXBuildFile; fileRef = 099CB4B3137198EB5745261A /* Inter-Bold.otf */; };
 		862DFBD0817FD88823C61B10 /* SwiftAssRenderer in Frameworks */ = {isa = PBXBuildFile; productRef = 39C35D70FAB1F94C84B5794B /* SwiftAssRenderer */; };
 		870C24FE21B1DDA45599B8CE /* Inter-Italic.otf in Resources */ = {isa = PBXBuildFile; fileRef = 65FDD5CA7C9A9EF6C772046E /* Inter-Italic.otf */; };
-		8A528A8674DA8255C41E9CFC /* LibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74BFF6963EAAD2C29809A7AB /* LibraryView.swift */; };
 		8AACEF3BA291CC13376D89D3 /* FixedFocusRows.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC317497DF9AA68207E5A654 /* FixedFocusRows.swift */; };
 		93A87DE56F5855D2C0ABFD2F /* TopShelfProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A324DBCCDD1DEFB66AC24EC /* TopShelfProvider.swift */; };
 		97E1E3C1E9EEC4FE32E3710A /* CueTopShelf.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 4E4AA107295EA31FE200B3C4 /* CueTopShelf.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -179,7 +177,6 @@
 		6E5E1D61330DE6112D14A437 /* TMDBService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TMDBService.swift; sourceTree = "<group>"; };
 		6FFF27DA5544E44B18B4B502 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		740D162CDAEB78E4F823B830 /* StreamsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamsView.swift; sourceTree = "<group>"; };
-		74BFF6963EAAD2C29809A7AB /* LibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryView.swift; sourceTree = "<group>"; };
 		7B5A2D2A438A0D95776E6F59 /* ProfileStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileStore.swift; sourceTree = "<group>"; };
 		7C464D838A298B04AEE96A43 /* NuvioAccountManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NuvioAccountManager.swift; sourceTree = "<group>"; };
 		8754CC2FD0C184520717DD39 /* WelcomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WelcomeView.swift; sourceTree = "<group>"; };
@@ -197,7 +194,6 @@
 		B0AB684825AA665A3AC7D960 /* AddonImportServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddonImportServer.swift; sourceTree = "<group>"; };
 		B0FE905AA7465EECAC02E29C /* CollectionsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionsStore.swift; sourceTree = "<group>"; };
 		B25ECE8AEC0BB5CFE256AFDE /* FusionTokens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FusionTokens.swift; sourceTree = "<group>"; };
-		B2A13952D7A45BC795F0CCFC /* TraktService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TraktService.swift; sourceTree = "<group>"; };
 		B3B7ABA9987DA7CE0D16D824 /* QRCode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRCode.swift; sourceTree = "<group>"; };
 		B4EDB66B1027E31D29B8CFB1 /* ContentFocusRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentFocusRouter.swift; sourceTree = "<group>"; };
 		B66C5539B27259E329323F29 /* NuvioSyncDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NuvioSyncDiagnostics.swift; sourceTree = "<group>"; };
@@ -269,7 +265,6 @@
 				58D8180984B4284D3CA243B6 /* GlassSidebar.swift */,
 				26DE8F594FF4ADB4A57E378F /* HomeSpotlightRow.swift */,
 				CA24B3B033C18205E72FE90A /* HomeView.swift */,
-				74BFF6963EAAD2C29809A7AB /* LibraryView.swift */,
 				BA51396247C368D25CDB0DF7 /* PosterHoldMenu.swift */,
 				A4BBC739E3399FA6DA063F27 /* ProfilesView.swift */,
 				4F1FA5D4ACFC3745DE4DA4AD /* SearchView.swift */,
@@ -380,7 +375,6 @@
 				609269EDD988823B299B0AAC /* TitleMenu.swift */,
 				6E5E1D61330DE6112D14A437 /* TMDBService.swift */,
 				0DD915573A0855D6D5E17575 /* TopShelfExporter.swift */,
-				B2A13952D7A45BC795F0CCFC /* TraktService.swift */,
 				24942AB2575A11ACFA406AC6 /* WatchedStore.swift */,
 				FB85706816015CA5573F99F0 /* NuvioAccount */,
 			);
@@ -579,7 +573,6 @@
 				F2A8F790785D5A0080D23E1E /* HomeView.swift in Sources */,
 				BCF1C4F00BE061F752A80EA9 /* KeyHandoffServer.swift in Sources */,
 				471C3F310AB3E82B7CD8DBC6 /* LibraryStore.swift in Sources */,
-				8A528A8674DA8255C41E9CFC /* LibraryView.swift in Sources */,
 				A4B82B2241836D22CCCD641F /* MDBListService.swift in Sources */,
 				FCA3F3A2F5D80F2562ED36EB /* MenuEntry.swift in Sources */,
 				091FA8DF552668826D0157DB /* Models.swift in Sources */,
@@ -624,7 +617,6 @@
 				62DFD913114A13DF10FFD61D /* TitleMenu.swift in Sources */,
 				657BC4948ED2D0F52036FA1A /* TopShelfExporter.swift in Sources */,
 				291A7A1DD8E6AA35FD797B3B /* TrailerPlayer.swift in Sources */,
-				47F246950A8E0B5A4717B874 /* TraktService.swift in Sources */,
 				2AB47E0B77562598B0188E64 /* WatchedStore.swift in Sources */,
 				A9BA58D171225570A2D0FA26 /* WelcomeView.swift in Sources */,
 			);

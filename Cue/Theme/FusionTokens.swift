@@ -13,7 +13,6 @@ enum FusionType {
     static let bodyText = Font.system(size: 23, weight: .regular)
     static let metadata = Font.system(size: 20, weight: .medium)
     static let button = Font.system(size: 23, weight: .semibold)
-    static let badge = Font.system(size: 15, weight: .bold)
 }
 
 // MARK: - Corner radius (§10)
@@ -28,7 +27,6 @@ enum FusionMotion {
     static func exit(_ d: Double) -> Animation { .timingCurve(0.4, 0, 0.6, 1, duration: d) }
 
     static let focusEntry = enter(0.22)
-    static let focusMove = enter(0.21)
     static let toastEnter = enter(0.22)
     static let toastExit = exit(0.20)
 
@@ -40,11 +38,6 @@ enum FusionMotion {
 /// Fusion focus treatment constants for artwork cards, so every card lifts by
 /// the same amount. Portrait and landscape differ slightly per the spec.
 enum FusionFocus {
-    static let brightness: Double = 1.055
-    static let saturation: Double = 1.035
-    static let borderWidth: CGFloat = 2
-    static let borderColor = Color.white.opacity(0.88)
-    static func shadow(_ focused: Bool) -> Color { .black.opacity(focused ? 0.58 : 0) }
     /// The Select-press dip, shared by the card button styles. Applied via
     /// `View.cardPressDip(_:)`, which gates it on Reduce Motion.
     static let pressScale: CGFloat = 0.97

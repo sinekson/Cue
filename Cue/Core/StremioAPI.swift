@@ -235,35 +235,6 @@ enum StremioAPI {
         return (response.metas ?? []).filter { !$0.name.isEmpty }.deduplicatedByID()
     }
 
-    static func catalog(
-        addon: InstalledAddon,
-        catalog: ManifestCatalog,
-        genre: String? = nil,
-        skip: Int? = nil
-    ) async throws -> [MetaItem] {
-        let type = encodePathComponent(catalog.type)
-        let id = encodePathComponent(catalog.id)
-        var path = "/catalog/\(type)/\(id)"
-        // Stremio catalog "extra" args are one path segment; multiple props
-        // are joined with `&` (e.g. `/genre=Action&skip=100.json`).
-        var extras: [String] = []
-        if let genre, !genre.isEmpty { extras.append("genre=\(encodeExtraValue(genre))") }
-        if let skip, skip > 0 { extras.append("skip=\(skip)") }
-        if !extras.isEmpty { path += "/" + extras.joined(separator: "&") }
-        path += ".json"
-        // Built through the addon rather than by concatenating `baseURL`: a
-        // configured addon keeps its token in the manifest URL's query, and
-        // that query has to be re-appended AFTER `.json` or the request goes
-        // out unauthenticated and silently returns nothing.
-        let url = addon.resourceURL(path)
-        // Cached briefly so revisiting Home is instant.
-        let response: CatalogResponse = try await get(url, ttl: 120)
-        // De-dup by id: duplicate identifiers in a catalog crash the tvOS focus
-        // engine when rendered in a ForEach (aggregator addons emit them).
-        let metas = (response.metas ?? []).filter { !$0.name.isEmpty }.deduplicatedByID()
-        return metas
-    }
-
     /// A title's full meta (its episode list) — from DISK whenever there is
     /// one (docs/LOADING-PLAN.md §2): returned at once, and when it's past
     /// what `MetaFreshness` calls fresh (or older than `revalidateAfter` —

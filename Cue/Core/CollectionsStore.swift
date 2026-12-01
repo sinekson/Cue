@@ -436,7 +436,6 @@ final class CollectionsStore: ObservableObject {
     /// but defaulting to 1 here meant a device on any other profile decoded
     /// profile 1's blob on the main actor and then decoded the correct one a
     /// moment later — twice the launch cost, and a reload cascade on top.
-    /// `RatingsStore` and `TraktStore` already do this.
     private static let activeProfileKey = "cue.profiles.active"
     private var profileID = UserDefaults.standard.object(forKey: activeProfileKey) as? Int ?? 1
 

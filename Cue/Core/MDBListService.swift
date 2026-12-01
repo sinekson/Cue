@@ -339,12 +339,6 @@ enum MDBListService {
         await disk.store(ratings, for: key)
     }
 
-    /// Cached ratings: `.some(nil)` = known to have none; nil = not cached.
-    /// `stale`: older than a day (still shown — ask again in the background).
-    private static func cached(_ key: String) async -> MDBListRatings?? {
-        await cachedWithAge(key)?.ratings
-    }
-
     private static func cachedWithAge(_ key: String) async -> (ratings: MDBListRatings?, stale: Bool)? {
         if let hit = cachedEntry(key), hit.expiresAt > Date() {
             return (hit.ratings.isEmpty ? nil : hit.ratings, false)
@@ -385,11 +379,6 @@ enum MDBListService {
 
     private static func mediaType(_ type: String) -> String {
         (type == "series" || type == "tv") ? "show" : "movie"
-    }
-
-    /// Validate an API key via `GET /user`.
-    static func validate(apiKey: String) async -> Bool {
-        await check(apiKey: apiKey) == true
     }
 
     /// Whether MDBList takes the key; nil when it couldn't be reached.

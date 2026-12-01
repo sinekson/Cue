@@ -445,15 +445,6 @@ struct PanelAnchorsKey: PreferenceKey {
 }
 
 extension View {
-    /// Marks where the panel's column can stop (its top).
-    func panelAnchor(_ kind: PanelAnchor.Kind) -> some View {
-        background {
-            GeometryReader { geo in
-                Color.clear.preference(key: PanelAnchorsKey.self,
-                                       value: [PanelAnchor(y: geo.frame(in: .named(PanelAnchor.space)).minY, kind: kind)])
-            }
-        }
-    }
 }
 
 /// The About panel's measures (off tvOS's own text pages).
@@ -485,82 +476,7 @@ private struct SummaryPanelStyle: ButtonStyle {
 
 // MARK: - Text
 
-/// A full-screen page of information in the About panel (Why These Rows'
-/// entries: charts, tables), wider than About's column: presented over
-/// whatever is in front, fading in; Up / Down scroll, Select or Back close.
-@MainActor enum TextPanel {
-    static let width: CGFloat = 1500
-
-    static func present(title: String, subtitle: String = "", content: some View) {
-        let window = UIApplication.shared.connectedScenes
-            .compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
-        var top = window?.rootViewController
-        while let presented = top?.presentedViewController { top = presented }
-        guard let top, !(top is TextPanelController) else { return }
-        top.present(TextPanelController(title: title, subtitle: subtitle, content: AnyView(content)), animated: false)
-    }
-}
-
-private final class TextPanelController: UIViewController {
-    private var host: UIHostingController<TextPanelScreen>!
-    private let fade = TextPanelFade()
-
-    init(title: String, subtitle: String, content: AnyView) {
-        super.init(nibName: nil, bundle: nil)
-        modalPresentationStyle = .overFullScreen
-        host = UIHostingController(rootView: TextPanelScreen(
-            title: title, subtitle: subtitle, content: content, fade: fade,
-            onClose: { [weak self] in self?.close() }))
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        // On pictures or glass: dark in both appearances (`CueInk`).
-        overrideUserInterfaceStyle = .dark
-        view.backgroundColor = .clear
-        host.view.backgroundColor = .clear
-        host.safeAreaRegions = []
-        addChild(host)
-        host.view.frame = view.bounds
-        host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        view.addSubview(host.view)
-        host.didMove(toParent: self)
-    }
-
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
-        withAnimation(Motion.fade) { fade.shown = true }
-    }
-
-    private var closing = false
-
-    private func close() {
-        guard !closing else { return }
-        closing = true
-        withAnimation(Motion.fade) { fade.shown = false }
-        DispatchQueue.main.asyncAfter(deadline: .now() + Motion.fadeDuration) { [weak self] in
-            self?.dismiss(animated: false)
-        }
-    }
-}
-
 @Observable private final class TextPanelFade {
     var shown = false
-}
-
-private struct TextPanelScreen: View {
-    let title: String
-    let subtitle: String
-    let content: AnyView
-    let fade: TextPanelFade
-    let onClose: () -> Void
-
-    var body: some View {
-        DetailSummaryPanel(title: title, genres: subtitle, summary: "", facts: content,
-                           width: TextPanel.width, leadingTitle: true, onClose: onClose)
-            .opacity(fade.shown ? 1 : 0)
-    }
 }
 

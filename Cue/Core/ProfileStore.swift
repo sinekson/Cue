@@ -256,12 +256,6 @@ final class ProfileStore: ObservableObject {
         return avatarCatalog.first { $0.id == id }?.displayName ?? "Image"
     }
 
-    /// A profile colour's name (`avatarColors`).
-    static func colourName(_ hex: String) -> String {
-        ["#1E88E5": "Blue", "#E53935": "Red", "#8E24AA": "Purple", "#43A047": "Green",
-         "#FB8C00": "Orange", "#D81B60": "Pink", "#00ACC1": "Teal"][hex.uppercased()] ?? hex
-    }
-
     // MARK: - Mutations
 
     @discardableResult
@@ -325,8 +319,8 @@ final class ProfileStore: ObservableObject {
 
     /// Deletes a profile. Profile 1 (primary) can't be removed; deleting the
     /// active profile switches back to profile 1.
-    /// Fired when a profile is deleted, so per-profile state elsewhere (the
-    /// Trakt account, for one) can be dropped rather than inherited by the next
+    /// Fired when a profile is deleted, so per-profile state elsewhere can be
+    /// dropped rather than inherited by the next
     /// profile to reuse that id.
     var onProfileDeleted: ((Int) -> Void)?
 
@@ -411,8 +405,7 @@ final class ProfileStore: ObservableObject {
     /// Each per-profile store namespaces its storage with a `.p<id>` suffix
     /// (profile 1 keeps the original unsuffixed key, and cannot be deleted), so
     /// one sweep covers all of it: watch progress, library, watched history,
-    /// collection visibility, home layout, ratings, that profile's Trakt login
-    /// and the account-sync bookkeeping.
+    /// collection visibility, home layout, ratings and the account-sync bookkeeping.
     ///
     /// Without this the data outlived the profile while `addProfile` hands out
     /// the LOWEST free id — so the next profile created inherited the deleted
@@ -652,15 +645,14 @@ final class ProfileStore: ObservableObject {
 /// PERSONAL store's persistence container is suffixed per profile, and the
 /// bare (legacy) name is what the PRIMARY profile inherits. AddonManager
 /// introduced the pattern on tvOS; this helper is that pattern extracted so
-/// the other personal stores (plugins, debrid, player, TMDB, theme, badges)
+/// the other personal stores (player, TMDB, theme)
 /// scope identically.
 ///
-/// The legacy fallback applies to PROFILE 1 ALONE — the exact semantics of
-/// the Trakt pane's per-profile switch: splitting hands the existing
+/// The legacy fallback applies to PROFILE 1 ALONE: splitting hands the existing
 /// device-wide state (logins included) to the primary profile, and every
 /// other profile starts FRESH, able to connect its own accounts and shape
 /// its own setup. Seeding every profile from the legacy value looked kinder
-/// but meant profile 2 opened TMDB/debrid settings onto profile 1's login,
+/// but meant profile 2 opened TMDB settings onto profile 1's,
 /// which is precisely what the split promises not to do.
 ///
 /// Reads fall back only when the scoped key is ABSENT. Stores where "empty"
@@ -678,7 +670,7 @@ enum ProfileScopedDefaults {
 
     static func data(_ base: String, _ profile: Int) -> Data? {
         if let scoped = UserDefaults.standard.data(forKey: key(base, profile)) {
-            // De-pollution, same as TraktStore's adopt cleanup: while every
+            // De-pollution: while every
             // profile briefly seeded from the legacy value, incidental
             // echo-writes (TMDB's enabled-flip on init, theme didSets on a
             // switch, the hourly manifest refresh) persisted BYTE-IDENTICAL
@@ -709,12 +701,6 @@ enum ProfileScopedDefaults {
     static func string(_ base: String, _ profile: Int) -> String? {
         if let scoped = UserDefaults.standard.string(forKey: key(base, profile)) { return scoped }
         return profile == 1 ? UserDefaults.standard.string(forKey: base) : nil
-    }
-
-    static func bool(_ base: String, _ profile: Int, default def: Bool = false) -> Bool {
-        if let scoped = UserDefaults.standard.object(forKey: key(base, profile)) as? Bool { return scoped }
-        if profile == 1, let legacy = UserDefaults.standard.object(forKey: base) as? Bool { return legacy }
-        return def
     }
 
     /// Remove one profile's scoped copies (profile deletion).

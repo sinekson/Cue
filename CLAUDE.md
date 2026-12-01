@@ -929,7 +929,7 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   never on its buttons (`passUp`; landing on Details first was not wanted)
   (Details: out). The app is never left by Back (`BackCatch`).
 - **Loading**: nothing pops in. Pages wait under their background until data
-  and first-screen pictures are ready (`PagePreparer`, `PageLoad`, 4 s cap,
+  and first-screen pictures are ready (`PagePreparer`, 4 s cap,
   then placeholders in the final layout: `FixedFocusPlaceholder`). Launch runs
   under a curtain (`LaunchPreloader`): "Who's watching?" (`ProfileGate`)
   from the first frame tvOS gives us, always, one profile too (a choice:
@@ -1758,7 +1758,9 @@ as its show info was read (45 s of dropped frames after a launch).
 - Removed features: the add-ons' catalogs as Home rows, collections and
   personal lists on Home (folders, community presets), cloud library, Plex/Jellyfin, Live TV/M3U, JS plugins,
   in-app debrid/TorrServer, themes/accent palettes, external players,
-  Trakt/SIMKL accounts (public Trakt lists stay), Stremio account, the
+  Trakt/SIMKL (accounts and lists; a synced collection keeps its Trakt
+  fields for the round-trip), the Library tab (Saved for Later on Home),
+  Stremio account, the
   Dynamic background (title colours following focus), Nuvio's
   stream badges (Badger/Fusion: not liked; their blob feature is left alone).
 - Removed from the screen: the launch's numbers (the steps still go to the

@@ -3,7 +3,6 @@ import Foundation
 @MainActor
 final class AddonManager: ObservableObject {
     @Published private(set) var addons: [InstalledAddon] = []
-    @Published var lastError: String?
 
     /// Called after a user-initiated change so account sync can push. Not
     /// fired while applying remote data (guarded by `suppressChange`).
@@ -32,7 +31,7 @@ final class AddonManager: ObservableObject {
     /// one device-wide list, which is why two profiles showed identical
     /// add-ons and home layouts.
     ///
-    /// Read at init from ProfileStore's key (same trick TraktStore uses) so
+    /// Read at init from ProfileStore's key so
     /// the scope is right from launch even when signed out.
     private(set) var profileID: Int
 
@@ -390,10 +389,6 @@ final class AddonManager: ObservableObject {
         addons.filter { $0.enabled && $0.manifest.providesSubtitles }
     }
 
-    func metaAddon(for type: String, id: String) -> InstalledAddon? {
-        metaAddons(for: type, id: id).first
-    }
-
     /// Every meta add-on worth ASKING for this id, best first.
     ///
     /// `metaAddon` returns only the best guess, and a single guess is not
@@ -536,12 +531,6 @@ final class AddonManager: ObservableObject {
         notifyLocalChange()
     }
 
-    func move(fromOffsets: IndexSet, toOffset: Int) {
-        addons.move(fromOffsets: fromOffsets, toOffset: toOffset)
-        save()
-        notifyLocalChange()
-    }
-
     /// Enable/disable an addon in place (stays installed, contributes nothing
     /// while off).
     func setEnabled(_ addon: InstalledAddon, _ enabled: Bool) {
@@ -549,85 +538,6 @@ final class AddonManager: ObservableObject {
         addons[i].enabled = enabled
         save()
         notifyLocalChange()
-    }
-
-    struct HealthResult: Identifiable, Equatable {
-        enum Status: Equatable {
-            case ok
-            case slow
-            case disabled
-            case failed(String)
-
-            var label: String {
-                switch self {
-                case .ok: return "OK"
-                case .slow: return "Slow"
-                case .disabled: return "Off"
-                case .failed: return "Failed"
-                }
-            }
-        }
-
-        let id: String
-        let name: String
-        let manifestURL: String
-        let elapsedMS: Int?
-        let status: Status
-        let capabilities: String
-    }
-
-    /// Measures manifest responsiveness for every installed addon. This is a
-    /// lightweight provider health check for users with many addons enabled:
-    /// slow or dead manifests usually explain long home/source loading.
-    func healthCheck() async -> [HealthResult] {
-        let snapshot = addons
-        guard !snapshot.isEmpty else { return [] }
-
-        return await boundedConcurrentMap(snapshot, limit: AddonSweepLimits.manifests) { addon in
-            let capabilities = Self.capabilitySummary(for: addon.manifest)
-            guard addon.enabled else {
-                return HealthResult(
-                    id: addon.id, name: addon.manifest.name, manifestURL: addon.manifestURL,
-                    elapsedMS: nil, status: .disabled, capabilities: capabilities
-                )
-            }
-
-            let started = Date()
-            do {
-                _ = try await StremioAPI.manifest(url: addon.manifestURL, bypassCache: true)
-                let elapsed = Int(Date().timeIntervalSince(started) * 1000)
-                return HealthResult(
-                    id: addon.id, name: addon.manifest.name, manifestURL: addon.manifestURL,
-                    elapsedMS: elapsed, status: elapsed > 2500 ? .slow : .ok,
-                    capabilities: capabilities
-                )
-            } catch {
-                let elapsed = Int(Date().timeIntervalSince(started) * 1000)
-                return HealthResult(
-                    id: addon.id, name: addon.manifest.name, manifestURL: addon.manifestURL,
-                    elapsedMS: elapsed, status: .failed(Self.shortReason(error)),
-                    capabilities: capabilities
-                )
-            }
-        }
-    }
-
-    nonisolated private static func capabilitySummary(for manifest: AddonManifest) -> String {
-        var parts: [String] = []
-        if manifest.providesCatalogs { parts.append("Catalogs") }
-        if manifest.providesStreams { parts.append("Streams") }
-        if manifest.providesMeta { parts.append("Meta") }
-        if manifest.providesSubtitles { parts.append("Subtitles") }
-        return parts.isEmpty ? "No active resources" : parts.joined(separator: " · ")
-    }
-
-    nonisolated private static func shortReason(_ error: Error) -> String {
-        if let urlError = error as? URLError {
-            return urlError.code == .notConnectedToInternet ? "no internet" : "network error"
-        }
-        if error is DecodingError { return "unexpected response from the server" }
-        let text = "\(error)"
-        return text.count > 90 ? String(text.prefix(90)) + "…" : text
     }
 
     /// Settings → Add-ons' Refresh Add-ons: every manifest fetched again,

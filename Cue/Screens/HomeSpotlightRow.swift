@@ -24,7 +24,6 @@ enum Spotlight {
     /// Corner radius of the box and posters.
     static let cornerRadius: CGFloat = 22
 
-    static let logoInset: CGFloat = 28
     /// How dark the gradient behind the logo gets at the box's bottom edge.
     static let logoScrimOpacity: Double = 0.75
     /// A card's state (Continue Watching, the episode rows, Details'
@@ -61,9 +60,6 @@ enum Spotlight {
 
     // Background
 
-    /// Extracted colours: a little fuller, never loud.
-    static let tintSaturationBoost: CGFloat = 1.2
-    static let tintMaxSaturation: CGFloat = 0.6
 }
 
 // MARK: - Billboard dots

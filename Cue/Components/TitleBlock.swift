@@ -15,25 +15,6 @@ enum TitleBlock {
     /// Logo and text title share this slot, bottom-aligned.
     static let logoHeight: CGFloat = 160
 
-    /// Logo → the ratings row (MDBList icons + scores).
-    static let logoToRatings: CGFloat = 20
-    static let ratingsHeight: CGFloat = 36
-    static let ratingsToDescription: CGFloat = 20
-
-    static let descriptionWidth: CGFloat = 920
-    static let descriptionLines = 5
-    /// One line at `descriptionSize` with its spacing.
-    static let descriptionLineHeight: CGFloat = 37
-    static var descriptionMaxHeight: CGFloat { CGFloat(descriptionLines) * descriptionLineHeight }
-    static let descriptionToMeta: CGFloat = 20
-
-    static let metaHeight: CGFloat = 34
-    static let metaToBadges: CGFloat = 10
-    /// The badges row (outlined chips).
-    static let badgesHeight: CGFloat = 34
-
-    /// Badges (after the LONGEST description) → the button row (Details).
-    static let badgesToButtons: CGFloat = 32
     /// The button row's height (the Detail page's buttons).
     static let buttonHeight: CGFloat = 60
 
@@ -41,21 +22,6 @@ enum TitleBlock {
     static let hintBottomInset: CGFloat = 52
     static func hintY(screenHeight: CGFloat) -> CGFloat {
         screenHeight - hintBottomInset - Spotlight.labelHeight
-    }
-    /// THE anchor: the logo slot's top, this far above the "▾" hint (where
-    /// it was with the longer block, so the logo didn't move).
-    static let logoTopAboveHint: CGFloat = 713
-
-    static func topY(screenHeight: CGFloat) -> CGFloat {
-        hintY(screenHeight: screenHeight) - logoTopAboveHint
-    }
-
-    /// Where the button row (Details) starts: a FIXED spot below the
-    /// badges — the same for every title.
-    static func buttonsY(screenHeight: CGFloat) -> CGFloat {
-        topY(screenHeight: screenHeight) + logoHeight + logoToRatings + ratingsHeight
-            + ratingsToDescription + descriptionMaxHeight + descriptionToMeta
-            + metaHeight + metaToBadges + badgesHeight + badgesToButtons
     }
 
     /// THE meta line — Home's caption, the billboard and the Detail page
@@ -154,9 +120,6 @@ struct SectionHint: View {
     /// by its host's opacity it woke every 3.5 s to animate nothing.
     var seen = true
 
-    /// Left-aligned (the chevron at the content margin, the text after
-    /// it) or centred on screen. Every hint follows this.
-    static let leftAligned = true
     /// Subtle through its weight and brightness, not by being tiny: small
     /// spaced capitals read about a size larger than their point size.
     static let size: CGFloat = 21
@@ -194,13 +157,6 @@ struct SectionHint: View {
         .allowsHitTesting(false)
     }
 
-    /// Placed across a full-width row: at the content margin, or centred.
-    static func place<V: View>(_ hint: V) -> some View {
-        hint
-            .padding(.leading, leftAligned ? Spotlight.screenInset : 0)
-            .frame(maxWidth: .infinity, alignment: leftAligned ? .leading : .center)
-    }
-
     private var chevron: some View {
         let push = (bobbing ? Self.bob : 0) + (pressed ? Self.bob * 1.4 : 0)
         return Image(systemName: up ? "chevron.up" : "chevron.down")
@@ -233,8 +189,6 @@ final class ModeSwap: ObservableObject {
     /// title block is identical from the first frame.
     var billboardRatings: MDBListRatings?
     var billboardFacts: TMDBService.TitleFacts?
-    /// The meta line's series size as the billboard showed it.
-    var billboardSeriesSize: String?
 
     /// From Select on the billboard or a card until Details is up: Home
     /// holds still (no focus moves), and a Select, Back or Down pressed
@@ -246,13 +200,6 @@ final class ModeSwap: ObservableObject {
     enum HeldPress { case play, back, down }
     var heldPress: HeldPress?
 
-    /// The old swap's going half — only its timing is still used, for the
-    /// fades below.
-    static let outDuration: Double = 0.16
-    static let handoverDelay: Double = outDuration * 0.75
-    /// Fades run on their own, linear — so the movement stays visible.
-    static let fadeOut: Animation = .linear(duration: handoverDelay)
-    static let fadeIn: Animation = .linear(duration: 0.18)
     /// How far the parts travel as they go / come.
     static let lift: CGFloat = 20
     /// Depth: Details is a step "into" the title — its backdrop leans in

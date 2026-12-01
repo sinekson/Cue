@@ -146,9 +146,6 @@ final class TMDBSettingsStore: ObservableObject {
     /// the switch on without a key never advertises sources that can't load.
     var isEnabled: Bool { settings.isUsable }
 
-    /// Whether a key is set at all, regardless of the enable switch.
-    var hasAPIKey: Bool { !settings.trimmedAPIKey.isEmpty }
-
     private func save() {
         guard let data = try? JSONEncoder().encode(settings) else { return }
         UserDefaults.standard.set(
@@ -210,7 +207,6 @@ enum TMDBService {
     // Swift Dictionary is not thread-safe (concurrent mutation → EXC_BAD_ACCESS).
     private static let cacheLock = NSLock()
     private static var imdbCache: [String: String] = [:]
-    private static var contentRatingCache: [String: String] = [:]
     private static var seasonEpisodeCache: [String: [Int: EpisodeExtra]] = [:]
     private static var episodeCastCache: [String: [CastMember]] = [:]
 
@@ -251,15 +247,6 @@ enum TMDBService {
         cacheLock.lock(); defer { cacheLock.unlock() }
         capped(&imdbCache, limit: idCacheLimit)
         imdbCache[key] = value
-    }
-    private static func cachedContentRating(_ key: String) -> String? {
-        cacheLock.lock(); defer { cacheLock.unlock() }
-        return contentRatingCache[key]
-    }
-    private static func storeContentRating(_ value: String?, for key: String) {
-        cacheLock.lock(); defer { cacheLock.unlock() }
-        capped(&contentRatingCache, limit: idCacheLimit)
-        contentRatingCache[key] = value ?? ""
     }
     private static func cachedSeasonEpisodes(_ key: String) -> [Int: EpisodeExtra]? {
         cacheLock.lock(); defer { cacheLock.unlock() }
@@ -438,13 +425,6 @@ enum TMDBService {
 
     /// A rate-limited or dropped request's further tries (`fetchData`).
     private static let retries = 3
-
-    /// Check a key before saving it, so a typo says so on the spot instead of
-    /// silently emptying every TMDB-backed row. `/configuration` is the
-    /// cheapest authenticated endpoint TMDB has.
-    static func validate(apiKey candidate: String) async -> Bool {
-        await check(apiKey: candidate) == true
-    }
 
     /// Whether TMDB takes the key; nil when TMDB couldn't be reached.
     static func check(apiKey candidate: String) async -> Bool? {
@@ -674,46 +654,6 @@ enum TMDBService {
 
     // MARK: - Collection source resolution
 
-    /// Resolve a TMDB collection source into MetaItems. Each item's id is its
-    /// IMDB tt id (resolved best-effort so it plays through Cinemeta); items
-    /// whose IMDB id can't be resolved fall back to a `tmdb:<id>` id and still
-    /// display. `language` comes from TMDB settings (ISO-639-1).
-    /// `maxPages` caps how many TMDB discover pages are fetched. The collection
-    /// BROWSE page wants the full catalog (default = unlimited), but Home rows
-    /// only need ~one page of posters, so they pass maxPages: 1 to avoid firing
-    /// hundreds of requests per folder on every Home load.
-    /// `startPage` lets a caller fetch a WINDOW of pages (startPage ..<
-    /// startPage+maxPages) instead of always starting at 1, so a big catalog
-    /// can be streamed into the grid in chunks rather than assembled in full
-    /// before anything appears. Only DISCOVER/COMPANY/NETWORK are paged; the
-    /// other source types return their whole (small) result on the first call.
-    static func resolve(source: CollectionSourceDTO, language: String, maxPages: Int = Int.max,
-                        startPage: Int = 1) async -> [MetaItem] {
-        guard source.provider.lowercased() == "tmdb",
-              let sourceType = source.tmdbSourceType?.uppercased() else { return [] }
-        let mediaIsMovie = (source.mediaType ?? "movie").lowercased() != "tv"
-        let raw: [TMDBRawItem]
-        do {
-            switch sourceType {
-            case "LIST":
-                // Unpaged sources have already been returned in full by the
-                // first window; later windows must not repeat them.
-                raw = startPage > 1 ? [] : (try await resolveList(id: source.tmdbId, language: language))
-            case "COLLECTION":
-                raw = startPage > 1 ? [] : (try await resolveCollection(id: source.tmdbId, language: language))
-            case "COMPANY", "NETWORK", "DISCOVER":
-                raw = try await resolveDiscover(source: source, sourceType: sourceType, isMovie: mediaIsMovie, language: language, maxPages: maxPages, startPage: startPage)
-            case "PERSON", "DIRECTOR":
-                raw = startPage > 1 ? [] : (try await resolvePerson(id: source.tmdbId, director: sourceType == "DIRECTOR", isMovie: mediaIsMovie, language: language))
-            default:
-                raw = []
-            }
-        } catch {
-            return []
-        }
-        return await mapToMetaItems(raw)
-    }
-
     /// A TMDB entity flattened to the fields we need before IMDB resolution.
     /// `Sendable` so `mapToMetaItems` can hand items to `boundedConcurrentMap`.
     fileprivate struct TMDBRawItem: Sendable {
@@ -810,32 +750,6 @@ enum TMDBService {
 
     // MARK: - Endpoint helpers
 
-    private static func resolveList(id: Int?, language: String) async throws -> [TMDBRawItem] {
-        guard let id else { throw TMDBError.missing }
-        struct ListResponse: Decodable { let items: [ListItem]? }
-        struct ListItem: Decodable {
-            let id: Int
-            let title: String?; let name: String?
-            let media_type: String?
-            let poster_path: String?; let backdrop_path: String?
-            let overview: String?; let release_date: String?; let first_air_date: String?
-            let vote_average: Double?
-        }
-        let body: ListResponse = try await get("/list/\(id)", query: ["language": language])
-        return (body.items ?? []).compactMap { item in
-            let isMovie = (item.media_type?.lowercased() ?? "movie") != "tv"
-            guard let title = item.title ?? item.name, !title.isEmpty else { return nil }
-            return TMDBRawItem(
-                tmdbID: item.id, isMovie: isMovie, name: title,
-                poster: imageURL(item.poster_path, size: "w500") ?? imageURL(item.backdrop_path, size: "w780"),
-                background: imageURL(item.backdrop_path, size: "original"),
-                description: item.overview,
-                releaseInfo: (item.release_date ?? item.first_air_date).map { String($0.prefix(4)) },
-                rating: item.vote_average
-            )
-        }
-    }
-
     private static func resolveCollection(id: Int?, language: String) async throws -> [TMDBRawItem] {
         guard let id else { throw TMDBError.missing }
         struct CollectionResponse: Decodable { let parts: [Part]? }
@@ -860,155 +774,6 @@ enum TMDBService {
                 description: part.overview,
                 releaseInfo: part.release_date.map { String($0.prefix(4)) },
                 rating: part.vote_average
-            )
-        }
-    }
-
-    private static func resolveDiscover(source: CollectionSourceDTO, sourceType: String, isMovie: Bool, language: String, maxPages: Int = Int.max, startPage: Int = 1) async throws -> [TMDBRawItem] {
-        let f = source.filters
-        // NETWORK forces TV, because TMDB's with_networks filter is TV-only —
-        // UNLESS a watch-provider override is present. Watch-provider data
-        // works for movies too, so a network preset with one lets mediaType
-        // drive movie vs TV instead of being stuck TV-only, which is why every
-        // streaming-service category only ever showed shows, never movies.
-        let hasWatchProviderOverride = f?.withWatchProviders?.isEmpty == false
-        let useTV = (sourceType == "NETWORK" && !hasWatchProviderOverride) ? true : !isMovie
-        var baseQuery: [String: String] = [
-            "language": language,
-            "sort_by": source.sortBy?.isEmpty == false ? source.sortBy! : "popularity.desc"
-        ]
-        if sourceType == "COMPANY" {
-            // `filters.withCompanies` (pipe-separated, OR-match) overrides the
-            // single tmdbId when set — some franchises are legally fragmented
-            // across several TMDB company records (e.g. "DC Films" alone is
-            // only ~17 titles; DC Films + DC Entertainment combined is the
-            // real ~70-title DC catalog), so one company id badly undercounts
-            // them. Plain single-studio collections (Pixar, A24, etc.) are
-            // already complete under their one id and don't set this.
-            if let multi = f?.withCompanies, !multi.isEmpty {
-                baseQuery["with_companies"] = multi
-            } else if let tid = source.tmdbId {
-                baseQuery["with_companies"] = String(tid)
-            }
-        }
-        if let v = f?.withGenres { baseQuery["with_genres"] = v }
-        if let v = f?.withKeywords { baseQuery["with_keywords"] = v }
-        if let v = f?.withOriginalLanguage { baseQuery["with_original_language"] = v }
-        // Streaming-service filtering (Netflix, Hulu, Apple TV+, …): both keys
-        // are required together by TMDB. Limit to subscription/flatrate offers.
-        if let providers = f?.withWatchProviders, !providers.isEmpty {
-            baseQuery["with_watch_providers"] = providers
-            baseQuery["watch_region"] = (f?.watchRegion?.isEmpty == false) ? f!.watchRegion! : "US"
-            baseQuery["with_watch_monetization_types"] = "flatrate"
-        }
-        if let v = f?.voteCountGte { baseQuery["vote_count.gte"] = String(v) }
-        if let v = f?.voteAverageGte { baseQuery["vote_average.gte"] = String(v) }
-        if let v = f?.year { baseQuery[useTV ? "first_air_date_year" : "year"] = String(v) }
-        // "Newest Releases": a rolling window computed fresh THIS call (not a
-        // fixed date, which would go stale), sorted by popularity instead of
-        // release date. Verified live that plain sort_by=primary_release_date
-        // surfaces unreleased 2029-2099 placeholder entries with zero votes —
-        // not watchable "newest releases" at all.
-        if let days = f?.recentDays, days > 0 {
-            let today = Date()
-            let past = Calendar.current.date(byAdding: .day, value: -days, to: today) ?? today
-            let dateField = useTV ? "first_air_date" : "primary_release_date"
-            baseQuery["\(dateField).lte"] = Self.isoDateOnly.string(from: today)
-            baseQuery["\(dateField).gte"] = Self.isoDateOnly.string(from: past)
-            baseQuery["sort_by"] = "popularity.desc"
-        }
-        if sourceType == "NETWORK", let tid = source.tmdbId, !hasWatchProviderOverride {
-            baseQuery["with_networks"] = String(tid)
-        }
-
-        struct DiscoverResponse: Decodable { let results: [Result]?; let total_pages: Int? }
-        struct Result: Decodable {
-            let id: Int; let title: String?; let name: String?
-            let poster_path: String?; let backdrop_path: String?
-            let overview: String?; let release_date: String?; let first_air_date: String?
-            let vote_average: Double?; let genre_ids: [Int]?
-        }
-        let path = useTV ? "/discover/tv" : "/discover/movie"
-        let genreMap = useTV ? tvGenres : movieGenres
-        // A failed page is skipped rather than blocking the whole fetch (a
-        // 429 is retried in `fetchData`).
-        func fetchPage(_ page: Int) async -> DiscoverResponse? {
-            var q = baseQuery
-            q["page"] = String(page)
-            return try? await get(path, query: q) as DiscoverResponse
-        }
-
-        // TMDB paginates discover results at 20/page and hard-caps the
-        // endpoint itself at page 500 (10,000 results) — beyond that TMDB's
-        // own API refuses the request, so 500 is TMDB's ceiling, not one we're
-        // imposing. Fetch every page up to whichever is smaller so a category
-        // shows its FULL TMDB catalog (this was previously capped much lower,
-        // which is why large studios/networks looked incomplete). Batched in
-        // chunks so a network with hundreds of pages doesn't fire them all
-        // simultaneously — kinder to TMDB's rate limit and to the device.
-        let tmdbPageCeiling = 500
-        let batchSize = 20
-        // Window: pages [startPage, startPage + maxPages).
-        guard let first = await fetchPage(startPage) else { return [] }
-        var allResults = first.results ?? []
-        let available = min(first.total_pages ?? 1, tmdbPageCeiling)
-        let totalPages = maxPages == Int.max ? available
-            : min(available, startPage + max(1, maxPages) - 1)
-        var page = startPage + 1
-        while page <= totalPages {
-            let upper = min(page + batchSize - 1, totalPages)
-            await withTaskGroup(of: (Int, [Result]).self) { group in
-                for p in page...upper {
-                    group.addTask { (p, (await fetchPage(p))?.results ?? []) }
-                }
-                var byPage: [Int: [Result]] = [:]
-                for await (p, results) in group { byPage[p] = results }
-                for p in page...upper { allResults.append(contentsOf: byPage[p] ?? []) }
-            }
-            page = upper + 1
-        }
-
-        return allResults.compactMap { r in
-            guard let title = r.title ?? r.name, !title.isEmpty else { return nil }
-            let genres = r.genre_ids?.compactMap { genreMap[$0] }
-            return TMDBRawItem(
-                tmdbID: r.id, isMovie: !useTV, name: title,
-                poster: imageURL(r.poster_path, size: "w500") ?? imageURL(r.backdrop_path, size: "w780"),
-                background: imageURL(r.backdrop_path, size: "original"),
-                description: r.overview,
-                releaseInfo: (r.release_date ?? r.first_air_date).map { String($0.prefix(4)) },
-                rating: r.vote_average,
-                genres: (genres?.isEmpty == false) ? genres : nil
-            )
-        }
-    }
-
-    private static func resolvePerson(id: Int?, director: Bool, isMovie: Bool, language: String) async throws -> [TMDBRawItem] {
-        guard let id else { throw TMDBError.missing }
-        struct CreditsResponse: Decodable { let cast: [Credit]?; let crew: [Credit]? }
-        struct Credit: Decodable {
-            let id: Int; let title: String?; let name: String?
-            let media_type: String?; let job: String?
-            let poster_path: String?; let backdrop_path: String?
-            let overview: String?; let release_date: String?; let first_air_date: String?
-            let vote_average: Double?
-        }
-        let body: CreditsResponse = try await get("/person/\(id)/combined_credits", query: ["language": language])
-        let credits = director
-            ? (body.crew ?? []).filter { $0.job?.caseInsensitiveCompare("Director") == .orderedSame }
-            : (body.cast ?? [])
-        let wantTV = !isMovie
-        return credits.compactMap { c in
-            let credIsTV = (c.media_type?.lowercased() == "tv")
-            guard credIsTV == wantTV else { return nil }
-            guard let title = c.title ?? c.name, !title.isEmpty else { return nil }
-            return TMDBRawItem(
-                tmdbID: c.id, isMovie: !credIsTV, name: title,
-                poster: imageURL(c.poster_path, size: "w500") ?? imageURL(c.backdrop_path, size: "w780"),
-                background: imageURL(c.backdrop_path, size: "original"),
-                description: c.overview,
-                releaseInfo: (c.release_date ?? c.first_air_date).map { String($0.prefix(4)) },
-                rating: c.vote_average
             )
         }
     }
@@ -1609,46 +1374,6 @@ enum TMDBService {
         return detail
     }
 
-    static func contentRating(imdbID: String, type: String) async -> String? {
-        let cacheKey = "\(type):\(imdbID)"
-        if let cached = cachedContentRating(cacheKey) {
-            return cached.isEmpty ? nil : cached
-        }
-        guard let (tmdbID, isMovie) = await resolveTMDBID(from: imdbID, type: type) else {
-            if !lastFindFailed(imdbID) { storeContentRating(nil, for: cacheKey) }
-            return nil
-        }
-
-        let rating: String?
-        if isMovie {
-            struct ReleaseDates: Decodable { let results: [ReleaseCountry]? }
-            struct ReleaseCountry: Decodable { let iso_3166_1: String?; let release_dates: [ReleaseInfo]? }
-            struct ReleaseInfo: Decodable { let certification: String?; let type: Int? }
-            // A failed REQUEST is not a negative answer: caching it hid the
-            // rating for the rest of the session after one 429 or blip.
-            guard let body: ReleaseDates = try? await get("/movie/\(tmdbID)/release_dates") else {
-                return nil
-            }
-            let countries = body.results ?? []
-            let releases = (countries.first { $0.iso_3166_1 == "US" } ?? countries.first)?.release_dates ?? []
-            rating = [3, 2, 4, 5, 1, 6].compactMap { releaseType in
-                releases.first(where: { $0.type == releaseType })?.certification?.trimmingCharacters(in: .whitespaces)
-            }.first { !$0.isEmpty }
-                ?? releases.compactMap { $0.certification?.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty }
-        } else {
-            struct ContentRatings: Decodable { let results: [TVRating]? }
-            struct TVRating: Decodable { let iso_3166_1: String?; let rating: String? }
-            guard let body: ContentRatings = try? await get("/tv/\(tmdbID)/content_ratings") else {
-                return nil
-            }
-            let rows = body.results ?? []
-            let value = (rows.first { $0.iso_3166_1 == "US" } ?? rows.first)?.rating?.trimmingCharacters(in: .whitespaces)
-            rating = value?.isEmpty == false ? value : nil
-        }
-        storeContentRating(rating, for: cacheKey)
-        return rating
-    }
-
     /// A show's newest episode, aired or airing today (New Episodes' cards):
     /// TMDB's next one when it's due today or earlier, else its last.
     static func latestEpisode(tmdbID: Int) async -> CueRows.EpisodeCard? {
@@ -2084,50 +1809,6 @@ enum TMDBService {
         return Array(await mapToMetaItems(Array(all.prefix(limit * 2))).filter { $0.id.hasPrefix("tt") }.prefix(limit))
     }
 
-    /// A studio's or network's page header: its logo and where it is from.
-    struct BrandProfile: Sendable {
-        let logoURL: String?
-        let country: String?
-    }
-
-    static func brandProfile(id: Int, isNetwork: Bool) async -> BrandProfile? {
-        struct Response: Decodable { let logo_path: String?; let origin_country: String? }
-        guard let body: Response = try? await get(isNetwork ? "/network/\(id)" : "/company/\(id)") else { return nil }
-        return BrandProfile(logoURL: imageURL(body.logo_path, size: "w500"),
-                            country: (body.origin_country?.isEmpty == false) ? body.origin_country : nil)
-    }
-
-    /// A person's page header.
-    struct PersonProfile: Sendable {
-        let photoURL: String?
-        let biography: String?
-        /// TMDB's department: "Acting", "Directing", …
-        let department: String?
-        let bornYear: String?
-        let birthplace: String?
-    }
-
-    static func person(id: Int, language: String = preferredLanguage) async -> PersonProfile? {
-        struct Response: Decodable {
-            let biography: String?; let birthday: String?; let place_of_birth: String?
-            let profile_path: String?; let known_for_department: String?
-        }
-        guard var body: Response = try? await get("/person/\(id)", query: ["language": language]) else { return nil }
-        // No translation of the biography: TMDB's own (English).
-        if (body.biography ?? "").isEmpty, language != "en-US",
-           let english: Response = try? await get("/person/\(id)", query: ["language": "en-US"]) {
-            body = Response(biography: english.biography, birthday: body.birthday,
-                            place_of_birth: body.place_of_birth, profile_path: body.profile_path,
-                            known_for_department: body.known_for_department)
-        }
-        let bio = body.biography?.trimmingCharacters(in: .whitespacesAndNewlines)
-        return PersonProfile(photoURL: imageURL(body.profile_path, size: "w500"),
-                             biography: (bio?.isEmpty == false) ? bio : nil,
-                             department: body.known_for_department,
-                             bornYear: body.birthday.map { String($0.prefix(4)) }.flatMap { $0.count == 4 ? $0 : nil },
-                             birthplace: (body.place_of_birth?.isEmpty == false) ? body.place_of_birth : nil)
-    }
-
     /// A person's titles — their cast credits and what they directed, movies
     /// and shows — kept whole: a page of them is cut from it (`credits`).
     struct PersonCredits: Sendable {
@@ -2144,7 +1825,6 @@ enum TMDBService {
 
         static let empty = PersonCredits(entries: [])
 
-        func count(isMovie: Bool) -> Int { entries.filter { $0.raw.isMovie == isMovie }.count }
     }
 
     static func personCredits(id: Int, language: String = preferredLanguage) async -> PersonCredits {

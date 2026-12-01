@@ -977,16 +977,6 @@ struct StreamBehaviorHints: Codable, Hashable {
         proxyHeaders = (try? c.decodeIfPresent(StreamProxyHeaders.self, forKey: .proxyHeaders)) ?? nil
     }
 
-    /// Memberwise: for streams built in-app (plugin scrapers) rather than
-    /// decoded from an addon response.
-    init(bingeGroup: String? = nil, notWebReady: Bool? = nil, videoSize: Int64? = nil,
-         filename: String? = nil, proxyHeaders: StreamProxyHeaders? = nil) {
-        self.bingeGroup = bingeGroup
-        self.notWebReady = notWebReady
-        self.videoSize = videoSize
-        self.filename = filename
-        self.proxyHeaders = proxyHeaders
-    }
 }
 
 struct StreamProxyHeaders: Codable, Hashable {
@@ -999,8 +989,6 @@ struct StreamProxyHeaders: Codable, Hashable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         request = (try? c.decodeIfPresent([String: String].self, forKey: .request)) ?? nil
     }
-
-    init(request: [String: String]?) { self.request = request }
 
     /// Non-empty header map, or nil — the form every caller actually wants.
     var requestHeaders: [String: String]? {
@@ -1251,7 +1239,6 @@ struct CatalogResponse: Codable {
         metas = c.lossyArrayHelper(MetaItem.self, forKey: .metas)
     }
 
-    init(metas: [MetaItem]?) { self.metas = metas }
 }
 
 /// Element-wise decode of an array where one bad element must not sink the
@@ -1301,7 +1288,6 @@ struct StreamsResponse: Codable {
         streams = collected
     }
 
-    init(streams: [Stream]?) { self.streams = streams }
 }
 
 /// Decodes and discards any JSON value — used to skip malformed array

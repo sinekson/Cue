@@ -69,7 +69,6 @@ final class WatchedStore: ObservableObject {
     /// but defaulting to 1 here meant a device on any other profile decoded
     /// profile 1's blob on the main actor and then decoded the correct one a
     /// moment later — twice the launch cost, and a reload cascade on top.
-    /// `RatingsStore` and `TraktStore` already do this.
     private static let activeProfileKey = "cue.profiles.active"
     private(set) var profileID = UserDefaults.standard.object(forKey: activeProfileKey) as? Int ?? 1
     private var storageKey: String {
@@ -159,12 +158,7 @@ final class WatchedStore: ObservableObject {
 
     // MARK: - Mutations
 
-    /// - Parameter fromPlayback: the player crossed the finished threshold, as
-    ///   opposed to the user tapping "Mark as watched". Recorded so the Trakt
-    ///   push can tell the two apart — a finished playback is ALSO reported
-    ///   by the stop scrobble, and sending a history add on top of it logged
-    ///   every title the viewer finished as two plays on Trakt.
-    func mark(meta: MetaItem, video: MetaVideo?, fromPlayback: Bool = false) {
+    func mark(meta: MetaItem, video: MetaVideo?) {
         let item = WatchedItem(
             contentID: meta.id,
             contentType: meta.type,
@@ -173,13 +167,8 @@ final class WatchedStore: ObservableObject {
             episode: video?.episode,
             watchedAt: Date()
         )
-        if fromPlayback { finishedByPlayback[item.key] = Date() }
         set(item)
     }
-
-    /// Keys the PLAYER marked watched recently → when. Consulted by the Trakt
-    /// push (see `mark(fromPlayback:)`); bounded by age, so it never grows.
-    private var finishedByPlayback: [String: Date] = [:]
 
     func toggleMovie(_ meta: MetaItem) {
         if isWatched(contentID: meta.id) {

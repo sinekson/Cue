@@ -1,16 +1,16 @@
 # Cue
 
 A native tvOS media player for Stremio add-ons, with Nuvio account sync.
-Pre-release (0.9); the player is being replaced.
+Pre-release (0.9).
 
-Requires tvOS 17 or later.
+Requires tvOS 18 or later.
 
 ## Build
 
 Requires Xcode with the tvOS platform and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
 ```bash
-cp Secrets.example.swift Cue/Secrets.swift   # keys are optional
+cp Secrets.example.swift Cue/Secrets.swift   # the Nuvio account's backend
 xcodegen generate
 open Cue.xcodeproj
 ```

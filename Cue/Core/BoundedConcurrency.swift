@@ -1,22 +1,5 @@
 import Foundation
 
-struct DeadlinePassed: Error {}
-
-/// `work`, or `DeadlinePassed` after `seconds` — wall-clock, unlike a
-/// request's own timeout (which only counts silence).
-func withDeadline<T: Sendable>(_ seconds: Double, _ work: @escaping @Sendable () async throws -> T) async throws -> T {
-    try await withThrowingTaskGroup(of: T.self) { group in
-        group.addTask { try await work() }
-        group.addTask {
-            try await Task.sleep(for: .seconds(seconds))
-            throw DeadlinePassed()
-        }
-        defer { group.cancelAll() }
-        guard let first = try await group.next() else { throw DeadlinePassed() }
-        return first
-    }
-}
-
 /// Runs `work` over `items` with at most `limit` tasks in flight, returning the
 /// results in the ORIGINAL order of `items`.
 ///
@@ -69,13 +52,6 @@ enum AddonSweepLimits {
     /// per installed addon.
     static var manifests: Int {
         PerformanceProfile.isLowPower ? 4 : 6
-    }
-    /// Home catalog rows. The heaviest payloads in the app (a catalog page is
-    /// easily 100s of KB) and every result is retained for the whole load.
-    static var catalogs: Int {
-        if PerformanceProfile.isLowPower { return 3 }
-        if PerformanceProfile.isMidPower { return 4 }
-        return 6
     }
     /// Per-title stream sweeps. Higher than the others because the user is
     /// actively waiting on this one and responses are small.

@@ -531,63 +531,6 @@ final class ImageCache: @unchecked Sendable {
         }
     }
 
-    /// Warm the cache for images that will be needed soon (posters in rows
-    /// below the fold). DISK-ONLY: persists the encoded bytes so the first real
-    /// display is a disk hit (no network round-trip), and stops there.
-    ///
-    /// It deliberately does NOT decode or populate memory. The old version
-    /// decoded each prefetched image at the full device cap (1920px on the HD —
-    /// ~9 MB decoded for a poster drawn at ~330px) and inserted it under the
-    /// PLAIN url key, but the display path (`RemoteImage`) only ever reads under
-    /// a budget-bucketed key (`url#<budget>`). So every prefetch decode was both
-    /// far too large AND stored under a key nothing reads — it just churned CPU
-    /// and RAM (a real jetsam risk on the 2 GB box when a Home load prefetched
-    /// 100+ posters) before being evicted, for zero display benefit. The display
-    /// path decodes from this disk cache at its own tight per-card budget.
-    /// The one live prefetch pass. Each Home reload used to spawn ANOTHER
-    /// uncancellable detached task — N reloads stacked N endless download
-    /// loops that kept running during playback.
-    private var prefetchTask: Task<Void, Never>?
-
-    func prefetch(urls: [String]) {
-        var seen = Set<String>()
-        let unique = urls.filter { seen.insert($0).inserted }
-        // Capped on EVERY tier — "all of them" was unbounded on 4K boxes.
-        let limit = PerformanceProfile.isLowPower ? 36 : (PerformanceProfile.isMidPower ? 60 : 96)
-        let candidates = Array(unique.prefix(limit))
-        prefetchTask?.cancel()
-        // Bounded, not one at a time. Serially this warmed up to 96 posters at
-        // roughly 60ms each — about six seconds on a session configured for
-        // twelve connections per host — so the prefetch usually lost its race
-        // against the user and the scroll hit the network anyway. Kept modest so
-        // it cannot starve the posters currently on screen.
-        let window = PerformanceProfile.isLowPower ? 4 : (PerformanceProfile.isMidPower ? 6 : 8)
-        prefetchTask = Task.detached(priority: .utility) { [weak self] in
-            guard let self else { return }
-            await withTaskGroup(of: Void.self) { group in
-                var next = 0
-                func startNext() {
-                    guard next < candidates.count, !Task.isCancelled else { return }
-                    let urlString = candidates[next]
-                    next += 1
-                    group.addTask { [weak self] in
-                        guard !Task.isCancelled, let self,
-                              let url = URL(string: urlString) else { return }
-                        let fileURL = self.fileURL(for: urlString)
-                        if self.fm.fileExists(atPath: fileURL.path) { return }
-                        // Same coalescer as the on-screen path, so a prefetch
-                        // and a visible cell never download the same poster
-                        // twice.
-                        guard let data = try? await self.download(url) else { return }
-                        self.ioQueue.async { self.writeOriginal(data, to: fileURL) }
-                    }
-                }
-                for _ in 0 ..< min(window, candidates.count) { startNext() }
-                while await group.next() != nil { startNext() }
-            }
-        }
-    }
-
     /// Warm a SHORT list of high-priority URLs — the hero backdrops — outside
     /// the row prefetch above.
     ///
@@ -655,31 +598,6 @@ final class ImageCache: @unchecked Sendable {
         return true
     }
 
-    /// On disk as a picture, downloaded if it isn't: true when it is,
-    /// false when the server has none (a 404, or not a picture), nil when
-    /// the network failed (worth asking again later).
-    func fetchPicture(_ value: String) async -> Bool? {
-        if let data = await diskData(for: value), Self.isPicture(data) { return true }
-        guard let url = URL(string: value) else { return false }
-        do {
-            let data = try await download(url)
-            guard Self.isPicture(data) else { return false }
-            let fileURL = fileURL(for: value)
-            ioQueue.async { self.writeOriginal(data, to: fileURL) }
-            return true
-        } catch let error as DownloadError where !error.transient {
-            return false
-        } catch {
-            return nil
-        }
-    }
-
-    static func isPicture(_ data: Data) -> Bool {
-        guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
-              let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else { return false }
-        return (props[kCGImagePropertyPixelWidth] as? Int ?? 0) > 0
-    }
-
     /// Downloaded into the DISK cache only, not decoded (the background
     /// queue further from focus). True when it's on disk.
     @discardableResult
@@ -739,17 +657,6 @@ final class ImageCache: @unchecked Sendable {
                 done.resume()
             }
         }
-    }
-
-    /// As `preload`, from MEMORY or DISK only — never the network (the
-    /// launch: nothing waits for it; what isn't on disk loads as usual).
-    /// True when it's now decoded in memory.
-    @discardableResult
-    func preloadFromDisk(_ value: String, maxDimension: CGFloat? = nil) async -> Bool {
-        let key = RemoteImage.memoryKey(value, maxDimension: maxDimension, maxPixels: nil)
-        if image(for: key) != nil { return true }
-        let budget = RemoteImage.pixelBudget(maxDimension: maxDimension, maxPixels: nil)
-        return await diskImage(for: value, budget: budget, memoryKey: key) != nil
     }
 
     /// Evict oldest files (by mtime) until the directory is under budget.
@@ -1242,7 +1149,6 @@ struct PlaceholderShimmer: UIViewRepresentable {
 struct PosterCard: View {
     @EnvironmentObject private var watched: WatchedStore
     @EnvironmentObject private var progressStore: ProgressStore
-    @EnvironmentObject private var layout: HomeCatalogSettingsStore
     @ObservedObject private var perf = PerformanceSettingsStore.shared
     @Environment(\.isFocused) private var isFocused
 
@@ -1406,31 +1312,8 @@ enum FlatControl {
     static let selected = CueInk.fill(dark: 0.28, light: 0.55)
     static let focus = Color.white
     static let content = CueInk.color(1)
-    static let contentMuted = AppGlass.textMuted
     static let contentOnFocus = Color.black
     static let focusChange: Animation = .easeOut(duration: 0.18)
-}
-
-/// A choice in the page as a pill (filters, tabs, shapes): the flat
-/// control — the selected one on the brighter fill. Put it in a Button's
-/// label; it reads the focus itself.
-struct FlatChip: View {
-    @Environment(\.isFocused) private var isFocused
-    let label: String
-    var selected = false
-
-    var body: some View {
-        Text(label)
-            .font(.system(size: 24, weight: .medium))
-            .lineLimit(1)
-            .padding(.horizontal, 22)
-            .frame(height: 52)
-            .foregroundStyle(isFocused ? FlatControl.contentOnFocus : FlatControl.content)
-            .background(Capsule().fill(isFocused ? FlatControl.focus
-                                       : selected ? FlatControl.selected : FlatControl.rest))
-            .scaleEffect(isFocused ? 1.06 : 1)
-            .animation(FlatControl.focusChange, value: isFocused)
-    }
 }
 
 /// The selection / focus marker on glass (see `AppGlass`).
@@ -1464,15 +1347,6 @@ struct GlassHighlight<S: Shape>: View {
 /// `.glassPillItem(id, in: namespace)`, and close the stack with
 /// `.glassPill(highlight: currentID, in: namespace, focused: …)`.
 enum GlassPill {
-    /// Sizes of a standard control (the top bar). Text on a TV shouldn't go
-    /// below ~23–25 pt (the system's caption sizes); 24 pt semibold in a
-    /// 48 pt item gives a 60 pt pill.
-    static let itemHeight: CGFloat = 48
-    static let textSize: CGFloat = 24
-    static let iconSize: CGFloat = 22
-    static let textPadding: CGFloat = 22
-    /// Between the pill's edge and its items (and their highlight).
-    static let inset: CGFloat = 6
     /// The highlight gliding to another item, and changing with focus.
     static let glide: Animation = .smooth(duration: 0.3)
     static let focusChange: Animation = .easeOut(duration: 0.2)
@@ -1491,31 +1365,6 @@ extension View {
         matchedGeometryEffect(id: id, in: namespace, isSource: true)
     }
 
-    /// Closes a row of `glassPillItem`s into the app's glass pill, with the
-    /// highlight on the item `id` (`inset`: `GlassPill.inset`, less for
-    /// small pills).
-    @MainActor
-    func glassPill<ID: Hashable>(highlight id: ID, in namespace: Namespace.ID, focused: Bool,
-                                 inset: CGFloat = GlassPill.inset) -> some View {
-        glassHighlight(on: id, in: namespace, focused: focused)
-            .padding(inset)
-            // The app's glass surface (see `AppGlass`).
-            .background { Color.clear.liquidGlass(in: Capsule()) }
-    }
-
-    /// Just the gliding highlight behind a row of `glassPillItem`s, without
-    /// the pill around them (for items that are glass themselves, like the
-    /// billboard's dots).
-    @MainActor
-    func glassHighlight<ID: Hashable>(on id: ID, in namespace: Namespace.ID, focused: Bool,
-                                      glass: Bool = true) -> some View {
-        background {
-            GlassHighlight(focused: focused, shape: Capsule(), glass: glass)
-                .matchedGeometryEffect(id: id, in: namespace, isSource: false)
-                .animation(GlassPill.glide, value: id)
-                .animation(GlassPill.focusChange, value: focused)
-        }
-    }
 }
 
 /// Liquid Glass on tvOS 26, translucent material earlier — the one frosted
@@ -1713,7 +1562,6 @@ struct ATVCardCaption: View {
 /// ⏯ straight to the source picker, and the caption easing down while focused
 /// so the grown platter never crowds it. Used by the Home grid and Search.
 struct GridPosterCell: View {
-    @EnvironmentObject private var layout: HomeCatalogSettingsStore
     let item: MetaItem
     let captionWidth: CGFloat
     let onSelect: (MetaItem) -> Void
@@ -1859,16 +1707,7 @@ enum CueFocus {
     /// The default for anything card-shaped: posters, tiles, episode cards,
     /// chips, pills and ordinary buttons.
     static let card: CGFloat = 1.05
-    /// Small circular icon controls — trash, reorder, player transport, keypad
-    /// keys. Small targets need a larger fraction to read as focused at all.
-    static let control: CGFloat = 1.08
-    /// Deliberately-large focus targets: profile avatars and their tiles.
-    static let avatar: CGFloat = 1.12
-    /// Carousel position dots — tiny, so they take the largest scale.
-    static let dot: CGFloat = 1.4
 
-    /// The single curve every focus move settles on, app-wide.
-    static let animation: Animation = FusionFocus.liftAnimation
 }
 
 /// The shared focus lift for a themed card/tile: the theme's own scale, but
@@ -2292,28 +2131,6 @@ struct FusionToastHost: View {
 // MARK: - Shared content-rating lookup
 
 extension View {
-    /// Keep `rating` in sync with the TMDB certification ("TV-MA", "PG-13") for
-    /// the item a hero is showing.
-    ///
-    /// Every hero in the app needed this and each carried its own copy of the
-    /// same `loadContentRating()` — seven of them, differing only in how they
-    /// reached the item. The staleness guard each one hand-rolled ("is this
-    /// still the item I fetched for?") is what `.task(id:)` already does: it
-    /// cancels the in-flight fetch when the id changes, so a slow lookup can't
-    /// land on the next title.
-    ///
-    /// Collections have no certification and are skipped.
-    func contentRating(for item: MetaItem?, into rating: Binding<String?>) -> some View {
-        task(id: item?.id) {
-            guard let item, item.type != "collection" else {
-                rating.wrappedValue = nil
-                return
-            }
-            let value = await TMDBService.contentRating(imdbID: item.id, type: item.type)
-            guard !Task.isCancelled else { return }
-            rating.wrappedValue = value
-        }
-    }
 }
 
 struct WrapRow: Layout {
@@ -2389,11 +2206,6 @@ private final class CostLedger: NSObject, NSCacheDelegate, @unchecked Sendable {
         sum -= copy.cost
         byURL[url]?.removeAll { $0.key == copy.key }
         if byURL[url]?.isEmpty == true { byURL[url] = nil }
-    }
-
-    func copies(of url: String) -> [Copy] {
-        lock.lock(); defer { lock.unlock() }
-        return byURL[url] ?? []
     }
 
     /// Pictures held at more than one size, and those copies' bytes.

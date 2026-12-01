@@ -43,34 +43,14 @@ enum SettingsMetrics {
     static let tallRowHeight: CGFloat = 119
     static let tallRowRadius: CGFloat = 30
     static let tallRowGap: CGFloat = 16
-    /// From a list's last row to the button under it (Apple's Add
-    /// Language…, measured).
-    static let listButtonGap: CGFloat = 29
-    /// A page's title at most this wide, centred ("…" past it).
-    static let titleMaxWidth: CGFloat = 800
     static let rowButtonSize: CGFloat = 66
-    static let rowButtonGap: CGFloat = 51
     static let rowButtonInset: CGFloat = 18
     /// A row's button on the row's own fill: lighter than it.
     static let rowButtonFill = Color.white.opacity(0.16)
-    /// Apple's extra room between a button and the rows only to read under it.
-    static let infoGap: CGFloat = 14
     /// Focused: the platter 4.5 pt larger each side (788 × 74), its content
     /// a little larger (the width's share).
     static let focusScale: CGFloat = 1.012
     static let focusGrowth: CGFloat = 4.5
-    /// The rows' column, on the screen's right: 1060 pt in, 779 wide.
-    static let columnX: CGFloat = 1060
-    static let columnWidth: CGFloat = 779
-    /// On the left, centred 525 in, Apple's picture: a 537 pt square tile
-    /// (Apple's corners), its top 48 below the first row's (Apple's); the
-    /// description under it as Apple's, centred.
-    static let iconCenterX: CGFloat = 525
-    static let iconSize = CGSize(width: 537, height: 537)
-    static let iconRadius: CGFloat = 112
-    static let iconSymbolSize: CGFloat = 180
-    static let iconBelowTop: CGFloat = 48
-    static let descriptionGapBelowIcon: CGFloat = 56
     static let descriptionWidth: CGFloat = 880
     static let descriptionTextSize: CGFloat = 29
     /// The first row's (or section label's) top, whether the page starts
@@ -147,45 +127,9 @@ final class SettingsNav: ObservableObject {
         return true
     }
 
-    /// The category whose pages are in the column (its symbol on the tile);
-    /// set as its page appears, nil with none in the column.
-    @Published var category: SettingsCategory?
-
-    /// Out of the column (Back on its first page) — set by its host.
-    var leave: () -> Void = {}
-
-    /// Back a page, or out when there's none (a page opened as the
-    /// column's first — the gate's profiles).
-    func back() { if !pop() { leave() } }
-}
-
-/// A level's rows between pages, as Apple TV's Settings': into a page the
-/// rows go left and the new ones come from the right; Back the other way.
-/// The old rows fade early, the new ones over the whole move. The title and
-/// description aren't on the page, so they fade in place
-/// (`SettingsPageHeaderKey`).
-struct SettingsPageMove: ViewModifier {
-    @EnvironmentObject private var nav: SettingsNav
-    /// Off to the right (1) or left (-1) going forward; 0: in place.
-    let side: CGFloat
-
-    static let distance: CGFloat = 200
-
-    func body(content: Content) -> some View {
-        content.offset(x: side * Self.distance * (nav.forward ? 1 : -1))
-    }
 }
 
 extension AnyTransition {
-    static var settingsPage: AnyTransition {
-        .asymmetric(
-            insertion: AnyTransition.opacity.animation(.easeInOut(duration: 0.5))
-                .combined(with: .modifier(active: SettingsPageMove(side: 1),
-                                          identity: SettingsPageMove(side: 0))),
-            removal: AnyTransition.opacity.animation(.easeOut(duration: 0.25))
-                .combined(with: .modifier(active: SettingsPageMove(side: -1),
-                                          identity: SettingsPageMove(side: 0))))
-    }
 }
 
 /// The column's rows, for Select on a category: each row reports its name
@@ -739,20 +683,6 @@ struct SettingsRowStyle: ButtonStyle {
     }
 }
 
-/// On / Off: Select flips it.
-struct SettingsToggleRow: View {
-    let title: String
-    var description: String? = nil
-    @Binding var isOn: Bool
-
-    var body: some View {
-        Button { isOn.toggle() } label: {
-            SettingsRowLabel(title: title, value: isOn ? "On" : "Off", description: description)
-        }
-        .settingsRow(id: title)
-    }
-}
-
 /// One option of a `SettingsChoiceRow`.
 struct SettingsOption: Identifiable {
     let id: String
@@ -761,57 +691,6 @@ struct SettingsOption: Identifiable {
     var leading: AnyView? = nil
     /// What picking it means (a choice row says it while it's focused).
     var detail: String? = nil
-}
-
-/// A choice that opens its options as a page in the column (no pop-up):
-/// the current one on the row's right; on the page, one row each, the
-/// current one checked — Select picks it, the page stays (Back goes up).
-struct SettingsOptionsRow: View {
-    @EnvironmentObject private var nav: SettingsNav
-    let title: String
-    var description: String? = nil
-    /// The options page's line under its title, when it's not the row's
-    /// description (a row without one).
-    var pageDescription: String? = nil
-    let options: [SettingsOption]
-    let selection: String
-    let onPick: (String) -> Void
-
-    var body: some View {
-        Button {
-            nav.push(SettingsOptionsPage(title: title, subtitle: pageDescription ?? description ?? "",
-                                         options: options, selection: selection, onPick: onPick))
-        } label: {
-            SettingsRowLabel(title: title, value: options.first { $0.id == selection }?.label,
-                             chevron: true, description: description)
-        }
-        .settingsRow(id: title)
-    }
-}
-
-struct SettingsOptionsPage: View {
-    let title: String
-    let subtitle: String
-    let options: [SettingsOption]
-    @State var selection: String
-    let onPick: (String) -> Void
-
-    var body: some View {
-        SettingsPage(title: title, subtitle: subtitle) {
-            SettingsSection {
-                ForEach(options) { option in
-                    Button {
-                        selection = option.id
-                        onPick(option.id)
-                    } label: {
-                        SettingsRowLabel(title: option.label, checked: option.id == selection,
-                                         leading: option.leading)
-                    }
-                    .settingsRow(id: option.id)
-                }
-            }
-        }
-    }
 }
 
 /// Opens a page in the right column.
@@ -863,7 +742,6 @@ struct SettingsButtonRow: View {
 struct SettingsLook {
     let cards: Bool
     var name: Font { .system(size: cards ? 24 : SettingsMetrics.rowTextSize, weight: .medium) }
-    var value: Font { .system(size: cards ? 24 : SettingsMetrics.valueTextSize) }
     var detail: Font { .system(size: cards ? 24 : SettingsMetrics.descriptionTextSize) }
     var chevron: Font {
         cards ? .system(size: 20, weight: .semibold) : .system(size: SettingsMetrics.rowTextSize, weight: .medium)
@@ -872,7 +750,6 @@ struct SettingsLook {
     var inset: CGFloat { cards ? CardSettingsRow.textInset - CardSettingsRow.plateInset : SettingsMetrics.rowInset }
     /// A round button from the row's end.
     var buttonInset: CGFloat { cards ? 8 : SettingsMetrics.rowButtonInset }
-    var buttonGap: CGFloat { cards ? 16 : SettingsMetrics.rowButtonGap }
     var chevronGap: CGFloat { cards ? 0 : SettingsMetrics.chevronInset }
 }
 
@@ -1171,104 +1048,6 @@ struct ActionListRow: View {
             }
         } : nil)
         .onExitCommand(perform: action.move && moving ? onDrop : nil)
-    }
-}
-
-/// A setting with a few choices, all on its row (Settings 2): its name and
-/// description left, the choices right as pills — the chosen one on the
-/// selected grey, the focused one the pills' white, grown as every pill.
-/// Select picks. The description is the row's at rest, the focused
-/// option's while one is focused, two lines' room always (nothing jumps).
-/// For two or three choices; more open their page (`SettingsOptionsRow`),
-/// On / Off is the row itself.
-struct SettingsChoiceRow: View {
-    @Environment(\.settingsRowFocus) private var columnFocus
-    let id: String
-    let title: String
-    var description: String? = nil
-    let options: [SettingsOption]
-    let selection: String
-    let onPick: (String) -> Void
-
-    /// The option whose pill has focus.
-    private var focusedOption: SettingsOption? {
-        guard let value = columnFocus?.wrappedValue, value.hasPrefix(id + ".") else { return nil }
-        let option = String(value.dropFirst(id.count + 1))
-        return options.first { $0.id == option }
-    }
-
-    /// The chosen one says what it means, until focus moves to another.
-    private var shownDetail: String {
-        focusedOption?.detail ?? options.first { $0.id == selection }?.detail ?? description ?? ""
-    }
-
-    var body: some View {
-        // Coming in, only the chosen pill takes focus (the top bar's way), so
-        // passing through the row keeps its line still.
-        let inRow = focusedOption != nil
-        HStack(spacing: 24) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title)
-                    .font(.system(size: 24, weight: .medium))
-                    .foregroundStyle(CueInk.primary)
-                    .lineLimit(1)
-                Text(shownDetail)
-                    .font(.system(size: 24))
-                    .foregroundStyle(CueInk.body)
-                    .lineLimit(1)
-                    .animation(nil, value: shownDetail)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: 12) {
-                ForEach(options) { option in
-                    ChoicePill(label: option.label, chosen: option.id == selection) { onPick(option.id) }
-                        .modifier(SettingsRowEntry(id: "\(id).\(option.id)"))
-                        .disabled(!inRow && option.id != selection)
-                }
-            }
-        }
-        .padding(.horizontal, CardSettingsRow.textInset - CardSettingsRow.plateInset)
-        .padding(.vertical, 14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .focusSection()
-    }
-
-    private struct ChoicePill: View {
-        let label: String
-        let chosen: Bool
-        let action: () -> Void
-
-        var body: some View {
-            Button(action: action) { Face(label: label, chosen: chosen) }
-                .buttonStyle(SettingsPress(lift: DetailActionButton.detailsFocusScale))
-        }
-
-        private struct Face: View {
-            @Environment(\.isFocused) private var focused
-            let label: String
-            let chosen: Bool
-
-            var body: some View {
-                Text(label)
-                    .font(.system(size: 23, weight: .medium))
-                    .foregroundStyle(focused ? FlatControl.contentOnFocus : chosen ? CueInk.primary : CueInk.secondary)
-                    .padding(.horizontal, 20)
-                    .frame(height: 48)
-                    .background {
-                        // The chosen one on the grey, the others nothing behind
-                        // them (the top bar's tabs).
-                        ZStack {
-                            if chosen { Capsule().fill(FlatControl.selected) }
-                            Capsule().fill(DetailActionButton.focusFill)
-                                .shadow(color: .black.opacity(0.35), radius: 12, y: 6)
-                                .opacity(focused ? 1 : 0)
-                                .animation(focused ? DetailActionButton.open : DetailActionButton.outFade, value: focused)
-                        }
-                    }
-                    .scaleEffect(focused ? DetailActionButton.detailsFocusScale : 1)
-                    .animation(Motion.focus, value: focused)
-            }
-        }
     }
 }
 

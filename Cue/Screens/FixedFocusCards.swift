@@ -961,11 +961,6 @@ enum ContinueMenuAction {
 }
 
 private extension View {
-    /// Into a rect of the screen (top-left origin).
-    func place(_ rect: CGRect, alignment: Alignment = .center) -> some View {
-        frame(width: rect.width, height: rect.height, alignment: alignment)
-            .offset(x: rect.minX, y: rect.minY)
-    }
 }
 
 /// An image view that draws its picture aspect-fit to its LEFT edge (a
@@ -2096,23 +2091,6 @@ enum FixedFocusMotion {
                        animations: animations, completion: completion)
     }
 
-    /// How far `run`'s spring of `duration` has gone at time `t` (0…1):
-    /// 1 − (1 + ωt)·e^(−ωt), ω = 2π / duration.
-    static func progress(_ t: Double, duration: Double) -> Double {
-        let omega = 2 * Double.pi / duration
-        return 1 - (1 + omega * t) * exp(-omega * t)
-    }
-
-    /// When `run`'s spring of `duration` has covered `share` of its way.
-    static func time(at share: Double, duration: Double) -> Double {
-        var low = 0.0, high = duration
-        for _ in 0..<30 {
-            let mid = (low + high) / 2
-            if progress(mid, duration: duration) < share { low = mid } else { high = mid }
-        }
-        return low
-    }
-
     /// Between the billboard and the rows: a row step's own length (Home's
     /// card scrolls as a row; 0.6, a little longer for the longer way,
     /// felt slow).
@@ -2124,10 +2102,6 @@ enum FixedFocusMotion {
         .spring(duration: duration, bounce: 0)
     }
 
-    /// Left/Right, for things moving with the row (the box's drift).
-    static func horizontal(_ animations: @escaping () -> Void, completion: @escaping () -> Void) {
-        run(duration: Motion.moveDuration, animations: animations, completion: { _ in completion() })
-    }
 }
 
 /// A card's badges (`HomeRow.badges(for:)`), top left, a series' status

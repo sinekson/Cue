@@ -8,15 +8,6 @@ enum ServiceKey {
 
     var name: String { self == .tmdb ? "TMDB" : "MDBList" }
 
-    var about: String {
-        switch self {
-        case .tmdb:
-            return "Search, artwork, cast and details for every title."
-        case .mdblist:
-            return "Ratings from IMDb, Rotten Tomatoes, Letterboxd and more."
-        }
-    }
-
     /// Where a key comes from.
     var howTo: String {
         switch self {

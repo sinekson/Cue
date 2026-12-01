@@ -137,28 +137,6 @@ struct WatchProgress: Codable, Identifiable, Hashable {
         return false
     }
 
-    func withFallbackMetadata(_ meta: MetaItem) -> WatchProgress {
-        WatchProgress(
-            id: id,
-            metaID: metaID,
-            type: type,
-            name: Self.shouldReplaceTitle(name, id: metaID) ? meta.name : name,
-            poster: poster ?? meta.poster,
-            background: background ?? meta.background,
-            logo: logo ?? meta.logo,
-            season: season,
-            episode: episode,
-            episodeTitle: episodeTitle,
-            episodeThumbnail: episodeThumbnail,
-            positionSeconds: positionSeconds,
-            durationSeconds: durationSeconds,
-            streamURL: streamURL,
-            streamSignature: streamSignature,
-            updatedAt: updatedAt,
-            syncSource: syncSource,
-            newEpisodeCount: newEpisodeCount
-        )
-    }
 }
 
 @MainActor
@@ -439,9 +417,6 @@ final class ProgressStore: ObservableObject {
     func refreshTopShelf() {
         ContinueWatching.shared.exportTopShelf()
     }
-
-    /// All entries, for a full push to the account backend.
-    func allForSync() -> [WatchProgress] { Array(items.values) }
 
     /// The key the ACCOUNT stores a row under.
     ///

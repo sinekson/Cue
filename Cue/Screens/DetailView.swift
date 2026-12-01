@@ -63,13 +63,6 @@ struct FocusBridgeHost<Value: Hashable, Content: View>: View {
     }
 }
 
-/// Reads the depth for its content alone: only it updates on a change.
-struct RowsDepthReader<Content: View>: View {
-    let model: DetailRowsDepth
-    @ViewBuilder let content: (Int) -> Content
-    var body: some View { content(model.depth) }
-}
-
 @MainActor
 final class DetailViewModel: ObservableObject {
     @Published var meta: MetaItem {
@@ -560,12 +553,6 @@ struct DetailView: View {
     @State private var trailerCover = false
     /// …and the page's text, buttons and shade fading out under it.
     @State private var trailerFull = false
-    /// The billboard's season count ("3 Seasons") when opened from there.
-    /// State, not a plain property: SwiftUI re-creates this view while the
-    /// page is up, and only the FIRST creation still sees the handoff.
-    @State private var billboardSeriesSize: String?
-    /// The backdrop's depth, 0…1 (1 = a step into the title).
-    @State private var depth: CGFloat
     /// The season row opens on the Play target's season, once.
     @State private var seasonAutoPicked = false
 
@@ -606,9 +593,6 @@ struct DetailView: View {
         }
         _viewModel = StateObject(wrappedValue: model)
         _fromBillboard = State(initialValue: fromBillboard)
-        _depth = State(initialValue: 1)
-        _billboardSeriesSize = State(initialValue: fromBillboard
-            ? MainActor.assumeIsolated { ModeSwap.shared.billboardSeriesSize } : nil)
 
         self.onReturnToBillboard = onReturnToBillboard
         self.onSelectItem = onSelectItem
@@ -1307,12 +1291,6 @@ struct DetailView: View {
         onReturnToBillboard?()
     }
 
-    /// The title block's ratings row (nil = none).
-    private var ratingsBadges: AnyView? {
-        FixedFocusBillboardText.ratingsChips(viewModel.mdbRatings, settings: mdblist.settings,
-                                             item: viewModel.meta, onDetails: true)
-    }
-
     /// Play, Library, About; Up: the trailer full screen (`openFullTrailer`).
     /// Its own focus section so Down/Up move cleanly to/from the rows below
     /// instead of the focus engine skipping a row.
@@ -1660,8 +1638,6 @@ struct DetailActionButton: View {
     static let height: CGFloat = 64
     static let focusFill = Color.white
     static let restContent = CueInk.primary
-    /// Inside the capsule, either side (the season buttons).
-    static let textPadding: CGFloat = 22
     /// A labelled button's name alone, either side.
     static let labelPadding: CGFloat = 34
     /// The content: text and icons one size (the ⓘ larger — its circle

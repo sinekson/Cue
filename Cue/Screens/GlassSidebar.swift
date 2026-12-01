@@ -3,14 +3,14 @@ import SwiftUI
 /// The primary navigation destinations. The app keys tab state off these raw
 /// ints in many places, so don't renumber them.
 enum AppTab: Int, CaseIterable, Identifiable {
-    case home, search, library, settings
-    // (4 and 5 were Movies and Series.)
+    case home, search
+    // (2 was Library; 4 and 5 were Movies and Series.)
+    case settings = 3
     case discover = 6, upcoming
     var id: Int { rawValue }
 
     /// The top navigation: Search first, left of Home; Upcoming the
-    /// calendar of your shows. The library is a row
-    /// on Home — its old tab stays reachable only from within the app.
+    /// calendar of your shows.
     static let topBarOrder: [AppTab] = [.search, .home, .discover, .upcoming, .settings]
 
 
@@ -18,7 +18,6 @@ enum AppTab: Int, CaseIterable, Identifiable {
         switch self {
         case .home: return "Home"
         case .search: return "Search"
-        case .library: return "Library"
         case .settings: return "Settings"
         case .discover: return "Discover"
         case .upcoming: return "Upcoming"
@@ -29,7 +28,6 @@ enum AppTab: Int, CaseIterable, Identifiable {
         switch self {
         case .home: return "house.fill"
         case .search: return "magnifyingglass"
-        case .library: return "bookmark.fill"
         case .settings: return "gearshape.fill"
         case .discover: return "safari.fill"
         case .upcoming: return "calendar"

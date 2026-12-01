@@ -1031,8 +1031,6 @@ final class StageTrailer: ObservableObject {
         guard playing, let itemID else { return nil }
         return String(itemID.split(separator: "#", maxSplits: 1).first ?? "")
     }
-    /// One handed over, not yet taken (Back from Details: Home's billboard).
-    static var carrying: Bool { carried != nil }
 
     /// Full screen: the trailer on the picture, if there's one (where it
     /// is), else `item`'s from its start.

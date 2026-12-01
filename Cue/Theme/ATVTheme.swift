@@ -921,16 +921,6 @@ final class BackgroundPicks {
         return await TitleBands.shared.palette(for: entry.url)
     }
 
-    /// A saved one drawn small, in this mode (Settings' list).
-    func preview(_ entry: Entry) async -> UIImage? {
-        let mode = Mode.now
-        guard await draw(entry.url, mode: mode) else { return nil }
-        let file = Self.file(for: entry.url, mode: mode)
-        return await Task.detached(priority: .utility) {
-            UIImage(contentsOfFile: file.path)?.preparingThumbnail(of: CGSize(width: 192, height: 108))
-        }.value
-    }
-
     /// The picture's colours drawn to its file (off the main thread): a
     /// saved one's own, else read from its picture.
     private func draw(_ url: String, mode: Mode) async -> Bool {

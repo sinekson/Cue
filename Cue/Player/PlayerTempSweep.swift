@@ -227,10 +227,6 @@ enum PlayerProbe {
         samplers.append((name, sample))
     }
 
-    @MainActor static func unregister(_ name: String) {
-        samplers.removeAll { $0.name == name }
-    }
-
     /// When the running executable was built: which build is answering.
     static let buildStamp: String = {
         guard let exe = Bundle.main.executableURL,
@@ -532,7 +528,6 @@ enum CueLog {
         var marks: Int { notable.filter { $0.tag == CueLog.markTag }.count }
         var crashed: Bool { notable.contains { $0.tag == "CRASH" || $0.tag == "EXIT" } }
         var hangs: Int { notable.filter { $0.tag == "HANG" }.count }
-        var warnings: Int { notable.filter { $0.tag == "WARN" }.count }
     }
 
     /// Every session with its marks and problems. Reads the files: off main.

@@ -6,10 +6,6 @@ struct CueDropdownOption: Identifiable, Equatable {
     let value: String
     let label: String
     var id: String { value }
-    init(_ value: String, _ label: String? = nil) {
-        self.value = value
-        self.label = label ?? value
-    }
 }
 
 /// A dropdown selector matching the APK's pickers: a focusable trigger card

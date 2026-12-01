@@ -1,13 +1,6 @@
 import SwiftUI
 
 struct FixedFocusRows: UIViewControllerRepresentable {
-    /// A page's rows while its content loads: two unnamed rows of empty
-    /// cards (flat, the card edge) — exactly where the content will be.
-    static let placeholderRows: [HomeRow] = (0..<2).map { row in
-        HomeRow(id: "placeholder-\(row)", title: "", items: (0..<8).map {
-            MetaItem(id: "placeholder-\(row)-\($0)", type: "collection", name: "", poster: nil, background: nil)
-        })
-    }
 
     @EnvironmentObject private var mdblist: MDBListSettingsStore
     let rows: [HomeRow]
@@ -283,7 +276,6 @@ enum FixedFocusMetrics {
     static let height: CGFloat = Spotlight.rowHeight
     static let posterWidth: CGFloat = Spotlight.posterWidth
     static let boxWidth: CGFloat = Spotlight.boxWidth
-    static var pitch: CGFloat { posterWidth + gap }
     /// A landscape card's width at a given height (the box's 16:9).
     static func landscapeWidth(height card: CGFloat) -> CGFloat { card * boxWidth / height }
     /// The row name (the original Home's size): its line, then a small gap
@@ -416,26 +408,6 @@ enum FixedFocusMetrics {
     static let infoGap: CGFloat = 18
     static let factsOffset: CGFloat = 36
     static let factsHeight: CGFloat = 30
-    /// The box (and a grown card) carries its text on the picture, left,
-    /// from the foot up: the facts line, the logo over it, the badges over
-    /// that (as a showcase card). Nothing under the box.
-    static let footPad: CGFloat = 24
-    static let factsGap: CGFloat = 10
-    static func factsFrame(width: CGFloat, height: CGFloat) -> CGRect {
-        CGRect(x: Spotlight.logoInset, y: height - footPad - factsHeight,
-               width: width - 2 * Spotlight.logoInset, height: factsHeight)
-    }
-    static func styleFacts(_ label: UILabel) {
-        label.font = FixedFocusText.infoFont(textSize)
-        label.textColor = CueInk.ui(FixedFocusText.body)
-        label.lineBreakMode = .byTruncatingTail
-    }
-    /// The logo's room, over the facts.
-    static func logoRoom(width: CGFloat, height: CGFloat) -> CGRect {
-        let room = height * 0.26
-        return CGRect(x: Spotlight.logoInset, y: factsFrame(width: width, height: height).minY - factsGap - room,
-                      width: width * 0.5, height: room)
-    }
     static func descriptionText(_ item: MetaItem) -> String? {
         item.description?.replacingOccurrences(of: "\n", with: " ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -3125,9 +3097,6 @@ final class FixedFocusPlaceholder: FixedFocusPulsing {
         return false
     }
 
-    /// While it shows: the picture's not there yet (its edge waits too).
-    var isWaiting: Bool { !isHidden && alpha > 0 }
-
     static func isPlaceholder(_ item: MetaItem?) -> Bool { item?.id.hasPrefix("placeholder-") == true }
 
     override init(frame: CGRect) {
@@ -3555,9 +3524,6 @@ final class FixedFocusLogo: UIImageView {
     }
     /// Called once it's placed (the badges sit over it).
     var onPlace: (() -> Void)?
-    /// Its top as drawn (nil: no picture yet). Bounds and centre: a
-    /// transform (the box's drift) leaves them be.
-    var drawnTop: CGFloat? { image == nil || bounds.height == 0 ? nil : center.y - bounds.height / 2 }
 
     private func place() {
         defer { onPlace?() }
@@ -3607,8 +3573,6 @@ final class FixedFocusRowCell: UICollectionViewCell, UICollectionViewDataSource,
     }
 
 
-    /// Continue Watching: landscape cards (its progress, Select resumes).
-    var isContinue: Bool { controller?.isContinue(rowIndex) == true }
     /// Landscape cards (Continue Watching's, Search's rows).
     var isLandscape: Bool { controller?.isLandscape(rowIndex) == true }
     /// Its box at the posters' size (no wide card).
@@ -4956,14 +4920,6 @@ final class FixedFocusGridLayout: UICollectionViewLayout {
 }
 
 extension UIView {
-    /// A picture of this view as it looks now.
-    @MainActor
-    func picture() -> UIImage? {
-        guard window != nil else { return nil }
-        return UIGraphicsImageRenderer(bounds: bounds).image { _ in
-            drawHierarchy(in: bounds, afterScreenUpdates: false)
-        }
-    }
 }
 
 @MainActor

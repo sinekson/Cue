@@ -2391,13 +2391,6 @@ enum CueRows {
                      version: version, spotlights: spotlights)
     }
 
-    /// A `dayKey` back to its day.
-    static func date(dayKey: String) -> Date? {
-        let parts = dayKey.split(separator: "-").compactMap { Int($0) }
-        guard parts.count == 3 else { return nil }
-        return Calendar.current.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
-    }
-
     /// How much a row is about you: its traits' pull (each condition its
     /// best trait; the mean and the weakest, halved), leaning to films or
     /// shows as you do. `because`: the trait that pulls most.

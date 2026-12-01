@@ -21,35 +21,6 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         }
     }
 
-    var subtitle: String {
-        switch self {
-        case .account: return "Keeps your profiles, add-ons and watch progress in sync across your devices."
-        case .tmdb: return ServiceKey.tmdb.about
-        case .mdblist: return ServiceKey.mdblist.about
-        case .appearance: return "Change how Cue's pages and cards look."
-        case .homeContent: return "Choose what Home shows and how titles behave."
-        case .playback: return "Choose the language titles play in."
-        case .storage: return "See what Cue keeps on this Apple TV and clear it."
-        case .about: return "See Cue's version, privacy and licenses."
-        case .developer: return "Measure the frame rate, inspect playback and keep a log."
-        }
-    }
-
-    /// Its symbol on Settings' tile, on its pages (the categories: the play).
-    var symbol: String {
-        switch self {
-        case .account: return "arrow.trianglehead.2.clockwise.rotate.90"
-        case .tmdb: return "photo.badge.magnifyingglass"
-        case .mdblist: return "hand.thumbsup"
-        case .appearance: return "paintpalette"
-        case .homeContent: return "rectangle.grid.3x1"
-        case .playback: return "playpause"
-        case .storage: return "internaldrive"
-        case .about: return "info.circle"
-        case .developer: return "chevron.left.forwardslash.chevron.right"
-        }
-    }
-
     /// The accounts and keys, in their own section up top.
     static let accounts: [SettingsCategory] = [.account, .tmdb, .mdblist]
 }
@@ -81,55 +52,6 @@ struct SettingsIconTile: View {
                     .foregroundStyle(CuePalette.secondary)
             )
             .frame(width: size, height: size)
-    }
-}
-
-/// A tappable settings row with strong focus, matching the Android SettingsActionRow.
-struct SettingsActionRow: View {
-    @ObservedObject private var perf = PerformanceSettingsStore.shared
-    @Environment(\.isFocused) private var isFocused
-    let title: String
-    var subtitle: String?
-    var value: String?
-    var leadingIcon: String?
-
-    var body: some View {
-        HStack(spacing: CueSpacing.md) {
-            if let leadingIcon {
-                SettingsIconTile(symbol: leadingIcon)
-            }
-            VStack(alignment: .leading, spacing: 5) {
-                Text(title)
-                    .font(.system(size: 25, weight: .semibold))
-                    .foregroundStyle(CuePalette.textPrimary)
-                    .lineLimit(1)
-                if let subtitle, !subtitle.isEmpty {
-                    Text(subtitle)
-                        .font(.system(size: 20))
-                        .foregroundStyle(CuePalette.textSecondary)
-                        .lineSpacing(3)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: 1000, alignment: .leading)
-                }
-            }
-            Spacer(minLength: CueSpacing.lg)
-            if let value, !value.isEmpty {
-                Text(value)
-                    .font(.system(size: 21, weight: .semibold))
-                    .foregroundStyle(CuePalette.secondary)
-            }
-            Image(systemName: "chevron.right")
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(isFocused ? CuePalette.textSecondary : CuePalette.textTertiary)
-        }
-        .padding(.horizontal, CueSpacing.md)
-        .padding(.vertical, CueSpacing.md)
-        .frame(minHeight: 72)
-        .frame(maxWidth: .infinity)
-        .background(SettingsRowBackground(isFocused: isFocused))
-        // Was a spring, so one row type bounced while the value row directly
-        // beneath it eased. One focus response for the whole app.
-        .animation(perf.motion(FusionFocus.liftAnimation), value: isFocused)
     }
 }
 
@@ -564,12 +486,6 @@ final class CardSettingsController: UIViewController {
         let back = cameFrom.popLast() ?? nil
         focus(back ?? below)
         updateCrumbs()
-    }
-
-    /// Off this page, wherever it is (a removed profile, add-on).
-    func close(_ page: UISettingsPage) {
-        guard stack.last === page else { return }
-        close()
     }
 
     // MARK: The wizard's heading, preview and buttons
