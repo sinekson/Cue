@@ -34,8 +34,8 @@ extension PlayerController {
             await self?.learnOriginalLanguage()
             guard !Task.isCancelled, self?.attempt == attempt else { return }
             var options = base
-            options.preferredAudioLanguages = self?.audioLanguages() ?? []
-            options.preferredSubtitleLanguages = self?.subtitleLanguages() ?? []
+            options.preferredAudioLanguages = self?.trackChoice.audioLanguages ?? []
+            options.preferredSubtitleLanguages = self?.trackChoice.subtitleLanguages ?? []
             do {
                 let probe = try await engine.load(url: url, startPosition: resume, options: options)
                 if let self {

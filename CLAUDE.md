@@ -127,7 +127,7 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   `Components.swift` (glass, `GlassPill`, flat controls).
 - `Cue/Player/`: `CuePlayer.swift` (the request, the SwiftUI wrapper),
   `PlayerController.swift` (its state and lifecycle) with `+Links`
-  (starting, failover, fresh searches), `+Tracks`, `+Progress` (saving,
+  (starting, failover, fresh searches), `+Tracks` (applies `TrackChoice`'s picks: the audio and subtitle rules, `TrackChoice.swift`), `+Progress` (saving,
   coming in and going), `+Remote` (presses, scrubbing), `+NextUp` (skip,
   next episode), `+Menus` (Audio, Subtitles, the shelf), `+Screen` (tick,
   overlay, facts, subtitles, HUD); the views `PlayerOverlay`,

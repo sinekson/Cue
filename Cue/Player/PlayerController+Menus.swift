@@ -259,7 +259,7 @@ extension PlayerController {
 
     /// A picture track is drawn as its authors drew it: Style can't reach it.
     func styleDetail(_ active: TrackInfo?) -> String {
-        if let active, Self.pictureCodecs.contains(active.codec) {
+        if let active, TrackChoice.pictureCodecs.contains(active.codec) {
             return "Not used by \(subtitleFormat(active.codec))"
         }
         return SubtitleText.isStandard ? "Default" : "Custom"
@@ -298,7 +298,7 @@ extension PlayerController {
         engine.selectSubtitleTrack(index: track.id)
         PlaybackMemory.update(meta.id) {
             $0.subtitleLanguage = AudioLanguageMatch.language(code: track.language, label: track.name)
-            $0.subtitleForced = Self.isForced(track)
+            $0.subtitleForced = TrackChoice.isForced(track)
         }
     }
 

@@ -121,6 +121,8 @@ final class PlayerController: UIViewController, UIGestureRecognizerDelegate {
     var resumeFloor: Double
     var lastSave = Date.distantPast
     var saves = 0
+    /// Audio picked by hand, or the Atmos switch made: no automatic audio
+    /// pick after it (`preferAtmos`).
     var audioPicked = false
     /// The title's own language (TMDB's, lower case) and its genre, asked once.
     var originalLanguage: String?
@@ -381,8 +383,6 @@ final class PlayerController: UIViewController, UIGestureRecognizerDelegate {
         super.viewWillDisappear(animated)
         teardown()
     }
-
-    static let pictureCodecs: Set<String> = ["hdmv_pgs_subtitle", "pgssub", "dvd_subtitle", "dvb_subtitle"]
 
     var position: Double {
         dryAt ?? max(engine?.currentTime ?? 0, resumeFloor)
