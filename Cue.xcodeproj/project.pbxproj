@@ -84,6 +84,7 @@
 		976B69CA6A82084A26F3B331 /* SourceCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = B881BF05164BA495567DBDBF /* SourceCard.swift */; };
 		97E1E3C1E9EEC4FE32E3710A /* CueTopShelf.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 4E4AA107295EA31FE200B3C4 /* CueTopShelf.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		9FE2C5C6ADF167F08AD68F7C /* CollectionsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0FE905AA7465EECAC02E29C /* CollectionsStore.swift */; };
+		A0FE3DAC0DB4090390186579 /* ProgressSaving.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5D2A145929A8FEE0316A545 /* ProgressSaving.swift */; };
 		A4A7274DE57BBE9281461B90 /* Input.swift in Sources */ = {isa = PBXBuildFile; fileRef = D863BF538AC13D2C6D3AA29E /* Input.swift */; };
 		A4B82B2241836D22CCCD641F /* MDBListService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9079B3619B67247BCA42DF9 /* MDBListService.swift */; };
 		A5173DAE273E085414E009D2 /* TMDBService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E5E1D61330DE6112D14A437 /* TMDBService.swift */; };
@@ -251,6 +252,7 @@
 		B0FE905AA7465EECAC02E29C /* CollectionsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionsStore.swift; sourceTree = "<group>"; };
 		B3B7ABA9987DA7CE0D16D824 /* QRCode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRCode.swift; sourceTree = "<group>"; };
 		B52C2E3B52623EC04CF3CCCD /* Launch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Launch.swift; sourceTree = "<group>"; };
+		B5D2A145929A8FEE0316A545 /* ProgressSaving.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProgressSaving.swift; sourceTree = "<group>"; };
 		B66C5539B27259E329323F29 /* NuvioSyncDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NuvioSyncDiagnostics.swift; sourceTree = "<group>"; };
 		B81F57CEB822A85B96E95575 /* Motion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Motion.swift; sourceTree = "<group>"; };
 		B881BF05164BA495567DBDBF /* SourceCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceCard.swift; sourceTree = "<group>"; };
@@ -421,6 +423,7 @@
 				75873F4550C7B443CEE4D6EE /* PlayerSheet.swift */,
 				3EACF68D973258EB865160C5 /* PlayerTempSweep.swift */,
 				30C905719234CA4FC33B4FC2 /* PlayerTransport.swift */,
+				B5D2A145929A8FEE0316A545 /* ProgressSaving.swift */,
 				7DD44ABC02EA03B3E8389C1D /* Prompts.swift */,
 				B881BF05164BA495567DBDBF /* SourceCard.swift */,
 				7A837B45563833F8846C8AEF /* StreamWatch.swift */,
@@ -715,6 +718,7 @@
 				C2FF788CF68F1FFE5BEECBA3 /* PosterHoldMenu.swift in Sources */,
 				A5C366D41EA38183010915A6 /* ProfileStore.swift in Sources */,
 				2249DAE898CE934F7BF83266 /* ProfilesView.swift in Sources */,
+				A0FE3DAC0DB4090390186579 /* ProgressSaving.swift in Sources */,
 				B612F8D2A6D567BA53009C7F /* ProgressStore.swift in Sources */,
 				96B7EAEA3625F7A34B03B1CD /* Prompts.swift in Sources */,
 				A61540069D44C473DC292C1C /* QRCode.swift in Sources */,

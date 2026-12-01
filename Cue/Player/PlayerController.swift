@@ -26,11 +26,6 @@ final class PlayerController: UIViewController, UIGestureRecognizerDelegate {
     /// ten times a second. A stall stops it here.
     static let subtitleClockReach: CFTimeInterval = 0.25
     static let subtitleDelayStep = 0.25
-    /// Played this long in a session, it counts. Until then nothing is saved,
-    /// so a Start Over keeps its old position.
-    static let countsAfterSeconds: Double = 30
-    /// Worst-case loss if the app dies: periodic saves reach disk this often.
-    static let saveInterval: TimeInterval = 10
     /// Links tried silently after the first, then the source list (two in a
     /// row failing usually share a cause; the list beats a third guess).
     static let maxRetries = 1
@@ -107,13 +102,10 @@ final class PlayerController: UIViewController, UIGestureRecognizerDelegate {
     /// clear, and all there is to see is the stage.
     var revealed = false
     var closing = false
-    /// Time actually played this session, seeks not included.
-    var played: Double = 0
-    var wasPaused = false
+    /// When the position is saved (`ProgressSaving`).
+    var saving: ProgressSaving
     /// Until then a save would stomp the saved position with the clock's zero.
     var resumeFloor: Double
-    var lastSave = Date.distantPast
-    var saves = 0
     /// Audio picked by hand, or the Atmos switch made: no automatic audio
     /// pick after it (`preferAtmos`).
     var audioPicked = false
@@ -210,6 +202,7 @@ final class PlayerController: UIViewController, UIGestureRecognizerDelegate {
         self.onShown = onShown
         self.onClose = onClose
         resumeFloor = request.resumePosition ?? 0
+        saving = ProgressSaving(isDemo: request.isDemo)
         entry = request.entry
         tried = [request.entry.rejectionKey]
         overlay = PlayerOverlay(title: request.meta.name, episode: request.video?.title)
@@ -361,7 +354,7 @@ final class PlayerController: UIViewController, UIGestureRecognizerDelegate {
     }
 
     var counts: Bool {
-        hasPlayed && played >= Self.countsAfterSeconds && !isDemo
+        saving.counts(hasPlayed: hasPlayed)
     }
 
     /// The film's first frame dissolving in over the card's picture.

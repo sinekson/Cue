@@ -6,20 +6,12 @@ import UIKit
 extension PlayerController {
     /// Transient: a publish would redraw Home behind the player.
     func save(_ engine: AetherEngine) {
-        lastSave = Date()
+        saving.saved()
         progress.updateTransient(
             meta: meta, video: video, streamURL: entry.stream.url,
             position: position, duration: engine.duration,
             signature: entry.stream.signature(addonName: entry.addonName)
         )
-    }
-
-    /// To the device every 10 s, to the account on the first save and every 30 s.
-    func saveDuringPlayback(_ engine: AetherEngine) {
-        guard counts, Date().timeIntervalSince(lastSave) > Self.saveInterval else { return }
-        save(engine)
-        saves &+= 1
-        if saves == 1 || saves % 3 == 0 { progress.requestSyncPush() }
     }
 
     /// Pausing or leaving the app: now, to both.
@@ -71,7 +63,7 @@ extension PlayerController {
     func close() {
         guard !closing else { return }
         closing = true
-        note("closed at \(Self.clock(engine?.currentTime ?? 0)), played \(Self.clock(played))")
+        note("closed at \(Self.clock(engine?.currentTime ?? 0)), played \(Self.clock(saving.played))")
         guard revealed else {
             teardown()
             return onClose()

@@ -33,13 +33,14 @@ extension PlayerController {
                 }
                 mountPaused = false
             }
-            if hasPlayed, engine.state == .playing { played += Self.tickInterval }
-            let paused = engine.state == .paused
-            if paused, !wasPaused { saveAndPush() }
-            wasPaused = paused
+            switch saving.tick(seconds: Self.tickInterval, hasPlayed: hasPlayed,
+                               playing: engine.state == .playing, paused: engine.state == .paused) {
+            case .none: break
+            case .device: save(engine)
+            case .deviceAndAccount: saveAndPush()
+            }
             showSubtitle(engine)
             preferAtmos(engine)
-            saveDuringPlayback(engine)
             transport.tick()
             updateOverlay(engine)
             findNext(engine)

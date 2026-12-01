@@ -118,10 +118,7 @@ extension PlayerController {
         resumeFloor = next.resume ?? 0
         tried = [next.entry.rejectionKey]
         hasPlayed = false
-        played = 0
-        wasPaused = false
-        lastSave = .distantPast
-        saves = 0
+        saving.reset()
         audioPicked = false
         transport.reset()
         watch.reset()
