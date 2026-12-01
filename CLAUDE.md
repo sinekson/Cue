@@ -1644,13 +1644,16 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   (Back, another category, a page opened over it, the tab), the row
   dimmed ("Removed", "Deleted when you leave") with Undo / Undo All
   in the button's place (`UISettingsPage.hold`, done in `leave`).
-  UIKit since 2026-11-23 (`CardSettingsController` in `SettingsView.swift`,
-  its parts at the end of `SettingsKit.swift`: `UISettingsPage` builds
+  UIKit since 2026-11-23 (`Cue/Screens/Settings/`: `CardSettingsController`
+  and `UISettingsPage` in `SettingsView.swift`, the categories in
+  `SettingsCategories.swift`, the pages rows open in `SettingsListPages`,
+  `SettingsProfilePages`, `SettingsForYouPages`; the UIKit parts in
+  `UISettingsParts`, `UISettingsRows`, `UISettingsPageView`, the SwiftUI
+  ones in `SettingsKit`: `UISettingsPage` builds
   its sections from what it reads, again on every change, the cards
   keeping each row's view by id): the SwiftUI one dropped below 40 fps
   opening categories. All of it UIKit, the pages rows open too (a stack
-  over the category's page, `CardSettingsController.open`; `UI…Page`
-  classes in `SettingsView.swift`); SwiftUI only for pieces inside rows
+  over the category's page, `CardSettingsController.open`); SwiftUI only for pieces inside rows
   (avatars, logos, the taste's columns, a profile's header, the glass) and
   the screens over everything (sign-in, PIN, add-on from phone). Coming into a choice or action row a focus guide
   over it sends focus to the chosen pill or the nearest button
@@ -1827,6 +1830,19 @@ as its show info was read (45 s of dropped frames after a launch).
 
 ## Open / later
 
+- The refactor, left (started 2026-12-01; each step on its own branch,
+  one concern a file, real types where a part has its own state, the
+  same look and behaviour, checked on the sim): `BillboardPicks.swift`
+  (~2.9k lines: Cue's rows, ratings, taste, IMDb's file), `TMDBBrowseView.swift`
+  (~3k: Discover, Upcoming, anime lookups), `FixedFocusCards.swift`
+  (~2.3k), `DetailView.swift` (~2.2k), `HomeView.swift` (~1.9k); then the
+  player's `TrailerPlayer` (~1.6k), `PlayerTempSweep` (~1.5k: the Log,
+  `Watchdog`, misnamed), `PlayerSheet` (~1.2k). The rows controller's
+  core (focus, scrolling, the large rows' box, the billboard's place) only
+  with a check on the TV. The Nuvio sync last, only when asked.
+  Periphery (`--skip-build --index-store-path`) after each: what it still
+  flags is the collections and Home-row stores kept for the sync, unused
+  parameters, and the vendored YouTubeKit.
 - Quick holds lost (noticed 2026-12-01 on the sim): a hold soon after a
   focus move or a menu closing didn't open the menu. Not reproduced with
   the driver's remote holds (`holdfor:<s>`), nor slower since the rows

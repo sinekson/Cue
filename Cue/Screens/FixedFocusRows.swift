@@ -286,13 +286,11 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
     func isBanner(_ r: Int) -> Bool { shapes.isBanner(row(r)) }
     func isLogo(_ r: Int) -> Bool { shapes.isLogo(row(r)) }
     func isDestination(_ r: Int) -> Bool { shapes.isDestination(row(r)) }
-    func isPlain(_ r: Int) -> Bool { shapes.isPlain(row(r)) }
     func isFeature(_ r: Int) -> Bool { shapes.isFeature(row(r)) }
     func gridColumns(_ r: Int) -> Int { shapes.gridColumns(row(r)) }
     func gridLine(_ r: Int) -> CGFloat { shapes.gridLine(row(r)) }
     func destinationCard(_ r: Int) -> CGSize { shapes.destinationCard(row(r)) }
     func hasCaptions(_ r: Int) -> Bool { shapes.hasCaptions(row(r)) }
-    func captionRoom(_ r: Int) -> CGFloat { shapes.captionRoom(row(r)) }
     func captionsOnCards(_ r: Int) -> Bool { shapes.captionsOnCards(row(r)) }
     func captionBelow(_ r: Int) -> CGFloat { shapes.captionBelow(row(r)) }
     func cardHeight(_ r: Int) -> CGFloat { shapes.cardHeight(row(r)) }
