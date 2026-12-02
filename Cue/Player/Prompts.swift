@@ -102,9 +102,13 @@ struct PlayerSegments {
     var outro: Range<Double>?
 
     static func fetch(meta: MetaItem, video: MetaVideo?) async -> PlayerSegments? {
-        guard let id = ((video?.id ?? meta.id).firstMatch(of: /tt\d{6,}/) ?? meta.id.firstMatch(of: /tt\d{6,}/))
-            .map({ String($0.output) }),
-            var parts = URLComponents(string: "https://api.introdb.app/segments") else { return nil }
+        var resolved = ((video?.id ?? meta.id).firstMatch(of: /tt\d{6,}/) ?? meta.id.firstMatch(of: /tt\d{6,}/))
+            .map { String($0.output) }
+        if resolved == nil, meta.id.hasPrefix("tmdb:"), let number = Int(meta.id.dropFirst("tmdb:".count)) {
+            resolved = await TMDBService.imdbID(tmdbID: number, isMovie: !meta.isSeries)
+        }
+        guard let id = resolved,
+              var parts = URLComponents(string: "https://api.introdb.app/segments") else { return nil }
         parts.queryItems = [URLQueryItem(name: "imdb_id", value: id)]
         if let video {
             guard let season = video.season, let episode = video.episode else { return nil }

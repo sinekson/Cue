@@ -35,7 +35,7 @@ extension PlayerController {
         guard away, !closed, let engine else { return }
         away = false
         // Silent, because a paused load (`autoplay`) draws no picture, even after a seek.
-        mountPaused = hasPlayed
+        mountPaused = mountPaused || hasPlayed
         if mountPaused { engine.volume = 0 }
         transport.dismissed = false
         reload(engine, from: leftAt)
@@ -46,14 +46,15 @@ extension PlayerController {
     /// going on to the next episode is the end, and so is leaving past the
     /// finish point (the credits, the Next Episode card: `finishPoint`).
     func saveFinal(finished: Bool = false) {
-        guard let engine, hasPlayed, !isDemo else { return }
-        let past = engine.duration > 0 && position >= WatchProgress.finishPoint(
-            duration: engine.duration, outro: segments?.outro?.lowerBound, episode: video != nil)
-        let ended = finished || engine.state == .ended || past
-        guard ended || counts else { return }
+        guard let engine, !isDemo, hasPlayed || saving.played > 0 else { return }
+        let duration = engine.duration > 0 ? engine.duration : lastDuration
+        let past = duration > 0 && position >= WatchProgress.finishPoint(
+            duration: duration, outro: segments?.outro?.lowerBound, episode: video != nil)
+        let ended = finished || (hasPlayed && engine.state == .ended) || past
+        guard ended || saving.counts(hasPlayed: true) else { return }
         progress.update(
             meta: meta, video: video, streamURL: entry.stream.url,
-            position: ended ? engine.duration : position, duration: engine.duration,
+            position: ended ? duration : position, duration: duration,
             signature: entry.stream.signature(addonName: entry.addonName),
             finished: ended
         )
@@ -131,7 +132,7 @@ extension PlayerController {
         }
         CATransaction.begin()
         CATransaction.setCompletionBlock { [weak self] in
-            guard let self else { return }
+            guard let self, !self.closed, !self.closing else { return }
             self.surface.layer.mask = nil
             self.arrived()
             self.view.backgroundColor = .black
@@ -160,7 +161,8 @@ extension PlayerController {
     func rise() {
         UIView.animate(withDuration: Motion.presentDuration, delay: 0, options: .curveEaseOut) {
             self.surface.alpha = 1
-        } completion: { _ in
+        } completion: { [weak self] _ in
+            guard let self, !self.closed, !self.closing else { return }
             self.arrived()
             self.view.backgroundColor = .black
             self.onShown()
@@ -182,6 +184,7 @@ extension PlayerController {
         closed = true
         timer?.invalidate()
         timer = nil
+        shelf.details.stopRunning()
         subtitles.stop()
         transport.end()
         transport.stop()

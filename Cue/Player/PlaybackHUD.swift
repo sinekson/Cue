@@ -26,10 +26,12 @@ final class PlaybackHUD: UIView {
     required init?(coder: NSCoder) { fatalError() }
 
     /// Twice a second at most: the player ticks at 5 Hz.
-    func show(_ sections: [Section]) {
+    @discardableResult
+    func show(_ build: () -> [Section]) -> Bool {
         let now = CACurrentMediaTime()
-        guard now - shownAt >= 0.5 || text.attributedText == nil else { return }
+        guard now - shownAt >= 0.5 || text.attributedText == nil else { return false }
         shownAt = now
+        let sections = build()
         let out = NSMutableAttributedString()
         let style = NSMutableParagraphStyle()
         style.tabStops = [NSTextTab(textAlignment: .left, location: Self.labelColumn)]
@@ -58,6 +60,7 @@ final class PlaybackHUD: UIView {
         }
         text.attributedText = out
         setNeedsLayout()
+        return true
     }
 
     override func sizeThatFits(_ size: CGSize) -> CGSize {

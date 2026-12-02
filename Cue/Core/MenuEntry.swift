@@ -708,6 +708,8 @@ final class MenuPanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
         /// Every row keeps room for a check in front (the system menus'
         /// way), so the titles line up, checked or not.
         var checks = true
+        /// Hidden rows included only in width sizing (e.g. stepped value states).
+        var sizingRows: [Row] = []
     }
 
     static let inset: CGFloat = 16
@@ -842,7 +844,7 @@ final class MenuPanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
         heading.text = menu.title
         focusedRow = focus
         let title = menu.title.map { ceil(($0 as NSString).size(withAttributes: [.font: Self.headingFont]).width) + 48 } ?? 0
-        let content = menu.rows.reduce(title) { max($0, MenuPanelRow.width(of: $1, checks: checks)) } + Self.inset * 2
+        let content = (menu.rows + menu.sizingRows).reduce(title) { max($0, MenuPanelRow.width(of: $1, checks: checks)) } + Self.inset * 2
         width = min(max(content, minWidth), maxWidth)
     }
 

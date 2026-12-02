@@ -123,6 +123,7 @@ enum ProbeGate {
             set(false)
             LogServer.shared.stop()
             CueLog.stop()
+            Watchdog.stop()
         }
     }
 }
@@ -787,6 +788,7 @@ enum Watchdog {
     private static let active = Atomic<Bool>(wrappedValue: true)
 
     nonisolated(unsafe) private static var started = false
+    nonisolated(unsafe) private static var observedLifecycle = false
     nonisolated(unsafe) private static var timers: [DispatchSourceTimer] = []
     /// Only on `queue`.
     nonisolated(unsafe) private static var stuckSince: TimeInterval?
@@ -809,6 +811,14 @@ enum Watchdog {
         observeLifecycle()
         MainActor.assumeIsolated { FrameDrops.shared.start() }
         queue.async { CueLog.write("writes", DiskWrites.summary()) }
+    }
+
+    static func stop() {
+        guard started else { return }
+        started = false
+        for timer in timers { timer.cancel() }
+        timers = []
+        MainActor.assumeIsolated { FrameDrops.shared.stop() }
     }
 
     private static func look() {
@@ -866,6 +876,8 @@ enum Watchdog {
     }
 
     private static func observeLifecycle() {
+        guard !observedLifecycle else { return }
+        observedLifecycle = true
         let centre = NotificationCenter.default
         func watch(_ name: Notification.Name, _ label: String, active now: Bool) {
             centre.addObserver(forName: name, object: nil, queue: .main) { _ in
@@ -988,6 +1000,7 @@ final class FrameDrops {
     static let shared = FrameDrops()
 
     private var link: CADisplayLink?
+    private var activeObserver: NSObjectProtocol?
     private var last: CFTimeInterval = 0
     private let frame = 1 / Double(UIScreen.main.maximumFramesPerSecond)
     /// The stretch going on: from its first dropped frame until 0.5 s
@@ -1011,10 +1024,24 @@ final class FrameDrops {
         link.add(to: .main, forMode: .common)
         self.link = link
         // Back from the background, the first interval is the time away.
-        NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification,
-                                               object: nil, queue: .main) { [weak self] _ in
+        activeObserver = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification,
+                                                                object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.last = 0 }
         }
+    }
+
+    func stop() {
+        link?.invalidate()
+        link = nil
+        if let activeObserver {
+            NotificationCenter.default.removeObserver(activeObserver)
+            self.activeObserver = nil
+        }
+        last = 0
+        stretchStart = nil
+        stretchDropped = 0
+        stretchWorst = 0
+        stretchPress = nil
     }
 
     private final class Ticker: NSObject {

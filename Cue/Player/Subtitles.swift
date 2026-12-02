@@ -46,6 +46,8 @@ final class AssTrack {
     private var stopped = false
     private var dirty = false
     private var busy = false
+    private var playing = true
+    private var lastDrawnTime = Double.nan
 
     init(trackID: Int, authored: Bool, header: String, fonts: [FontAttachment], host: UIView, time: @escaping () -> Double) {
         self.trackID = trackID
@@ -174,8 +176,26 @@ final class AssTrack {
             return
         }
         dirty = false
+        busy = true
         renderer.loadTrack(content: builder.script())
-        draw()
+        // `loadTrack` clears `currentFrame` without resetting libass's previous-frame
+        // diff cache, so an unchanged active line returns `.unchanged` (nil) and
+        // vanishes. Rendering at -1 s clears that cache on the serial work queue
+        // before rendering the real timestamp.
+        renderer.loadFrame(offset: -1)
+        let t = time()
+        lastDrawnTime = t
+        renderer.loadFrame(offset: t) { [weak self] frame in
+            DispatchQueue.main.async { self?.show(frame) }
+        }
+    }
+
+    func setPlaying(_ now: Bool, time current: Double) {
+        playing = now
+        link?.isPaused = !now
+        if !now, renderer != nil, !busy, !lastDrawnTime.isFinite || abs(current - lastDrawnTime) > 0.001 {
+            draw()
+        }
     }
 
     private func start() {
@@ -186,6 +206,7 @@ final class AssTrack {
         self.renderer = renderer
         host.insertSubview(picture, at: 0)
         let link = CADisplayLink(target: self, selector: #selector(draw))
+        link.isPaused = !playing
         link.add(to: .main, forMode: .common)
         self.link = link
         load()
@@ -196,7 +217,9 @@ final class AssTrack {
     @objc private func draw() {
         guard !busy, let renderer else { return }
         busy = true
-        renderer.loadFrame(offset: time()) { [weak self] frame in
+        let t = time()
+        lastDrawnTime = t
+        renderer.loadFrame(offset: t) { [weak self] frame in
             DispatchQueue.main.async { self?.show(frame) }
         }
     }
@@ -208,6 +231,7 @@ final class AssTrack {
             picture.image = frame.map { UIImage(cgImage: $0.image) }
         }
         picture.frame = frame?.imageRect ?? .zero
+        if dirty { load() }
     }
 }
 

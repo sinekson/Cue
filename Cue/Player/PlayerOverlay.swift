@@ -329,17 +329,27 @@ final class PlayerOverlay: UIView {
 
     /// What's on disk, a shade over the empty bar.
     func setHeld(_ spans: [ClosedRange<Double>], duration: Double) {
-        guard duration > 0 else { return }
+        guard duration > 0 else {
+            if !heldSpans.isEmpty {
+                heldSpans = []
+                UIView.performWithoutAnimation(placeHeld)
+            }
+            return
+        }
         let clamp = { (t: Double) in CGFloat(min(max(t / duration, 0), 1)) }
         heldSpans = spans.map { (clamp($0.lowerBound), clamp($0.upperBound)) }
         UIView.performWithoutAnimation(placeHeld)
     }
 
-    func update(time: Double, duration: Double, mark: Mark?, waiting: Bool) {
-        move(time: time, duration: duration, mark: mark)
+    func setWaiting(_ waiting: Bool) {
         if waiting != spinner.isAnimating {
             if waiting { spinner.startAnimating() } else { spinner.stopAnimating() }
         }
+    }
+
+    func update(time: Double, duration: Double, mark: Mark?, waiting: Bool) {
+        move(time: time, duration: duration, mark: mark)
+        setWaiting(waiting)
     }
 
     func setShown(_ shown: Bool) {
@@ -358,7 +368,7 @@ final class PlayerOverlay: UIView {
     }
 
     static func clock(_ seconds: Double) -> String {
-        let total = Int(seconds)
+        let total = seconds.isFinite ? Int(max(seconds, 0)) : 0
         let (hours, minutes, rest) = (total / 3600, total % 3600 / 60, total % 60)
         return hours > 0 ? String(format: "%d:%02d:%02d", hours, minutes, rest)
                          : String(format: "%d:%02d", minutes, rest)

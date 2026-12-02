@@ -148,7 +148,22 @@ final class SubtitleStyleMenu {
                                   stays: true, enabled: room && !gone) { [weak self] in self?.saveNew() })
         rows.append(MenuPanel.Row(title: gone ? "Undo Delete" : "Delete", destructive: own && !gone, stays: true,
                                   enabled: own) { [weak self] in self?.toggleDelete() })
-        return MenuPanel.Menu(title: "Manage Styles", rows: rows, checks: false)
+        var sizingRows: [MenuPanel.Row] = [
+            MenuPanel.Row(title: "Colour", value: "Soft White", swatch: .white, step: { _ in }),
+            MenuPanel.Row(title: "Letter Spacing", value: "-1.9 pt", step: { _ in }),
+            MenuPanel.Row(title: "Line Spacing", value: "-10 pt", step: { _ in }),
+            MenuPanel.Row(title: "Outline Width", value: "3.75 pt", step: { _ in }),
+            MenuPanel.Row(title: "Height", value: "400 pt", step: { _ in }),
+        ]
+        for style in styles.all {
+            sizingRows.append(MenuPanel.Row(title: "Style", value: style.name + ", changed", step: { _ in }))
+            sizingRows.append(MenuPanel.Row(title: "Style", value: style.name + ", deleted", step: { _ in }))
+            sizingRows.append(MenuPanel.Row(title: "Update \(style.name)"))
+        }
+        for (label, _) in Self.samples {
+            sizingRows.append(MenuPanel.Row(title: "Sample", value: label, step: { _ in }))
+        }
+        return MenuPanel.Menu(title: "Manage Styles", rows: rows, checks: false, sizingRows: sizingRows)
     }
 
     /// Another style's values and name, any time.
@@ -215,7 +230,10 @@ final class SubtitleStyleMenu {
                 let v = look[keyPath: path]
                 return (v.rounded() == v ? String(format: "%.0f", v) : String(format: "%g", v)) + unit
             }, step: { look, d in
-                look[keyPath: path] = min(range.upperBound, max(range.lowerBound, look[keyPath: path] + step * CGFloat(d)))
+                let raw = look[keyPath: path] + step * CGFloat(d)
+                let snapped = ((raw / step).rounded() * step * 1000).rounded() / 1000
+                let clamped = min(range.upperBound, max(range.lowerBound, snapped))
+                look[keyPath: path] = clamped == 0 ? 0 : clamped
             })
         }
         func whole(_ name: String, _ path: WritableKeyPath<SubtitleLook, Int>, by step: Int,

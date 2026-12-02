@@ -33,10 +33,10 @@ extension PlayerController {
     }
 
     /// The title's picks by hand, made true once the tracks are known.
-    func restorePicks(_ engine: AetherEngine) {
+    func restorePicks(_ engine: AetherEngine) async {
         let choice = trackChoice
         if let audio = choice.restoredAudio(tracks: engine.audioTracks, active: engine.activeAudioTrackIndex) {
-            Task { try? await engine.selectAudioTrack(index: audio) }
+            try? await engine.selectAudioTrack(index: audio)
         }
         if let subtitle = choice.restoredSubtitle(tracks: engine.subtitleTracks,
                                                   active: engine.activeSubtitleTrackIndex) {

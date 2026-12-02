@@ -1089,6 +1089,7 @@ final class PlayerShelf: PlayerSheet, UICollectionViewDataSource, UICollectionVi
     }
 
     private enum Tab: Int { case details, episodes, sources }
+    var showingDetails: Bool { current == Tab.details.rawValue }
 
     /// A little smaller than Details' episode cards (300 tall): three in full
     /// and the next one peeking, and once moved three with slivers.

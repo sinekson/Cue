@@ -38,14 +38,20 @@ extension PlayerController {
             options.preferredSubtitleLanguages = self?.trackChoice.subtitleLanguages ?? []
             do {
                 let probe = try await engine.load(url: url, startPosition: resume, options: options)
-                if let self {
-                    self.note(String(format: "opened in %.1f s · %@ · %@", Date().timeIntervalSince(self.loadStarted),
-                                     engine.playbackBackend.rawValue, engine.videoRoute.rawValue))
+                guard let self, !Task.isCancelled, !self.closed, self.attempt == attempt else {
+                    if self?.closed ?? true { engine.stop() }
+                    return
                 }
-                self?.probe = probe
-                self?.restorePicks(engine)
-                self?.autoSubtitles(engine)
-                self?.loadExternalSubtitles(engine)
+                self.note(String(format: "opened in %.1f s · %@ · %@", Date().timeIntervalSince(self.loadStarted),
+                                 engine.playbackBackend.rawValue, engine.videoRoute.rawValue))
+                self.probe = probe
+                await self.restorePicks(engine)
+                guard !Task.isCancelled, !self.closed, self.attempt == attempt else {
+                    if self.closed { engine.stop() }
+                    return
+                }
+                self.autoSubtitles(engine)
+                self.loadExternalSubtitles(engine)
             } catch is CancellationError {
             } catch {
                 guard self?.attempt == attempt else { return }
@@ -62,7 +68,7 @@ extension PlayerController {
     func loadExternalSubtitles(_ engine: AetherEngine) {
         externalSubtitlesTask?.cancel()
         unknownFormats = []
-        let (meta, video) = (meta, video)
+        let (meta, video, attempt) = (meta, video, attempt)
         externalSubtitlesTask = Task { [weak self] in
             var id = meta.id
             if id.hasPrefix("tmdb:"), let number = Int(id.dropFirst("tmdb:".count)),
@@ -83,17 +89,18 @@ extension PlayerController {
                     }
                 }
                 for await (name, files) in group {
-                    guard !Task.isCancelled else { return }
+                    guard let self, !Task.isCancelled, !self.closed, self.attempt == attempt else { return }
                     for file in files {
                         guard let url = URL(string: file.url) else { continue }
                         let track = engine.addExternalSubtitleTrack(ExternalSubtitleTrack(url: url, name: name, language: file.lang))
                         if !["srt", "ass", "ssa", "vtt", "sup"].contains(url.pathExtension.lowercased()) {
-                            self?.unknownFormats.insert(track.id)
+                            self.unknownFormats.insert(track.id)
                         }
                     }
                     // A pick or full subtitles Auto wanted that the file lacked.
-                    self?.restorePicks(engine)
-                    if engine.activeSubtitleTrackIndex == nil { self?.autoSubtitles(engine) }
+                    await self.restorePicks(engine)
+                    guard !Task.isCancelled, !self.closed, self.attempt == attempt else { return }
+                    if engine.activeSubtitleTrackIndex == nil { self.autoSubtitles(engine) }
                 }
             }
         }
@@ -243,12 +250,11 @@ extension PlayerController {
         transport.end()
         hasPlayed = false
         audioPicked = false
-        if here > 0 {
-            resume = here
-            resumeFloor = here
-        }
+        resume = here > 0 ? here : nil
+        resumeFloor = max(here, 0)
         tried = [entry.rejectionKey]
         loadTask?.cancel()
+        subtitles.resetTrack()
         dropStills()
         engine.stop()
         start()

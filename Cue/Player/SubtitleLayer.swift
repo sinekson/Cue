@@ -58,7 +58,14 @@ final class SubtitleLayer: NSObject {
         didSet {
             guard managing != oldValue else { return }
             UIView.animate(withDuration: Motion.fadeDuration) { self.rising.alpha = self.managing ? 0 : 1 }
-            fit()
+            if sample.alpha > 0 {
+                UIView.animate(withDuration: Motion.presentDuration, delay: 0, usingSpringWithDamping: 1,
+                               initialSpringVelocity: 0, options: [.beginFromCurrentState]) {
+                    self.fit()
+                }
+            } else {
+                fit()
+            }
         }
     }
 
@@ -90,6 +97,7 @@ final class SubtitleLayer: NSObject {
     /// Every frame, a look at whether a cue starts or ends.
     func start() {
         let link = CADisplayLink(target: self, selector: #selector(frame))
+        link.isPaused = true
         link.add(to: .main, forMode: .common)
         self.link = link
     }
@@ -101,13 +109,22 @@ final class SubtitleLayer: NSObject {
         assTrack = nil
     }
 
+    func resetTrack() {
+        assTrack?.stop()
+        assTrack = nil
+        image.image = nil
+        clock = (0, 0, 0)
+        nextEdge = .infinity
+        link?.isPaused = true
+    }
+
     /// Where the foot sits (`rest`, `clear`, or above a prompt or the
     /// shelf), on the controls' spring; hidden while scrubbing.
     func place(floor: CGFloat, hidden: Bool) {
         if floor != self.floor {
             self.floor = floor
-            if managing { UIView.animate(withDuration: Motion.presentDuration, delay: 0, usingSpringWithDamping: 1, initialSpringVelocity: 0) { self.fit() } }
-            UIView.animate(withDuration: Motion.presentDuration, delay: 0, usingSpringWithDamping: 1, initialSpringVelocity: 0) {
+            UIView.animate(withDuration: Motion.presentDuration, delay: 0, usingSpringWithDamping: 1,
+                           initialSpringVelocity: 0, options: [.beginFromCurrentState]) {
                 self.rising.transform = CGAffineTransform(translationX: 0, y: Self.rest - floor)
             }
         }
@@ -154,6 +171,7 @@ final class SubtitleLayer: NSObject {
         let authored = track.map(fileStyling) ?? false
         if let ass = updateAssTrack(engine, track: track, authored: authored) {
             (runs, topRuns) = ass.dialogue(in: engine.subtitleCues, at: time)
+            ass.setPlaying(engine.state == .playing && fixed.alpha > 0, time: time)
         } else {
             // SRT, WebVTT, mov_text: a line the file puts at the top stays
             // there; its colour and bold only with the file's styling on.
@@ -187,14 +205,17 @@ final class SubtitleLayer: NSObject {
 
         let bounds = fixed.bounds
         if let picture {
-            image.image = UIImage(cgImage: picture.cgImage)
+            if image.image?.cgImage !== picture.cgImage {
+                image.image = UIImage(cgImage: picture.cgImage)
+            }
             image.frame = CGRect(
                 x: picture.position.minX * bounds.width, y: picture.position.minY * bounds.height,
                 width: picture.position.width * bounds.width, height: picture.position.height * bounds.height
             )
-        } else {
+        } else if image.image != nil {
             image.image = nil
         }
+        link?.isPaused = !(engine.state == .playing && engine.activeSubtitleTrackIndex != nil && nextEdge.isFinite)
     }
 
     // MARK: Inside
@@ -254,7 +275,7 @@ final class SubtitleLayer: NSObject {
             let size = line.fitted
             let atRest = line === sample && managing
             line.frame = CGRect(x: (bounds.width - size.width) / 2,
-                                y: atRest ? bounds.height - floor - size.height : Self.topInset,
+                                y: atRest ? bounds.height - Self.rest - size.height : Self.topInset,
                                 width: size.width, height: size.height)
         }
     }

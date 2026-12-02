@@ -88,6 +88,7 @@ final class PlayerController: UIViewController, UIGestureRecognizerDelegate {
 
     /// The first frame has played: only then does the clock mean anything.
     var hasPlayed = false
+    var lastDuration: Double = 0
     /// The first frame has come up over the stage. Until then the view is
     /// clear, and all there is to see is the stage.
     var revealed = false
@@ -226,8 +227,13 @@ final class PlayerController: UIViewController, UIGestureRecognizerDelegate {
             guard let self else { return }
             subtitles.sampleRuns = styleMenu.sample
             subtitles.restyle()
+            placeSubtitles()
         }
-        styleMenu.managing = { [weak self] in self?.subtitles.managing = $0 }
+        styleMenu.managing = { [weak self] managing in
+            guard let self else { return }
+            subtitles.managing = managing
+            if let engine { updateOverlay(engine) }
+        }
         styleMenu.fileStyling = { [weak self] in self?.fileStylingChoice() }
         subtitles.fileStyling = { [weak self] in self?.usesFileStyling($0) ?? false }
         for button in buttons {
@@ -317,7 +323,7 @@ final class PlayerController: UIViewController, UIGestureRecognizerDelegate {
     }
 
     static func clock(_ seconds: Double) -> String {
-        let s = Int(max(seconds, 0))
+        let s = seconds.isFinite ? Int(max(seconds, 0)) : 0
         return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
             : String(format: "%d:%02d", s / 60, s % 60)
     }

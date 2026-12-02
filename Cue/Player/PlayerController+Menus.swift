@@ -191,13 +191,14 @@ extension PlayerController {
         engine.audioTracks.enumerated().map { index, track in
             MenuPanel.Row(title: audioTitle(track), detail: audioDetail(track, among: engine.audioTracks), active: track.id == engine.activeAudioTrackIndex,
                           header: index == 0 ? "Audio Track" : nil) { [weak self] in
-                self?.audioPicked = true
-                PlaybackMemory.update(self?.meta.id ?? "") {
+                guard let self else { return }
+                self.audioPicked = true
+                PlaybackMemory.update(self.meta.id) {
                     $0.audioLanguage = AudioLanguageMatch.language(code: track.language, label: track.name)
                 }
                 Task {
                     try? await engine.selectAudioTrack(index: track.id)
-                    self?.autoSubtitles(engine, replacing: true)
+                    self.autoSubtitles(engine, replacing: true)
                 }
             }
         }
@@ -216,7 +217,8 @@ extension PlayerController {
         }
         rows.append(MenuPanel.Row(title: "Off", active: active == nil) { [weak self] in
             engine.clearSubtitle()
-            PlaybackMemory.update(self?.meta.id ?? "") { $0.subtitleLanguage = "off" }
+            guard let self else { return }
+            PlaybackMemory.update(self.meta.id) { $0.subtitleLanguage = "off" }
         })
         if let next {
             rows.append(MenuPanel.Row(title: "Track", detail: subtitleTitle(next), separated: true, page: { [unowned self] in
@@ -237,13 +239,22 @@ extension PlayerController {
         let language = settings.languageCode
         let external = tracks.filter(\.isExternal)
         let preferred = external.filter { AudioLanguageMatch.matches(code: $0.language, label: $0.name, preferred: language) }
+        let preferredIDs = Set(preferred.map(\.id))
         let parts = [("Included", tracks.filter { !$0.isExternal }),
-                     ("External", preferred + external.filter { track in !preferred.contains { $0.id == track.id } })]
+                     ("External", preferred + external.filter { !preferredIDs.contains($0.id) })]
             .filter { !$0.1.isEmpty }
         return parts.enumerated().flatMap { part, entry in
-            entry.1.enumerated().map { index, track in
-                MenuPanel.Row(title: subtitleTitle(track), detail: subtitleDetail(track, among: entry.1), active: track.id == active?.id,
-                              separated: part > 0 && index == 0, header: index == 0 ? entry.0 : nil) { [weak self] in
+            let titles = entry.1.map(subtitleTitle)
+            var counts: [String: Int] = [:]
+            counts.reserveCapacity(entry.1.count)
+            for (index, track) in entry.1.enumerated() {
+                counts["\(titles[index])\0\(track.codec)", default: 0] += 1
+            }
+            return entry.1.enumerated().map { index, track in
+                let title = titles[index]
+                let alike = (counts["\(title)\0\(track.codec)"] ?? 0) > 1
+                return MenuPanel.Row(title: title, detail: subtitleDetail(track, alike: alike), active: track.id == active?.id,
+                                     separated: part > 0 && index == 0, header: index == 0 ? entry.0 : nil) { [weak self] in
                     self?.pickSubtitle(track, engine)
                 }
             }
@@ -252,8 +263,7 @@ extension PlayerController {
 
     /// The format; the add-on, or the file's own title where the list needs it
     /// to tell two tracks apart ("Full" and "Signs & Songs").
-    func subtitleDetail(_ track: TrackInfo, among tracks: [TrackInfo]) -> String? {
-        let alike = tracks.filter { subtitleTitle($0) == subtitleTitle(track) && $0.codec == track.codec }.count > 1
+    func subtitleDetail(_ track: TrackInfo, alike: Bool) -> String? {
         var parts = track.isExternal || alike ? fileTitle(track).map { [$0] } ?? [] : []
         if !unknownFormats.contains(track.id) { parts.append(subtitleFormat(track.codec)) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")

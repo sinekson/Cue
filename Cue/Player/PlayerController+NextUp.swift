@@ -72,6 +72,7 @@ extension PlayerController {
     func promptPressed(_ engine: AetherEngine) {
         switch prompt {
         case .skip(_, let end):
+            if menu == .buttons { setMenu(.none) }
             transport.seek(to: end)
         case .next: playNext()
         case nil: break
@@ -84,6 +85,11 @@ extension PlayerController {
         // Scrubbed to the very end: its link may still be coming.
         if nextUp.isSearching { return }
         guard nextUp.found != nil else { return close() }
+        if shelfOpen || menu == .tracks || transport.isScrubbing {
+            endedAt = nil
+            updatePrompt(engine)
+            return
+        }
         let ended = endedAt ?? Date()
         endedAt = ended
         updatePrompt(engine)
@@ -102,13 +108,25 @@ extension PlayerController {
         transport.end()
         saveFinal(finished: finished)
         loadTask?.cancel()
+        linkSearch?.cancel()
+        linkSearch = nil
+        refreshTask?.cancel()
+        refreshTask = nil
+        shelf.searching = false
+        episodeTask?.cancel()
+        episodeTask = nil
+        restWait?.cancel()
+        restWait = nil
         segmentsTask?.cancel()
         externalSubtitlesTask?.cancel()
+        subtitles.resetTrack()
         dropStills()
         engine?.stop()
 
         meta = next.meta
         subtitles.delay = 0
+        lastSubtitle = nil
+        unknownFormats = []
         video = next.video
         entry = next.entry
         links = next.links
@@ -118,10 +136,12 @@ extension PlayerController {
         resumeFloor = next.resume ?? 0
         tried = [next.entry.rejectionKey]
         hasPlayed = false
+        lastDuration = 0
+        mountPaused = false
         saving.reset()
         audioPicked = false
         transport.reset()
-        watch.reset()
+        watch.reset(clearEarlyEnd: true)
         probe = nil
         segments = nil
         prompt = nil

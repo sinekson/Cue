@@ -8,8 +8,14 @@ extension PlayerController {
         if away { return }
         if let engine {
             if streamLost(engine) { return }
-            if engine.state == .ended { reachedEnd(engine); return }
-            if !hasPlayed {
+            if engine.state == .ended {
+                if !nextUp.isSearching, nextUp.found == nil { findNext(engine) }
+                subtitles.show()
+                updateOverlay(engine)
+                reachedEnd(engine)
+                return
+            }
+            if !hasPlayed, linkSearch == nil {
                 var errored = false
                 if case .error = engine.state { errored = true }
                 if errored || Date().timeIntervalSince(loadStarted) > Self.firstFrameSeconds {
@@ -33,6 +39,7 @@ extension PlayerController {
                 }
                 mountPaused = false
             }
+            if hasPlayed, engine.duration > 0 { lastDuration = engine.duration }
             switch saving.tick(seconds: Self.tickInterval, hasPlayed: hasPlayed,
                                playing: engine.state == .playing, paused: engine.state == .paused) {
             case .none: break
@@ -45,28 +52,30 @@ extension PlayerController {
             updateOverlay(engine)
             findNext(engine)
             updatePrompt(engine)
-            if shelfOpen { showFacts(engine) }
+            if shelfOpen, shelf.showingDetails { showFacts(engine) }
         }
         let showHUD = failure != nil || PerformanceSettingsStore.shared.settings.showPlaybackHUD
         hud.isHidden = !showHUD
         guard showHUD else { return }
-        hud.show(hudSections())
-        let size = hud.sizeThatFits(CGSize(width: 900, height: view.bounds.height - 80))
-        hud.frame = CGRect(x: 60, y: 40, width: size.width, height: size.height)
+        if hud.show({ hudSections() }) {
+            let size = hud.sizeThatFits(CGSize(width: 900, height: view.bounds.height - 80))
+            hud.frame = CGRect(x: 60, y: 40, width: size.width, height: size.height)
+        }
     }
 
     func updateOverlay(_ engine: AetherEngine) {
         let waiting = revealed && (!hasPlayed || episodeTask != nil || watch.dryAt != nil || engine.state == .seeking || engine.isBuffering)
-        overlay.setBarFocused(barHasFocus)
-        overlay.update(
-            time: transport.time, duration: engine.duration,
-            mark: transport.mark, waiting: waiting
-        )
-        let resident = engine.residentRanges
-        overlay.setHeld(resident.isEmpty ? [position...max(position, engine.bufferedPosition)] : resident,
-                        duration: engine.duration)
-        let shown = !shelfOpen && !arriving && (menu != .none || transport.target != nil || revealed && !hasPlayed
+        let shown = !shelfOpen && !arriving && !subtitles.managing && (menu != .none || transport.target != nil || revealed && !hasPlayed
             || transport.wantsShown)
+        let visible = shown || overlay.isShown
+        overlay.setWaiting(waiting)
+        if visible {
+            overlay.setBarFocused(barHasFocus)
+            overlay.move(time: transport.time, duration: engine.duration, mark: transport.mark)
+            let resident = engine.residentRanges
+            overlay.setHeld(resident.isEmpty ? [position...max(position, engine.bufferedPosition)] : resident,
+                            duration: engine.duration)
+        }
         transport.noteShown(shown, byThemselves: menu == .none && !shelfOpen)
         overlay.setShown(shown)
         moveControls()
@@ -240,14 +249,20 @@ extension PlayerController {
     /// Low at rest; above whatever comes up, on the same spring. Gone while
     /// scrubbing: the line belongs to a moment left behind.
     func placeSubtitles() {
-        var floor = overlay.isShown ? SubtitleLayer.clear : SubtitleLayer.rest
+        var floor = overlay.isShown ? max(SubtitleLayer.clear, SubtitleLayer.rest) : SubtitleLayer.rest
         if shelfOpen {
-            floor = PlayerShelf.margin + PlayerShelf.height + 24
+            floor = max(floor, PlayerShelf.margin + PlayerShelf.height + 24)
         } else if promptView.alpha > 0 {
             floor = max(floor, PlayerPrompt.bottom - controlsShift + promptView.bounds.height + 24)
         }
         subtitles.place(floor: floor, hidden: transport.isScrubbing)
     }
+
+    private static let hudStampFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm:ss"
+        return f
+    }()
 
     /// The Playback HUD's sections (Settings → Developer): live numbers only;
     /// what the stream claims is the shelf's Details.
@@ -344,8 +359,7 @@ extension PlayerController {
             Row(label: "App", value: String(format: "%.0f MB · CPU %.0f %%", PlayerProbe.footprintMB(), PlayerProbe.cpuPercent())),
         ]
         if let error = engine.errorInfo { rows.append(Row(label: "Error", value: error.message)) }
-        let stamp = DateFormatter()
-        stamp.dateFormat = "HH:mm:ss"
+        let stamp = Self.hudStampFormatter
         for (index, event) in history.reversed().enumerated() {
             rows.append(Row(label: index == 0 ? "History" : "", value: stamp.string(from: event.at) + "  " + event.text))
         }

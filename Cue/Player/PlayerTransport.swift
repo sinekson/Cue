@@ -74,6 +74,7 @@ import UIKit
     private var runLink: CADisplayLink?
     private(set) var panning = false
     private var panLast: CGFloat = 0
+    private var seekGeneration = 0
 
     init(overlay: PlayerOverlay) {
         self.overlay = overlay
@@ -168,6 +169,7 @@ import UIKit
 
     /// A new title in the same player: nothing of the last one's.
     func reset() {
+        seekGeneration &+= 1
         end()
         landing = nil
     }
@@ -273,11 +275,14 @@ import UIKit
         guard let media, let target else { return }
         end()
         committed()
+        seekGeneration &+= 1
+        let generation = seekGeneration
         landing = target
-        Task {
+        Task { [weak self] in
             await media.seek(to: target)
-            if resume { media.play() }
-            landing = nil
+            guard let self, self.seekGeneration == generation else { return }
+            if resume, !self.isScrubbing { media.play() }
+            self.landing = nil
         }
     }
 
@@ -309,16 +314,20 @@ import UIKit
             let speed = Double(pan.velocity(in: view).x)
             move(to: (target ?? media?.position ?? 0) + Double(x - panLast) * Self.swipeSeconds(speed))
             wake()
-        default:
+        case .ended:
             panning = false
             let speed = Double(pan.velocity(in: view).x)
             glide = speed * Self.swipeSeconds(speed)
             if abs(glide) >= Self.glideStop { startRun() }
+        default:
+            panning = false
+            glide = 0
         }
     }
 
     /// Gone with its owner.
     func stop() {
+        seekGeneration &+= 1
         stopHold()
         stopRun()
     }

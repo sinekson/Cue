@@ -41,9 +41,10 @@ struct StreamWatch {
     private var earlyEnd: Double?
 
     /// A new load: nothing dry, the clock's wait starting now.
-    mutating func reset(now: Date = Date()) {
+    mutating func reset(now: Date = Date(), clearEarlyEnd: Bool = false) {
         dryAt = nil
         clockMoved = now
+        if clearEarlyEnd { earlyEnd = nil }
     }
 
     /// One tick's look at the engine.
