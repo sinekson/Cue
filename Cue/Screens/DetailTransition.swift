@@ -98,7 +98,9 @@ final class DetailTransition {
     static let inOut = CAMediaTimingFunction(name: .easeInEaseOut)
     static let out = CAMediaTimingFunction(name: .easeOut)
 
-    private(set) var busy = false
+    private(set) var busy = false {
+        didSet { DetailsOpen.shared.busy = busy }
+    }
     private var appeared: String?
     /// The picture each opened page shows (Back brings it over it again).
     private var pictures: [String: String] = [:]
@@ -358,7 +360,13 @@ final class DetailTransition {
     /// Back from Details: Details dissolves into the page below — one
     /// crossfade, from the press, its parts quicker (`detailsBack`).
     func close(itemID: String?, pop: @escaping () -> Void) {
-        guard !busy else { pop(); return }
+        guard !busy else {
+            forget(itemID)
+            PageFade.shared.drop(itemID)
+            DetailsOpen.shared.depth = max(0, DetailsOpen.shared.depth - 1)
+            pop()
+            return
+        }
         // THE EXIT (from anywhere, the billboard too): every page's Back
         // (`PageFade`), into the still of the page below at the opening.
         // (No picture brought back into its card.)
@@ -372,7 +380,14 @@ final class DetailTransition {
     /// (`backTime`); `close` shows the page under it, `gone` removes the
     /// layer once the fade is over.
     func closeLayer(itemID: String, close: @escaping () -> Void, gone: @escaping () -> Void) {
-        guard !busy else { close(); gone(); return }
+        guard !busy else {
+            forget(itemID)
+            PageFade.shared.drop(itemID)
+            DetailsOpen.shared.depth = max(0, DetailsOpen.shared.depth - 1)
+            close()
+            gone()
+            return
+        }
         let card = cardCover(itemID)
         // Opened from Home's billboard card, the card still on its title
         // (it never pages while Details is up): back into it.
@@ -1123,4 +1138,5 @@ final class FrameWatch {
 final class DetailsOpen: ObservableObject {
     static let shared = DetailsOpen()
     @Published var depth = 0
+    @Published var busy = false
 }

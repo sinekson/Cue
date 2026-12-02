@@ -923,7 +923,8 @@ enum MainStack {
         var n = 0
         if read == KERN_SUCCESS {
             buffer[n] = UInt(state.__pc) & mask; n += 1
-            buffer[n] = UInt(state.__lr) & mask; n += 1
+            let lr = UInt(state.__lr) & mask
+            if lr != 0 { buffer[n] = lr; n += 1 }
             var fp = UInt(state.__fp)
             while n < depth, fp >= stackLow, fp + 16 <= stackHigh, fp & 7 == 0 {
                 let record = UnsafePointer<UInt>(bitPattern: fp)!
@@ -953,14 +954,14 @@ enum MainStack {
     static func symbolicate(_ stack: [UInt]) -> String {
         stack.enumerated().map { i, address in
             // A return address points past its call: look up the call.
-            let pc = i == 0 ? address : address - 1
+            let pc = (i == 0 || address == 0) ? address : address - 1
             var info = Dl_info()
-            guard dladdr(UnsafeRawPointer(bitPattern: pc), &info) != 0 else {
+            guard pc != 0, dladdr(UnsafeRawPointer(bitPattern: pc), &info) != 0 else {
                 return String(format: "    %2d  ? 0x%lx", i, address)
             }
             let image = info.dli_fname.map { (String(cString: $0) as NSString).lastPathComponent } ?? "?"
             let base = UInt(bitPattern: info.dli_fbase)
-            var name = String(format: "0x%lx", address - base)
+            var name = String(format: "0x%lx", address >= base ? address - base : 0)
             if let symbol = info.dli_sname, String(cString: symbol) != "<redacted>" {
                 var text = String(cString: symbol)
                 if let demangle, let out = demangle(symbol, strlen(symbol), nil, nil, 0) {
@@ -968,7 +969,9 @@ enum MainStack {
                     free(out)
                 }
                 if text.count > 180 { text = String(text.prefix(180)) + "…" }
-                name = text + String(format: " + %lu", address - UInt(bitPattern: info.dli_saddr))
+                let saddr = UInt(bitPattern: info.dli_saddr)
+                let offset = (saddr != 0 && address >= saddr) ? address - saddr : 0
+                name = text + String(format: " + %lu", offset)
             }
             return String(format: "    %2d  %@  %@", i, image, name)
         }.joined(separator: "\n")
@@ -1366,22 +1369,29 @@ enum DiskWrites {
     /// Adds what was written since the last look to today; the bytes added.
     @discardableResult
     static func sample(save force: Bool = false) -> Int64 {
-        lock.lock(); defer { lock.unlock() }
-        loadOnce()
-        guard let now = written() else { return 0 }
-        defer { last = now }
-        let delta = last.map { now >= $0 ? Int64(now - $0) : Int64(now) } ?? Int64(now)
-        if delta > 0 {
-            var entry = days[today()] ?? [0, 0]
-            entry[playing ? 0 : 1] += delta
-            days[today()] = entry
-        }
-        let clock = CACurrentMediaTime()
-        if force || clock - lastSave >= saveEvery {
-            lastSave = clock
-            let kept = days.keys.sorted().suffix(keepDays)
-            days = days.filter { kept.contains($0.key) }
-            UserDefaults.standard.set(["since": since, "days": days], forKey: key)
+        let (delta, snapshot): (Int64, [String: Any]?) = {
+            lock.lock(); defer { lock.unlock() }
+            loadOnce()
+            guard let now = written() else { return (0, nil) }
+            defer { last = now }
+            let delta = last.map { now >= $0 ? Int64(now - $0) : Int64(now) } ?? Int64(now)
+            if delta > 0 {
+                var entry = days[today()] ?? [0, 0]
+                entry[playing ? 0 : 1] += delta
+                days[today()] = entry
+            }
+            let clock = CACurrentMediaTime()
+            var snapshot: [String: Any]?
+            if force || clock - lastSave >= saveEvery {
+                lastSave = clock
+                let kept = days.keys.sorted().suffix(keepDays)
+                days = days.filter { kept.contains($0.key) }
+                snapshot = ["since": since, "days": days]
+            }
+            return (delta, snapshot)
+        }()
+        if let snapshot {
+            UserDefaults.standard.set(snapshot, forKey: key)
         }
         return delta
     }

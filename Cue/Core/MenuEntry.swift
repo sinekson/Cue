@@ -66,7 +66,7 @@ protocol HoldMenuProviding: AnyObject {
 /// presented modally, so focus stays in it; Back or a choice closes it, and
 /// focus is on the card as it goes.
 @MainActor
-final class HoldMenu: NSObject, UIGestureRecognizerDelegate {
+final class HoldMenu: NSObject, UIGestureRecognizerDelegate, ObservableObject {
     /// How much the screen dims behind a hold menu (not the held card, not
     /// behind a dropdown) and behind the source panel.
     /// (Tried: 35 % — heavy under the glass.)
@@ -80,7 +80,7 @@ final class HoldMenu: NSObject, UIGestureRecognizerDelegate {
     private weak var window: UIWindow?
     /// A menu is open: the card it belongs to keeps its focus look (focus
     /// itself is in the menu).
-    private(set) var isOpen = false
+    @Published private(set) var isOpen = false
     /// A direct hold's Select still down: its release isn't a press on
     /// whatever has focus by then (the stage's first link, or Refresh, got
     /// picked by it).

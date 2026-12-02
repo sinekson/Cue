@@ -931,7 +931,7 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
         if featured {
             // The billboard's picture: the title's, drifting on Left/Right.
             rowCell.showStage(item, direction: direction, animated: !rowChanged)
-            if !rowChanged { dipBillboardCard() }
+            if !rowChanged, !paging { dipBillboardCard() }
         }
         if billboardScroll, !featured, rigidRest == nil { sendRowsBelowAway() }
         // Up: the rows sink a whole scroll, with the picture.
@@ -1798,15 +1798,28 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
         page(rowID: rowID, index: (selected[rowID] ?? 0) + step)
     }
 
+    private var paging = false
+
     private func page(rowID: String, index: Int) {
         guard let rowIndex = rows.firstIndex(where: { $0.id == rowID }), isFeatured(rowIndex) else { return }
         let row = rows[rowIndex]
         let old = selected[rowID] ?? 0
         guard row.items.indices.contains(index), index != old else { return }
+        let cell = outer.cellForItem(at: IndexPath(item: rowIndex, section: 0)) as? FixedFocusRowCell
+        if let cell,
+           let focused = UIFocusSystem.focusSystem(for: view)?.focusedItem as? FixedFocusPosterCell,
+           focused.rowCell === cell {
+            cell.jump(to: index)
+            if let target = cell.posterCell(at: index) {
+                paging = true
+                defer { paging = false }
+                requestFocus(view: target)
+                if selected[rowID] == index { return }
+            }
+        }
         selected[rowID] = index
         let item = row.items[index]
         let direction: CGFloat = index > old ? 1 : -1
-        let cell = outer.cellForItem(at: IndexPath(item: rowIndex, section: 0)) as? FixedFocusRowCell
         // Its hidden cards at the title (the way back up lands there).
         cell?.jump(to: index)
         cell?.showStage(item, direction: direction, animated: true)
@@ -2483,7 +2496,13 @@ extension FixedFocusRowsController: HoldMenuProviding {
     func holdMenu(for focused: UIView) -> HoldMenuRequest? {
         let rowIndex: Int, itemIndex: Int
         if let poster = focused as? FixedFocusPosterCell, let rowCell = poster.rowCell {
-            (rowIndex, itemIndex) = (rowCell.rowIndex, poster.itemIndex)
+            let row = rowCell.rowIndex
+            var index = poster.itemIndex
+            if isFeatured(row), rows.indices.contains(row),
+               let shown = selected[rows[row].id], rows[row].items.indices.contains(shown) {
+                index = shown
+            }
+            (rowIndex, itemIndex) = (row, index)
         } else if let tile = focused as? FixedFocusDestinationItem, let rowCell = tile.rowCell {
             (rowIndex, itemIndex) = (rowCell.rowIndex, tile.itemIndex)
         } else {

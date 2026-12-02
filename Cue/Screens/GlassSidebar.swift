@@ -123,6 +123,8 @@ final class TopBar: ObservableObject {
 
     /// The item with focus (a tab's raw value, the profile -1); nil: the page.
     private(set) var focused: Int?
+    /// Whether focus is anywhere in the top bar (without redrawing on moves along it).
+    @Published private(set) var inBar = false
     /// Pages with a way in of their own from the bar, by tab: the view Down
     /// goes to (Discover's sentence), nil for the engine's own move. Through
     /// the bar's guide, in the window: a guide in SwiftUI's page is ignored
@@ -140,6 +142,8 @@ final class TopBar: ObservableObject {
         guard item != focused else { return }
         AppProbe.focus("top bar: " + (item.map { $0 < 0 ? "profile" : RootView.tabName($0) } ?? "page"))
         focused = item
+        let nowInBar = item != nil
+        if inBar != nowInBar { inBar = nowInBar }
     }
 
     /// Focus to an item (Back on a tab's page, the gate closed from the

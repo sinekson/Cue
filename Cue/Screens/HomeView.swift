@@ -947,6 +947,8 @@ struct HomeUIKitView: View {
     /// billboard's own cues (hint, dots) are out.
     /// Details is up over Home (the billboard doesn't page behind it).
     @ObservedObject private var detailsOpen = DetailsOpen.shared
+    @ObservedObject private var holdMenu = HoldMenu.shared
+    @ObservedObject private var topBar = TopBar.shared
     /// This tab's say in `BillboardSight`.
     @State private var sightKey = UUID()
     /// …and its picture has stepped closer (see `StagePictureView`).
@@ -1537,8 +1539,10 @@ extension HomeUIKitView {
         guard let billboard else { return false }
         // It stops at the last title (no wrap back to the first).
         return autoPage && billboard.index < billboard.count - 1
-            && homeScenePhase == .active && active && detailsOpen.depth == 0
-            && !DetailTransition.shared.busy
+            && homeScenePhase == .active && active
+            && detailsOpen.depth == 0 && !detailsOpen.busy
+            && !trailerGate.coverUp && !trailerGate.playerUp
+            && !holdMenu.isOpen && !topBar.inBar
     }
     /// A new episode's or season's pick: that season's trailer (TMDB's
     /// season airing then).
@@ -1585,6 +1589,7 @@ extension HomeUIKitView {
         // their first visit): the billboard is what's there, so show it all —
         // its text, hint and dots — not just its picture.
         .onAppear { primeBillboard(); autoPageDone = false }
+        .onChange(of: active) { _, now in if now { autoPageDone = false } }
         .onChange(of: homeScenePhase) { _, phase in if phase == .active { autoPageDone = false } }
         // Whether this tab's billboard is on screen (or under Details): new
         // picks wait until it isn't.

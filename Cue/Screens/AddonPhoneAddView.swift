@@ -85,11 +85,13 @@ struct AddonPhoneAddView: View {
                 server.pagePrompt = "Change its settings, then — if they give you a new link — paste it here. It replaces this add-on in Cue, keeping its place and name."
                 server.pageButton = "Use this link"
                 server.pageLink = configuring.configureURL.map { ("Open \(configuring.displayName)'s settings", $0) }
+                server.singleURL = true
             }
+            var currentTarget = configuring
             server.onInstall = { url in
                 do {
-                    if let configuring {
-                        try await addonManager.replace(configuring, withManifestURL: url)
+                    if let target = currentTarget {
+                        try await addonManager.replace(target, withManifestURL: url)
                     } else {
                         try await addonManager.install(manifestURL: url)
                     }
@@ -102,6 +104,7 @@ struct AddonPhoneAddView: View {
                         return .success(.init(manifestURL: url, name: url,
                                               logo: nil, description: nil))
                     }
+                    if currentTarget != nil { currentTarget = installed }
                     return .success(.init(manifestURL: url,
                                           name: installed.displayName,
                                           logo: installed.manifest.logo,

@@ -54,6 +54,8 @@ final class AddonImportServer: ObservableObject {
     var pageEmptyMessage = "Enter a manifest URL."
     /// A button above the field (configuring: the add-on's settings page).
     var pageLink: (title: String, url: String)?
+    /// Keep only the first newline-separated URL (e.g. when reconfiguring a single add-on).
+    var singleURL = false
 
     private var listener: NWListener?
     private var connections: [ObjectIdentifier: NWConnection] = [:]
@@ -143,11 +145,11 @@ final class AddonImportServer: ObservableObject {
         var body = page(accepted: accepted, message: nil)
         if request.method == "POST" {
             let raw = Self.formValue("url", in: request.body)
-            let urls = raw
-                .replacingOccurrences(of: ",", with: "\n")
+            let parsed = raw
                 .split(whereSeparator: \.isNewline)
                 .map { $0.trimmingCharacters(in: .whitespaces) }
                 .filter { !$0.isEmpty }
+            let urls = singleURL ? Array(parsed.prefix(1)) : parsed
             var results: [String] = []
             for url in urls {
                 guard let onInstall else { break }

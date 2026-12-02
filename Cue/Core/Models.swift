@@ -677,9 +677,8 @@ struct MetaVideo: Codable, Identifiable, Hashable {
     }
 
     var hasAired: Bool {
-        guard let released else { return true }
-        if let date = ReleaseDateParser.isoFull(released) { return date <= Date() }
-        return true
+        guard let date = airedDate else { return true }
+        return date <= Date()
     }
 
     /// Next Up may point at it: it has aired, or airs within

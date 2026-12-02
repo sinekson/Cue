@@ -317,6 +317,7 @@ struct RootView: View {
         .onReceive(DiscoverPins.shared.showDiscover) {
             let discover = AppTab.discover.rawValue
             visitedTabs.insert(discover)
+            dropRoutes(discoverPath)
             discoverPath = []
             switchTab(to: discover)
             focusTopBar(discover)
@@ -324,6 +325,7 @@ struct RootView: View {
         .onReceive(DiscoverPins.shared.$opening.compactMap { $0 }) { pin in
             let discover = AppTab.discover.rawValue
             visitedTabs.insert(discover)
+            dropRoutes(discoverPath)
             discoverPath = []
             switchTab(to: discover)
             guard let subject = pin.subject else { return focusTopBar(discover) }
@@ -335,6 +337,16 @@ struct RootView: View {
             }
         }
         .task { await buildTabsAhead() }
+    }
+
+    private func dropRoutes(_ routes: [Route]) {
+        for route in routes {
+            if case .detail(let item) = route {
+                DetailTransition.shared.dropped(itemID: item.id)
+            } else {
+                PageFade.shared.drop(route.fadeKey)
+            }
+        }
     }
 
     /// The switch: the old page gone and the new one there in the same
