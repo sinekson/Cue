@@ -499,7 +499,10 @@ private final class YourRowsSettingsPage: UISettingsPage {
 }
 
 final class PlaybackSettingsPage: UISettingsPage {
-    override func setUp() { watch(env.player) }
+    override func setUp() {
+        watch(env.player)
+        watch(SubtitleStyles.shared)
+    }
 
     override func sections() -> [UISettingsSection] {
         let store = env.player
@@ -530,17 +533,6 @@ final class PlaybackSettingsPage: UISettingsPage {
                                    detail: "Every title in the language it was made in."),
                 ],
                 selection: settings.originalAudio.rawValue) { store.settings.originalAudio = PlayerSettings.OriginalAudio(rawValue: $0) ?? .off }),
-            .choice(.init(
-                id: "p.subtitles", title: "Subtitles",
-                options: [
-                    SettingsOption(id: PlayerSettings.Subtitles.off.rawValue, label: "Off",
-                                   detail: "None until you turn them on in the player."),
-                    SettingsOption(id: PlayerSettings.Subtitles.auto.rawValue, label: "Auto",
-                                   detail: "When the audio isn't your language; else only forced ones."),
-                    SettingsOption(id: PlayerSettings.Subtitles.always.rawValue, label: "Always",
-                                   detail: "In your language, whatever the audio."),
-                ],
-                selection: settings.subtitles.rawValue) { store.settings.subtitles = PlayerSettings.Subtitles(rawValue: $0) ?? .auto }),
             // How the sources read, before and while playing (from Appearance, 2026-11-23).
             .choice(.init(
                 id: "p.sources", title: "Source Cards", description: "How links read when you pick a source.",
@@ -554,7 +546,29 @@ final class PlaybackSettingsPage: UISettingsPage {
                     UserDefaults.standard.set($0, forKey: SourceCardStyle.key)
                     self?.changed()
                 }),
-        ])]
+        ]), subtitlesSection(settings, store)]
+    }
+
+    /// When they show, then how they look: Style opens the player's own
+    /// Style menu over a still (`SubtitleStyleScreen`).
+    private func subtitlesSection(_ settings: PlayerSettings, _ store: PlayerSettingsStore) -> UISettingsSection {
+        let styles = SubtitleStyles.shared
+        return UISettingsSection(label: "Subtitles", rows: [
+            .choice(.init(
+                id: "p.subtitles", title: "Subtitles",
+                options: [
+                    SettingsOption(id: PlayerSettings.Subtitles.off.rawValue, label: "Off",
+                                   detail: "None until you turn them on in the player."),
+                    SettingsOption(id: PlayerSettings.Subtitles.auto.rawValue, label: "Auto",
+                                   detail: "When the audio isn't your language; else only forced ones."),
+                    SettingsOption(id: PlayerSettings.Subtitles.always.rawValue, label: "Always",
+                                   detail: "In your language, whatever the audio."),
+                ],
+                selection: settings.subtitles.rawValue) { store.settings.subtitles = PlayerSettings.Subtitles(rawValue: $0) ?? .auto }),
+            .link(.init(id: "p.subtitleStyle", title: "Style", value: styles.current.name) { [weak self] in
+                self?.host.present(SubtitleStyleScreen(), animated: true)
+            }),
+        ])
     }
 }
 
@@ -638,7 +652,9 @@ final class DeveloperSettingsPage: UISettingsPage {
         changed()
     }
 
-    override func setUp() { watch(PerformanceSettingsStore.shared) }
+    override func setUp() {
+        watch(PerformanceSettingsStore.shared)
+    }
 
     override func sections() -> [UISettingsSection] {
         let store = PerformanceSettingsStore.shared

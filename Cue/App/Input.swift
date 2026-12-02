@@ -112,3 +112,24 @@ enum InputHold {
         method_setImplementation(method, imp_implementationWithBlock(wrapped))
     }
 }
+
+extension UIPress {
+    /// The remote's button this press is: its own, or for a keyboard's key
+    /// (the simulator, a Bluetooth keyboard) the one it stands for. A
+    /// screen reading presses itself takes the key here and keeps it: passed
+    /// on unhandled, UIKit makes it an arrow again only for whatever has
+    /// focus, which behind a screen like that is the page under it.
+    var remote: PressType {
+        guard let key else { return type }
+        switch key.keyCode {
+        case .keyboardUpArrow: return .upArrow
+        case .keyboardDownArrow: return .downArrow
+        case .keyboardLeftArrow: return .leftArrow
+        case .keyboardRightArrow: return .rightArrow
+        case .keyboardReturnOrEnter, .keypadEnter: return .select
+        case .keyboardEscape: return .menu
+        case .keyboardSpacebar: return .playPause
+        default: return type
+        }
+    }
+}

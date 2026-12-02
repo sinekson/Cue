@@ -460,7 +460,10 @@ private final class MenuPanelRow: UICollectionViewCell {
     private static let tallHeight: CGFloat = 92
     /// The line's room above a row that starts a new part.
     private static let separation: CGFloat = 20
-    private static let headerHeight: CGFloat = 46
+    /// A part's label: its own room, sitting on the rows under it (a
+    /// label centred in the gap floated between the parts).
+    private static let headerHeight: CGFloat = 40
+    private static let headerFont = UIFont.systemFont(ofSize: 23, weight: .semibold)
     /// The capsule's distance from the row's edges.
     private static let face: CGFloat = 6
     private static let lead: CGFloat = 18
@@ -481,6 +484,10 @@ private final class MenuPanelRow: UICollectionViewCell {
 
     private static let titleFont = UIFont.systemFont(ofSize: 28, weight: .medium)
     private static let detailFont = UIFont.systemFont(ofSize: 24)
+    private static let valueFont = UIFont.monospacedDigitSystemFont(ofSize: 26, weight: .regular)
+    private static let swatchSize: CGFloat = 20
+    /// A chevron either side of a value Left and Right change.
+    private static let stepRoom: CGFloat = 26
 
     /// Where the words start: a check's room (the menu has checks), then the icon.
     private static func textStart(checks: Bool, icon: Bool) -> CGFloat {
@@ -493,8 +500,16 @@ private final class MenuPanelRow: UICollectionViewCell {
             text.map { ceil(($0 as NSString).size(withAttributes: [.font: font]).width) } ?? 0
         }
         let words = max(measure(row.title, titleFont), measure(row.detail, detailFont))
-        let face = textStart(checks: checks, icon: row.icon != nil) + words + trail + (row.page == nil ? 0 : chevronRoom)
-        return max(face + Self.face * 2, measure(row.header, MenuPanel.headingFont) + 48)
+        var value: CGFloat = 0
+        if let text = row.value {
+            value = measure(text, valueFont) + spacing * 2
+            if row.swatch != nil { value += swatchSize + 10 }
+            if row.step != nil { value += stepRoom * 2 }
+        }
+        let start: CGFloat = textStart(checks: checks, icon: row.icon != nil)
+        let chevron: CGFloat = row.page == nil ? 0 : chevronRoom
+        let face: CGFloat = start + words + value + trail + chevron
+        return max(face + Self.face * 2, measure(row.header, headerFont) + 48)
     }
 
     /// What grows with focus; the line and header above it stay put.
@@ -507,8 +522,14 @@ private final class MenuPanelRow: UICollectionViewCell {
     private let chevron = UIImageView()
     private let separator = UIView()
     private let header = UILabel()
+    private let value = UILabel()
+    private let swatch = UIView()
+    private let less = UIImageView()
+    private let more = UIImageView()
     private var checks = true
     private var isDestructive = false
+    private var isEnabled = true
+    private var steps = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -523,10 +544,19 @@ private final class MenuPanelRow: UICollectionViewCell {
         chevron.image = UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 22, weight: .semibold))
         chevron.contentMode = .center
         separator.backgroundColor = UIColor.white.withAlphaComponent(0.2)
-        header.font = MenuPanel.headingFont
+        header.font = Self.headerFont
         header.textColor = CueInk.ui(TextLevel.secondary)
         for sub in [separator, header, face] as [UIView] { contentView.addSubview(sub) }
-        for sub in [platter, check, icon, title, detail, chevron] as [UIView] { face.addSubview(sub) }
+        value.font = Self.valueFont
+        value.textAlignment = .right
+        swatch.layer.cornerRadius = Self.swatchSize / 2
+        swatch.layer.borderWidth = 1
+        swatch.layer.borderColor = UIColor.black.withAlphaComponent(0.25).cgColor
+        let small = UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold)
+        less.image = UIImage(systemName: "chevron.left", withConfiguration: small)
+        more.image = UIImage(systemName: "chevron.right", withConfiguration: small)
+        for arrow in [less, more] { arrow.contentMode = .center }
+        for sub in [platter, check, icon, title, detail, chevron, value, swatch, less, more] as [UIView] { face.addSubview(sub) }
         paint()
     }
 
@@ -552,6 +582,12 @@ private final class MenuPanelRow: UICollectionViewCell {
         separator.isHidden = !row.separated
         header.text = row.header
         header.isHidden = row.header == nil
+        value.text = row.value
+        value.isHidden = row.value == nil
+        swatch.backgroundColor = row.swatch
+        swatch.isHidden = row.swatch == nil
+        steps = row.step != nil
+        isEnabled = row.enabled
         paint()
         setNeedsLayout()
     }
@@ -562,7 +598,8 @@ private final class MenuPanelRow: UICollectionViewCell {
         let inner = contentView.bounds.insetBy(dx: Self.face, dy: 0)
             .inset(by: UIEdgeInsets(top: room, left: 0, bottom: 0, right: 0))
         let start = Self.textStart(checks: checks, icon: !icon.isHidden)
-        header.frame = CGRect(x: 24, y: room - Self.headerHeight, width: inner.width - 36, height: Self.headerHeight)
+        let label = ceil(Self.headerFont.lineHeight)
+        header.frame = CGRect(x: inner.minX + start, y: room - label - 2, width: inner.width - start - 18, height: label)
         separator.frame = CGRect(x: inner.minX + start, y: Self.separation / 2, width: inner.width - start - 18, height: 1)
         face.bounds = CGRect(origin: .zero, size: inner.size)
         face.center = CGPoint(x: inner.midX, y: inner.midY)
@@ -573,7 +610,27 @@ private final class MenuPanelRow: UICollectionViewCell {
         icon.frame = CGRect(x: Self.lead + (checks ? Self.checkWidth + Self.spacing : 0), y: 0,
                             width: Self.iconWidth, height: inner.height)
         chevron.frame = CGRect(x: inner.width - 54, y: 0, width: 28, height: inner.height)
-        let width = inner.width - start - Self.trail - (chevron.isHidden ? 0 : Self.chevronRoom)
+        var end = inner.width - Self.trail + (steps ? 10 : 0) - (chevron.isHidden ? 0 : Self.chevronRoom)
+        if !value.isHidden {
+            if steps {
+                more.frame = CGRect(x: end - Self.stepRoom, y: 0, width: Self.stepRoom, height: inner.height)
+                end -= Self.stepRoom
+            }
+            let words = ceil(value.intrinsicContentSize.width)
+            value.frame = CGRect(x: end - words, y: 0, width: words, height: inner.height)
+            end -= words
+            if !swatch.isHidden {
+                swatch.frame = CGRect(x: end - 10 - Self.swatchSize, y: (inner.height - Self.swatchSize) / 2,
+                                      width: Self.swatchSize, height: Self.swatchSize)
+                end -= 10 + Self.swatchSize
+            }
+            if steps {
+                less.frame = CGRect(x: end - Self.stepRoom, y: 0, width: Self.stepRoom, height: inner.height)
+                end -= Self.stepRoom
+            }
+            end -= Self.spacing
+        }
+        let width = end - start
         if detail.isHidden {
             title.frame = CGRect(x: start, y: 0, width: width, height: inner.height)
         } else {
@@ -584,13 +641,19 @@ private final class MenuPanelRow: UICollectionViewCell {
 
     private func paint() {
         let focused = isFocused
-        let color = isDestructive ? Self.destructive
+        let color = !isEnabled ? UIColor.white.withAlphaComponent(TextLevel.tertiary * 0.6)
+            : isDestructive ? Self.destructive
             : focused ? UIColor.black.withAlphaComponent(0.85) : CueInk.ui(TextLevel.primary)
         title.color = color
+        value.textColor = !isEnabled ? color : focused ? UIColor.black.withAlphaComponent(0.85) : CueInk.ui(TextLevel.secondary)
+        for arrow in [less, more] {
+            arrow.tintColor = UIColor.black.withAlphaComponent(0.55)
+            arrow.alpha = focused && steps ? 1 : 0
+        }
         check.tintColor = color
         icon.tintColor = color
         chevron.tintColor = color
-        detail.color = focused ? UIColor.black.withAlphaComponent(0.6) : CueInk.ui(TextLevel.secondary)
+        detail.color = !isEnabled ? color : focused ? UIColor.black.withAlphaComponent(0.6) : CueInk.ui(TextLevel.secondary)
         platter.alpha = focused ? 1 : 0
         let scale: CGFloat = focused && !isHighlighted ? 1.02 : 1
         face.transform = CGAffineTransform(scaleX: scale, y: scale)
@@ -626,6 +689,15 @@ final class MenuPanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
         /// Stays open on a pick, for a setting.
         var stays = false
         var page: (() -> Menu)?
+        /// A value at the row's end (a colour's swatch before it); with
+        /// `step`, Left and Right change it (-1, +1; held, it runs on), the
+        /// page drawn again.
+        var value: String?
+        var swatch: UIColor?
+        var step: ((Int) -> Void)?
+        /// Greyed and passed over by focus: it doesn't apply now.
+        var enabled = true
+        /// Last, so a trailing closure is the pick.
         var pick: () -> Void = {}
     }
 
@@ -656,6 +728,11 @@ final class MenuPanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
         return UICollectionView(frame: .zero, collectionViewLayout: layout)
     }()
     private let heading = UILabel()
+    /// The list's window: rows scrolled past an end fade out over its last
+    /// 32 pt (under the title they ran on behind it).
+    private let fader = UIView()
+    private let fade = CAGradientLayer()
+    private static let fadeLength: CGFloat = 32
     /// The heading and the list, cut to the glass's shape while a page
     /// turns (`turn`): the rows never show past the glass as it moves.
     private let content = UIView()
@@ -700,7 +777,9 @@ final class MenuPanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
         list.delegate = self
         list.remembersLastFocusedIndexPath = false
         list.register(MenuPanelRow.self, forCellWithReuseIdentifier: "row")
-        content.addSubview(list)
+        fader.addSubview(list)
+        fader.layer.mask = fade
+        content.addSubview(fader)
     }
 
     @available(*, unavailable)
@@ -716,10 +795,38 @@ final class MenuPanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
         // The margins are the list's own insets, not outside it: a focused
         // row grows and casts a shadow, which the list's edge would cut.
         let top = heading.text == nil ? Self.inset : Self.headingClearance
-        list.frame = bounds.inset(by: UIEdgeInsets(top: Self.inset + headingRoom - top, left: Self.inset,
-                                                   bottom: 0, right: Self.inset))
+        fader.frame = bounds.inset(by: UIEdgeInsets(top: Self.inset + headingRoom - top, left: Self.inset,
+                                                    bottom: 0, right: Self.inset))
+        list.frame = fader.bounds
         list.contentInset = UIEdgeInsets(top: top, left: 0, bottom: Self.inset, right: 0)
+        updateFade()
     }
+
+    /// A fade only at an end with rows past it, as strong as there's room
+    /// left to scroll that way, up to its length: it dissolves as the list
+    /// reaches its end with the scroll (switched off there, the first row
+    /// came in faded, then went clear at once).
+    private func updateFade() {
+        let height = fader.bounds.height
+        guard height > Self.fadeLength * 2 else { return }
+        let offset = list.contentOffset.y
+        func strength(_ room: CGFloat) -> CGFloat { min(max(room / Self.fadeLength, 0), 1) }
+        let above = strength(offset + list.contentInset.top)
+        let below = strength(list.contentSize.height + list.contentInset.bottom - offset - height)
+        func end(_ strength: CGFloat) -> CGColor { UIColor.black.withAlphaComponent(1 - strength).cgColor }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        fade.frame = fader.bounds
+        // The list starts a little inside the title's room (a focused row's
+        // growth): that part clear, then the fade.
+        let clear = heading.text == nil ? 0 : Self.headingClearance
+        fade.colors = [end(above), end(above), UIColor.black.cgColor, UIColor.black.cgColor, end(below)]
+        fade.locations = [0, clear / height, (clear + Self.fadeLength) / height,
+                          1 - Self.fadeLength / height, 1].map { NSNumber(value: Double($0)) }
+        CATransaction.commit()
+    }
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) { updateFade() }
 
     private var headingRoom: CGFloat { heading.text == nil ? 0 : Self.headingHeight }
 
@@ -849,7 +956,13 @@ final class MenuPanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
     func indexPathForPreferredFocusedView(in collectionView: UICollectionView) -> IndexPath? {
         // Always an answer: with none, focus stays on the cell where it was,
         // now a different row of the new page.
-        IndexPath(item: focusedRow ?? rows.firstIndex(where: \.active) ?? 0, section: 0)
+        let wanted = focusedRow ?? rows.firstIndex(where: \.active) ?? 0
+        let item = rows.indices.contains(wanted) && rows[wanted].enabled ? wanted : rows.firstIndex(where: \.enabled) ?? 0
+        return IndexPath(item: item, section: 0)
+    }
+
+    func collectionView(_ collectionView: UICollectionView, canFocusItemAt indexPath: IndexPath) -> Bool {
+        rows[indexPath.item].enabled
     }
 
     /// The row focused, so a focus update while it's open (the page under it
@@ -866,14 +979,90 @@ final class MenuPanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
             turn(to: page(), focus: nil)
             return
         }
+        guard row.enabled else { return }
         row.pick()
         guard row.stays else { return picked() }
-        let menu = pages[pages.count - 1].menu()
+        refresh()
+    }
+
+    /// The page drawn again from its maker, after a change it shows (a pick
+    /// that stays, a value stepped, a name typed).
+    func refresh() {
+        guard let page = pages.last else { return }
+        let menu = page.menu()
+        // Rows come or go with the change: the page laid out anew, focus
+        // kept on its row. In place, the visible cells read past the shorter
+        // list: a crash.
+        guard menu.rows.count == rows.count else { return turn(to: menu, focus: focusedRow) }
         rows = menu.rows
         heading.text = menu.title
+        // A value grown past the page's width ("…, changed"): wider in place,
+        // the scroll and focus kept (a page turn took the list to its top,
+        // focus out of sight).
+        let needed = min(rows.reduce(0) { max($0, MenuPanelRow.width(of: $1, checks: checks)) } + Self.inset * 2, maxWidth)
+        if needed > width {
+            width = needed
+            let offset = list.contentOffset
+            UIView.performWithoutAnimation {
+                bounds.size = size
+                layoutIfNeeded()
+                list.collectionViewLayout.invalidateLayout()
+                list.layoutIfNeeded()
+                list.contentOffset = offset
+            }
+        }
         for path in list.indexPathsForVisibleItems {
             (list.cellForItem(at: path) as? MenuPanelRow)?.show(rows[path.item], checks: checks)
         }
+        // A row now greyed (or back) changes where focus may go.
+        if let focused = focusedRow, rows.indices.contains(focused), !rows[focused].enabled {
+            focusedRow = nil
+            setNeedsFocusUpdate()
+        }
+    }
+
+    // MARK: Left and Right on a value
+
+    private var repeating: Timer?
+
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        let type = presses.first?.remote
+        guard type == .leftArrow || type == .rightArrow, let focused = focusedRow,
+              rows.indices.contains(focused), let step = rows[focused].step else {
+            return super.pressesBegan(presses, with: event)
+        }
+        let d = type == .leftArrow ? -1 : 1
+        step(d)
+        refresh()
+        // Held: on by itself after a moment, quicker than presses.
+        repeating?.invalidate()
+        repeating = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.repeating = Timer.scheduledTimer(withTimeInterval: 0.07, repeats: true) { _ in
+                    MainActor.assumeIsolated {
+                        guard let self, let focused = self.focusedRow, self.rows.indices.contains(focused),
+                              let step = self.rows[focused].step else { return }
+                        step(d)
+                        self.refresh()
+                    }
+                }
+            }
+        }
+    }
+
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        stopRepeating()
+        super.pressesEnded(presses, with: event)
+    }
+
+    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        stopRepeating()
+        super.pressesCancelled(presses, with: event)
+    }
+
+    private func stopRepeating() {
+        repeating?.invalidate()
+        repeating = nil
     }
 }
 

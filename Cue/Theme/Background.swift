@@ -784,7 +784,8 @@ final class BackgroundPicks {
         return saved
     }()
     /// Home's titles, from the last deep band.
-    private var pool: [MetaItem] = []
+    /// Home's titles (the Subtitle Lab's pictures too).
+    private(set) var pool: [MetaItem] = []
     private var preparing = false
 
     private func save() {
@@ -1156,6 +1157,107 @@ struct ATVBackground: View {
 
 // MARK: - Background preview (a developer tool)
 
+/// A developer tool's rows on its dark plate (Background Preview): a name and its value a line, the selected one on white
+/// with ‹ › round its value; a long list shows `visible` lines round the
+/// selected one.
+final class TuningRows: UIStackView {
+    /// A row of a name and its value.
+    struct Line: Equatable {
+        let name: String
+        let value: String
+    }
+
+    /// At most this many lines, a window round the selected one.
+    var visible: Int?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        axis = .vertical
+        spacing = 2
+    }
+
+    required init(coder: NSCoder) { fatalError() }
+
+    func show(_ rows: [(name: String, value: String)], selected: Int) {
+        show(rows.map { Line(name: $0.name, value: $0.value) }, selected: selected)
+    }
+
+    /// What each shown view draws: a press remakes only the lines it changed
+    /// (all of them, ~20 with their constraints, cost 60 ms a press).
+    private var drawn: [(line: Line, on: Bool)] = []
+
+    private func show(_ lines: [Line], selected: Int) {
+        let chosen = lines.indices.contains(selected) ? selected : -1
+        var shown = lines.indices
+        if let visible, lines.count > visible {
+            let start = min(max(0, chosen - visible / 2), lines.count - visible)
+            shown = start..<(start + visible)
+        }
+        let wanted = shown.map { (line: lines[$0], on: $0 == chosen) }
+        if wanted.count != drawn.count {
+            arrangedSubviews.forEach { $0.removeFromSuperview() }
+            drawn = []
+        }
+        for (place, want) in wanted.enumerated() {
+            if place < drawn.count {
+                let had = drawn[place]
+                guard had.line != want.line || had.on != want.on else { continue }
+                let old = arrangedSubviews[place]
+                old.removeFromSuperview()
+                insertArrangedSubview(Self.row(want.line.name, want.line.value, on: want.on), at: place)
+                drawn[place] = want
+            } else {
+                addArrangedSubview(Self.row(want.line.name, want.line.value, on: want.on))
+                drawn.append(want)
+            }
+        }
+    }
+
+    /// A row: the name, the value at the end; selected, a white capsule,
+    /// dark words, chevrons either side of the value (Left / Right).
+    private static func row(_ name: String, _ value: String, on: Bool) -> UIView {
+        let line = UIView()
+        line.backgroundColor = on ? .white : .clear
+        line.layer.cornerRadius = 21
+        line.layer.cornerCurve = .continuous
+        line.heightAnchor.constraint(equalToConstant: 42).isActive = true
+        let ink = on ? UIColor.black : UIColor.white.withAlphaComponent(TextLevel.body)
+        let title = UILabel()
+        title.text = name
+        title.font = .systemFont(ofSize: 24, weight: .medium)
+        title.textColor = ink
+        let words = UILabel()
+        words.text = value
+        words.font = .monospacedDigitSystemFont(ofSize: 24, weight: .regular)
+        words.textColor = on ? .black : UIColor.white.withAlphaComponent(TextLevel.secondary)
+        var end: [UIView] = []
+        func chevron(_ symbol: String) -> UIImageView {
+            let view = UIImageView(image: UIImage(systemName: symbol, withConfiguration:
+                UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold)))
+            view.tintColor = UIColor.black.withAlphaComponent(0.55)
+            view.alpha = on ? 1 : 0
+            return view
+        }
+        end.append(chevron("chevron.left"))
+        end.append(words)
+        end.append(chevron("chevron.right"))
+        let value = UIStackView(arrangedSubviews: end)
+        value.spacing = 10
+        value.alignment = .center
+        let pair = UIStackView(arrangedSubviews: [title, value])
+        pair.alignment = .center
+        title.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        pair.translatesAutoresizingMaskIntoConstraints = false
+        line.addSubview(pair)
+        NSLayoutConstraint.activate([
+            pair.leadingAnchor.constraint(equalTo: line.leadingAnchor, constant: 20),
+            pair.trailingAnchor.constraint(equalTo: line.trailingAnchor, constant: -14),
+            pair.centerYAnchor.constraint(equalTo: line.centerYAnchor),
+        ])
+        return line
+    }
+}
+
 /// A title's background alone, full screen, its values changed on the fly
 /// (a card's hold menu, Background Preview): to see what makes a good one.
 /// A dark plate of rows (Up/Down a row, Left/Right its value), Select hides
@@ -1186,7 +1288,7 @@ final class BackgroundPreview: UIViewController {
     private let header = UILabel()
     private let swatches = UIStackView()
     private let source = UIImageView()
-    private let list = UIStackView()
+    private let list = TuningRows()
     private var selected = 0
     private var generation = 0
 
@@ -1294,8 +1396,6 @@ final class BackgroundPreview: UIViewController {
         source.clipsToBounds = true
         source.layer.cornerRadius = 12
         source.layer.cornerCurve = .continuous
-        list.axis = .vertical
-        list.spacing = 2
         let stack = UIStackView(arrangedSubviews: [header, source, swatches, list])
         stack.axis = .vertical
         stack.spacing = 16
@@ -1360,33 +1460,7 @@ final class BackgroundPreview: UIViewController {
     private func drawRows() {
         let rows = rows
         selected = min(selected, rows.count - 1)
-        list.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        for (i, row) in rows.enumerated() {
-            let on = i == selected
-            let line = UIView()
-            line.backgroundColor = on ? UIColor.white : .clear
-            line.layer.cornerRadius = 12
-            line.layer.cornerCurve = .continuous
-            let name = UILabel(), value = UILabel()
-            name.text = row.name
-            name.font = .systemFont(ofSize: 24, weight: .medium)
-            value.text = (on ? "‹  " : "") + row.value(Self.tuning, Self.light) + (on ? "  ›" : "")
-            value.font = .monospacedDigitSystemFont(ofSize: 24, weight: .regular)
-            value.textAlignment = .right
-            let ink = on ? UIColor.black : UIColor.white.withAlphaComponent(TextLevel.body)
-            name.textColor = ink
-            value.textColor = ink
-            let pair = UIStackView(arrangedSubviews: [name, value])
-            pair.translatesAutoresizingMaskIntoConstraints = false
-            line.addSubview(pair)
-            NSLayoutConstraint.activate([
-                pair.leadingAnchor.constraint(equalTo: line.leadingAnchor, constant: 16),
-                pair.trailingAnchor.constraint(equalTo: line.trailingAnchor, constant: -16),
-                pair.topAnchor.constraint(equalTo: line.topAnchor, constant: 5),
-                pair.bottomAnchor.constraint(equalTo: line.bottomAnchor, constant: -5),
-            ])
-            list.addArrangedSubview(line)
-        }
+        list.show(rows.map { ($0.name, $0.value(Self.tuning, Self.light)) }, selected: selected)
     }
 
     /// Drawn off the main thread; a newer change wins.
@@ -1419,7 +1493,8 @@ final class BackgroundPreview: UIViewController {
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         guard let press = presses.first else { return }
         let shown = plate.alpha > 0
-        switch press.type {
+        let type = press.remote
+        switch type {
         case .menu:
             dismiss(animated: false)
         case .select, .playPause:
@@ -1429,14 +1504,14 @@ final class BackgroundPreview: UIViewController {
         case .downArrow where shown:
             selected = min(rows.count - 1, selected + 1); drawRows()
         case .leftArrow, .rightArrow:
-            let d = press.type == .leftArrow ? -1 : 1
+            let d = type == .leftArrow ? -1 : 1
             if shown { change(d) } else {
                 Self.tuning.layout = Self.reshaped(Self.tuning.layout, d)
                 drawRows()
                 render()
             }
         default:
-            super.pressesBegan(presses, with: event)
+            break
         }
     }
 

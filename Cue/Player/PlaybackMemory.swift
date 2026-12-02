@@ -10,6 +10,11 @@ struct TitleMemory: Codable {
     var subtitleLanguage: String?
     /// The forced track of that language ("Signs & Songs"), not the full one.
     var subtitleForced: Bool?
+    /// Subtitles in the file's own styling (`SubtitleStyleMenu`), by who made
+    /// them: a release group ("group:…") or a subtitle add-on ("addon:…");
+    /// the last choice for any source this show hasn't had yet.
+    var fileStyling: [String: Bool]?
+    var fileStylingLast: Bool?
     var updatedAt = Date()
 }
 
@@ -47,6 +52,20 @@ enum PlaybackMemory {
     }
 
     static func memory(for metaID: String) -> TitleMemory? { loadAll()[metaID] }
+
+    /// The file's own styling for this show's subtitles from `source`: what
+    /// was chosen for it, else the show's last choice, else off.
+    static func fileStyling(_ metaID: String, source: String?) -> Bool {
+        guard let memory = memory(for: metaID) else { return false }
+        return source.flatMap { memory.fileStyling?[$0] } ?? memory.fileStylingLast ?? false
+    }
+
+    static func setFileStyling(_ metaID: String, source: String?, _ on: Bool) {
+        update(metaID) {
+            if let source { $0.fileStyling = ($0.fileStyling ?? [:]).merging([source: on]) { $1 } }
+            $0.fileStylingLast = on
+        }
+    }
 
     static func update(_ metaID: String, _ mutate: (inout TitleMemory) -> Void) {
         var all = loadAll()

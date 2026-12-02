@@ -64,6 +64,8 @@ final class PlayerController: UIViewController, UIGestureRecognizerDelegate {
         return menu
     }()
     let shelf = PlayerShelf()
+    /// Subtitles → Style, Settings' too (`SubtitleStyleMenu`).
+    let styleMenu = SubtitleStyleMenu()
     let promptView = PlayerPrompt()
     let hud = PlaybackHUD()
     /// What happened to this session, newest last: the HUD's history, and
@@ -218,6 +220,16 @@ final class PlayerController: UIViewController, UIGestureRecognizerDelegate {
 
         trackList.isHidden = true
         trackList.picked = { [weak self] in self?.setMenu(.none) }
+        styleMenu.panel = trackList
+        styleMenu.keyboard.attach(to: view)
+        styleMenu.restyled = { [weak self] in
+            guard let self else { return }
+            subtitles.sampleRuns = styleMenu.sample
+            subtitles.restyle()
+        }
+        styleMenu.managing = { [weak self] in self?.subtitles.managing = $0 }
+        styleMenu.fileStyling = { [weak self] in self?.fileStylingChoice() }
+        subtitles.fileStyling = { [weak self] in self?.usesFileStyling($0) ?? false }
         for button in buttons {
             button.alpha = 0
             button.addTarget(self, action: #selector(buttonPressed), for: .primaryActionTriggered)
@@ -397,12 +409,6 @@ final class PlayerController: UIViewController, UIGestureRecognizerDelegate {
     override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         transport.endHold(presses)
         super.pressesCancelled(presses, with: event)
-    }
-
-    var subtitleStyleMenu: MenuPanel.Menu {
-        MenuPanel.Menu(title: "Style", rows: SubtitleText.choices.map { choice in
-            MenuPanel.Row(title: choice.title, detail: choice.name, page: { [unowned self] in subtitleChoiceMenu(choice) })
-        })
     }
 
     /// A prompt keeps its claim while the controls are gone, so they come up on it.

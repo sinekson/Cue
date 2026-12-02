@@ -55,12 +55,16 @@ final class UISettingsCard: UIView {
     func set(_ models: [UISettingsRow]) {
         var next: [UISettingsRowView] = []
         var seen: Set<String> = []
+        // A row made anew (its kind or its pills changed) goes into the stack
+        // even when the order stands: it vanished, taking focus with it.
+        var replaced = false
         for model in models {
             let id = model.id
             guard seen.insert(id).inserted else { continue }
             if let view = views[id], view.apply(model) {
                 next.append(view)
             } else {
+                replaced = replaced || views[id] != nil
                 views[id]?.removeFromSuperview()
                 let view = makeSettingsRow(model, compact: compact)
                 views[id] = view
@@ -73,8 +77,8 @@ final class UISettingsCard: UIView {
         }
         let newShape = models.map { ($0.onlyToRead ? "r:" : "a:") + $0.id }
         rows = next
-        guard newShape != shape else { return }
-        let reorder = Set(newShape) == Set(shape)
+        guard newShape != shape || replaced else { return }
+        let reorder = newShape != shape && Set(newShape) == Set(shape)
         shape = newShape
         arrange(models)
         // A row moved (Up and Down while lifted): the rows slide.

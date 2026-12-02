@@ -56,6 +56,8 @@ extension PlayerController {
         promptView.takesFocus = new == .buttons && promptView.alpha > 0
         focusView.takesFocus = new == .none && !shelfOpen
         for button in buttons { button.takesFocus = new == .buttons }
+        // Manage Styles closed with the menu: its deletes done, the lines back.
+        if new != .tracks { styleMenu.leave() }
         if new != .tracks, !trackList.isHidden {
             UIView.animate(withDuration: Motion.fadeDuration) { self.trackList.alpha = 0 } completion: { _ in
                 if self.trackList.alpha == 0 { self.trackList.isHidden = true }
@@ -225,7 +227,7 @@ extension PlayerController {
             }))
         }
         rows.append(MenuPanel.Row(title: "Style", detail: styleDetail(active),
-                                  separated: next == nil, page: { [unowned self] in subtitleStyleMenu }))
+                                  separated: next == nil, page: { [unowned self] in styleMenu.list() }))
         return MenuPanel.Menu(title: "Subtitles", rows: rows)
     }
 
@@ -262,7 +264,32 @@ extension PlayerController {
         if let active, TrackChoice.pictureCodecs.contains(active.codec) {
             return "Not used by \(subtitleFormat(active.codec))"
         }
-        return SubtitleText.isStandard ? "Default" : "Custom"
+        if let active, active.assHeader != nil, usesFileStyling(active) { return "The File's" }
+        let name = SubtitleStyles.shared.current.name
+        return active.map(usesFileStyling) == true ? "\(name), the file's colours" : name
+    }
+
+    /// Who made a track's subtitles, for remembering its styling: the
+    /// add-on for one of theirs, else the link's release group.
+    func subtitleSource(_ track: TrackInfo) -> String? {
+        if track.isExternal { return "addon:\(track.name)" }
+        return entry.facts.group.map { "group:\($0)" }
+    }
+
+    func usesFileStyling(_ track: TrackInfo) -> Bool {
+        PlaybackMemory.fileStyling(meta.id, source: subtitleSource(track))
+    }
+
+    /// The Style menu's File's Styling row, for the track on.
+    func fileStylingChoice() -> SubtitleStyleMenu.FileStyling? {
+        guard let engine, let track = engine.subtitleTracks.first(where: { $0.id == engine.activeSubtitleTrackIndex }) else { return nil }
+        let kind: SubtitleStyleMenu.FileStyling.Kind = TrackChoice.pictureCodecs.contains(track.codec) ? .picture
+            : track.assHeader != nil || engine.sidecarASSHeader != nil ? .ass : .text
+        return .init(kind: kind, on: usesFileStyling(track)) { [weak self] on in
+            guard let self else { return }
+            PlaybackMemory.setFileStyling(meta.id, source: subtitleSource(track), on)
+            subtitles.show()
+        }
     }
 
     func subtitleFormat(_ codec: String) -> String {
@@ -299,16 +326,6 @@ extension PlayerController {
             $0.subtitleLanguage = AudioLanguageMatch.language(code: track.language, label: track.name)
             $0.subtitleForced = TrackChoice.isForced(track)
         }
-    }
-
-    func subtitleChoiceMenu(_ choice: any SubtitleChoice) -> MenuPanel.Menu {
-        MenuPanel.Menu(title: choice.title, rows: choice.names.map { name in
-            MenuPanel.Row(title: name, active: name == choice.name, stays: true) { [weak self] in
-                guard let self else { return }
-                choice.name = name
-                subtitles.restyle()
-            }
-        })
     }
 
     /// The sample line up while Subtitles is in use.

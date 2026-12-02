@@ -28,6 +28,8 @@ final class AssTrack {
     private static let signStyles = ["sign", "song", "kara", "lyric", "romaji", "typeset", "title", "opening", "ending"]
 
     let trackID: Int
+    /// The file's own styling: every line to libass, dialogue too.
+    let authored: Bool
     private let builder: ASSScriptBuilder
     private let styles: [String: Style]
     private let fonts: [FontAttachment]
@@ -45,8 +47,9 @@ final class AssTrack {
     private var dirty = false
     private var busy = false
 
-    init(trackID: Int, header: String, fonts: [FontAttachment], host: UIView, time: @escaping () -> Double) {
+    init(trackID: Int, authored: Bool, header: String, fonts: [FontAttachment], host: UIView, time: @escaping () -> Double) {
         self.trackID = trackID
+        self.authored = authored
         self.fonts = fonts
         self.host = host
         self.time = time
@@ -91,7 +94,7 @@ final class AssTrack {
             guard fields.count == 9 else { continue }
             let name = fields[2].replacingOccurrences(of: "*", with: "")
             let text = String(fields[8])
-            if Self.isSign(style: name, effect: fields[7], text: text) {
+            if authored || Self.isSign(style: name, effect: fields[7], text: text) {
                 if builder.add(rawEventText: String(event), start: cue.startTime, end: cue.endTime) { dirty = true }
             } else {
                 let line = Self.dialogue(text, style: styles[name] ?? Style())
@@ -208,110 +211,32 @@ final class AssTrack {
     }
 }
 
-/// One setting of a subtitle's look, under Style: a few named options, the
-/// viewer's own, kept across launches.
-protocol SubtitleChoice: AnyObject {
-    var title: String { get }
-    var names: [String] { get }
-    var name: String { get set }
-    var isStandard: Bool { get }
-}
-
-final class SubtitleOption<Value>: SubtitleChoice {
-    let title: String
-    private let key: String
-    private let options: [(name: String, value: Value)]
-    private let standard: String
-
-    init(_ title: String, key: String, standard: String, _ options: [(name: String, value: Value)]) {
-        self.title = title
-        self.key = "cue.subtitle." + key
-        self.standard = standard
-        self.options = options
-    }
-
-    var names: [String] { options.map(\.name) }
-
-    var name: String {
-        get {
-            let saved = UserDefaults.standard.string(forKey: key)
-            return names.contains { $0 == saved } ? saved ?? standard : standard
-        }
-        set { UserDefaults.standard.set(newValue, forKey: key) }
-    }
-
-    var isStandard: Bool { name == standard }
-
-    var value: Value {
-        let name = name
-        return options.first { $0.name == name }?.value ?? options[0].value
-    }
-}
-
-/// A subtitle's text: a solid edge drawn under the fill so the letters keep
-/// their weight, a bar behind each line if asked for. The colours are content,
-/// not interface. Dialogue only: signs stay as drawn.
+/// A subtitle's text in the style's look (`SubtitleStyles.look`): a
+/// solid edge drawn under the fill so the letters keep their weight, a
+/// shadow and a bar behind each line if the look has them. The colours are
+/// content, not interface. Dialogue only: signs stay as drawn.
 final class SubtitleText: UIView {
     struct Run: Equatable {
         let text: String
         let italic: Bool
+        /// The file's own colour and bold, kept only with its styling on.
+        var color: UIColor? = nil
+        var bold = false
     }
 
-    private static let face = SubtitleOption("Font", key: "font", standard: "SF Pro", [
-        ("SF Pro", false), ("Inter", true)
-    ])
-    /// With Inter's name for each.
-    private static let weight = SubtitleOption("Weight", key: "weight", standard: "Medium", [
-        ("Regular", (UIFont.Weight.regular, "Regular")), ("Medium", (.medium, "Medium")),
-        ("Semibold", (.semibold, "SemiBold")), ("Bold", (.bold, "Bold"))
-    ])
-    private static let size = SubtitleOption<CGFloat>("Size", key: "size", standard: "Medium", [
-        ("Small", 40), ("Medium", 48), ("Large", 56), ("Largest", 64)
-    ])
-    private static let color = SubtitleOption("Colour", key: "color", standard: "Warm", [
-        ("Pure", UIColor.white),
-        ("Soft", UIColor(red: 242 / 255, green: 240 / 255, blue: 239 / 255, alpha: 1)),
-        ("Warm", UIColor(red: 1, green: 249 / 255, blue: 230 / 255, alpha: 1))
-    ])
-    /// What shows of the edge: as much again is under the fill.
-    private static let edge = SubtitleOption<CGFloat>("Outline", key: "outline", standard: "Thick", [
-        ("Off", 0), ("Thin", 1.5), ("Medium", 2.5), ("Thick", 3.5), ("Heavy", 4)
-    ])
-    private static let edgeOpacity = SubtitleOption<CGFloat>("Outline Opacity", key: "outlineOpacity", standard: "Solid", [
-        ("Light", 0.5), ("Medium", 0.75), ("Solid", 1)
-    ])
-    private static let background = SubtitleOption<CGFloat>("Background", key: "background", standard: "Off", [
-        ("Off", 0), ("Light", 0.5), ("Medium", 0.65), ("Dark", 0.8)
-    ])
-
-    /// Style's page, in order; no opacity for an outline that's off.
-    static var choices: [any SubtitleChoice] {
-        [face, weight, size, color, edge] + (edge.value > 0 ? [edgeOpacity] : []) + [background]
-    }
-
-    static var isStandard: Bool {
-        ([face, weight, size, color, edge, edgeOpacity, background] as [any SubtitleChoice]).allSatisfy(\.isStandard)
-    }
-
-    private static var font: UIFont {
-        let (system, inter) = weight.value
-        return face.value ? UIFont(name: "Inter-\(inter)", size: size.value) ?? .systemFont(ofSize: size.value, weight: system)
-                          : .systemFont(ofSize: size.value, weight: system)
-    }
-
-    private static var hasBox: Bool { background.value > 0 }
-    /// How far a bar reaches past its line: as much above the capitals as
-    /// under the baseline, with room left for g, p and y.
-    private static let boxTop: CGFloat = 2
-    private static let boxBottom: CGFloat = 4
-    private static let boxSide: CGFloat = 10
-    /// What leaves 4 pt between two bars.
-    private static let boxLineSpacing: CGFloat = 10
-    private static let boxRadius: CGFloat = 10
-    /// Room for the edge and an italic's overhang, and the box's padding.
-    private static var inset: CGSize {
-        let edged = edge.value + 2
-        return hasBox ? CGSize(width: max(boxSide, edged), height: max(boxBottom + 2, edged)) : CGSize(width: edged, height: edged)
+    /// Drawn in this look, not the one in use (Settings' peek, the editor).
+    var shown: SubtitleLook?
+    private var look: SubtitleLook { shown ?? SubtitleStyles.shared.look }
+    private var font: UIFont { look.uiFont }
+    private var hasBox: Bool { look.bar > 0 }
+    private var hasShadow: Bool { look.shadowOpacity > 0 }
+    /// Room for the edge, an italic's overhang and the shadow, and the bar's reach.
+    private var inset: CGSize {
+        let look = self.look
+        let shadow = hasShadow ? look.shadowBlur + look.shadowOffset : 0
+        let edged = look.outline + 2 + shadow
+        return hasBox ? CGSize(width: max(look.barSide, edged), height: max(look.barBottom + 2, edged))
+                      : CGSize(width: edged, height: edged)
     }
     private static let options: NSStringDrawingOptions = [.usesLineFragmentOrigin, .usesFontLeading]
 
@@ -350,10 +275,11 @@ final class SubtitleText: UIView {
     }
 
     func render(within width: CGFloat) {
-        fill = text(.foregroundColor, Self.color.value)
+        let look = self.look
+        fill = text(.foregroundColor, look.color)
         let edged = NSMutableAttributedString(attributedString: fill)
-        edged.addAttributes([.strokeColor: UIColor.black.withAlphaComponent(Self.edgeOpacity.value),
-                             .strokeWidth: Self.edge.value * 2 / Self.font.pointSize * 100],
+        edged.addAttributes([.strokeColor: UIColor.black.withAlphaComponent(CGFloat(look.outlineOpacity) / 100),
+                             .strokeWidth: look.outline * 2 / font.pointSize * 100],
                             range: NSRange(location: 0, length: edged.length))
         outline = edged
         fitted = balanced(within: width)
@@ -364,15 +290,21 @@ final class SubtitleText: UIView {
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = .center
         paragraph.lineBreakMode = .byWordWrapping
-        paragraph.lineSpacing = Self.hasBox ? Self.boxLineSpacing : 0
-        let upright = Self.font
+        paragraph.lineSpacing = look.lineSpacing
+        let upright = font
+        let tracking = look.tracking
         let out = NSMutableAttributedString()
         for run in runs {
             // With the upright's traits, or a bold line loses its weight.
             let slanted = upright.fontDescriptor.withSymbolicTraits(upright.fontDescriptor.symbolicTraits.union(.traitItalic))
                 .map { UIFont(descriptor: $0, size: upright.pointSize) }
+            var face = run.italic ? slanted ?? upright : upright
+            if run.bold, let heavier = face.fontDescriptor.withSymbolicTraits(face.fontDescriptor.symbolicTraits.union(.traitBold)) {
+                face = UIFont(descriptor: heavier, size: face.pointSize)
+            }
             out.append(NSAttributedString(string: run.text, attributes: [
-                key: value, .paragraphStyle: paragraph, .font: run.italic ? slanted ?? upright : upright
+                key: key == .foregroundColor ? run.color ?? value : value,
+                .paragraphStyle: paragraph, .font: face, .kern: tracking
             ]))
         }
         return out
@@ -392,26 +324,39 @@ final class SubtitleText: UIView {
             if measure(middle).height > height { low = middle } else { high = middle }
         }
         let size = measure(high)
-        return CGSize(width: ceil(size.width) + Self.inset.width * 2, height: ceil(size.height) + Self.inset.height * 2)
+        return CGSize(width: ceil(size.width) + inset.width * 2, height: ceil(size.height) + inset.height * 2)
     }
 
     override func draw(_ rect: CGRect) {
-        let area = bounds.insetBy(dx: Self.inset.width, dy: Self.inset.height)
+        let area = bounds.insetBy(dx: inset.width, dy: inset.height)
         guard let context = UIGraphicsGetCurrentContext() else { return }
-        if Self.hasBox {
+        let look = self.look
+        if hasBox {
             drawBox(in: area, context)
-        } else {
-            context.setLineJoin(.round)
-            if Self.edge.value > 0 { outline.draw(with: area, options: Self.options, context: nil) }
-            fill.draw(with: area, options: Self.options, context: nil)
+            return
         }
+        // The shadow under the words as one: edge and fill in one layer.
+        if hasShadow {
+            context.setShadow(offset: CGSize(width: 0, height: look.shadowOffset), blur: look.shadowBlur,
+                              color: UIColor.black.withAlphaComponent(CGFloat(look.shadowOpacity) / 100).cgColor)
+            context.beginTransparencyLayer(auxiliaryInfo: nil)
+        }
+        context.setLineJoin(.round)
+        if look.outline > 0 { outline.draw(with: area, options: Self.options, context: nil) }
+        fill.draw(with: area, options: Self.options, context: nil)
+        if hasShadow { context.endTransparencyLayer() }
     }
 
     /// Through TextKit, so the bars and the text share one layout.
     private func drawBox(in area: CGRect, _ context: CGContext) {
         let storage = NSTextStorage(attributedString: fill)
         let layout = NSLayoutManager()
-        let container = NSTextContainer(size: CGSize(width: area.width, height: .greatestFiniteMagnitude))
+        // A little wider than measured, centred the same: TextKit needs a few
+        // points more than `boundingRect` for a line, and at the measured
+        // width it wrapped the last word (the next line fell out of the frame).
+        let slack: CGFloat = 8
+        let origin = CGPoint(x: area.minX - slack, y: area.minY)
+        let container = NSTextContainer(size: CGSize(width: area.width + slack * 2, height: .greatestFiniteMagnitude))
         container.lineFragmentPadding = 0
         layout.addTextContainer(container)
         storage.addLayoutManager(layout)
@@ -428,22 +373,27 @@ final class SubtitleText: UIView {
             guard characters.length > 0 else { return }
             let visible = layout.glyphRange(forCharacterRange: characters, actualCharacterRange: nil)
             lines.append(layout.boundingRect(forGlyphRange: visible, in: container)
-                .offsetBy(dx: area.minX, dy: area.minY))
+                .offsetBy(dx: origin.x, dy: origin.y))
         }
+        let look = self.look
         for line in lines {
-            let bar = CGRect(x: line.minX - Self.boxSide, y: line.minY - Self.boxTop,
-                             width: line.width + Self.boxSide * 2,
-                             height: Self.font.lineHeight + Self.boxTop + Self.boxBottom)
-            context.addPath(UIBezierPath(roundedRect: bar, cornerRadius: Self.boxRadius).cgPath)
+            let bar = CGRect(x: line.minX - look.barSide, y: line.minY - look.barTop,
+                             width: line.width + look.barSide * 2,
+                             height: font.lineHeight + look.barTop + look.barBottom)
+            context.addPath(UIBezierPath(roundedRect: bar, cornerRadius: look.barRadius).cgPath)
         }
-        context.setFillColor(UIColor.black.withAlphaComponent(Self.background.value).cgColor)
+        context.setFillColor(UIColor.black.withAlphaComponent(CGFloat(look.bar) / 100).cgColor)
         context.fillPath()
+        if hasShadow {
+            context.setShadow(offset: CGSize(width: 0, height: look.shadowOffset), blur: look.shadowBlur,
+                              color: UIColor.black.withAlphaComponent(CGFloat(look.shadowOpacity) / 100).cgColor)
+        }
         context.setLineJoin(.round)
-        if Self.edge.value > 0 {
+        if look.outline > 0 {
             storage.setAttributedString(outline)
-            layout.drawGlyphs(forGlyphRange: glyphs, at: area.origin)
+            layout.drawGlyphs(forGlyphRange: glyphs, at: origin)
             storage.setAttributedString(fill)
         }
-        layout.drawGlyphs(forGlyphRange: glyphs, at: area.origin)
+        layout.drawGlyphs(forGlyphRange: glyphs, at: origin)
     }
 }

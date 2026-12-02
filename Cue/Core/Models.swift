@@ -1077,6 +1077,8 @@ struct StreamFacts: Hashable {
     let audio: String?
     /// The release group or provider, and any editions.
     let origin: [String]
+    /// The release group alone, when known (a file's subtitles go with it).
+    let group: String?
     /// With AIOStreams, the add-on behind the link: the template's last line starts with it.
     let gatheredFrom: String?
 
@@ -1093,7 +1095,8 @@ struct StreamFacts: Hashable {
         video = Self.video(in: all)
         audio = Self.audio(in: all)
         let editions = Self.editions.filter { Self.matches($0.0, all) }.map(\.1)
-        origin = [Self.group(of: stream, file: file)].compactMap { $0 } + editions
+        group = Self.group(of: stream, file: file)
+        origin = [group].compactMap { $0 } + editions
         let lastLine = (stream.description ?? "").components(separatedBy: .newlines).last { !$0.isEmpty }
         let lastParts = (lastLine ?? "").components(separatedBy: "·")
         gatheredFrom = lastLine == nil ? nil : lastParts[0].trimmingCharacters(in: .whitespaces)

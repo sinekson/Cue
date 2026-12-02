@@ -488,7 +488,7 @@ final class UIPrivacyPage: UISettingsPage {
 final class UILicensesPage: UISettingsPage {
     override var title: String? { "Licenses & Credits" }
     static let parts = [
-        ("AetherEngine", "LGPLv3"), ("FFmpeg", "LGPLv2.1"), ("libass", "ISC"), ("Inter", "SIL OFL 1.1"),
+        ("AetherEngine", "LGPLv3"), ("FFmpeg", "LGPLv2.1"), ("libass", "ISC"),
         ("FriBidi", "LGPLv2.1"), ("HarfBuzz", "MIT"), ("FreeType", "FTL"), ("Fontconfig", "MIT"),
         ("YouTubeKit", "MIT"), ("libdovi", "MIT"),
     ]
