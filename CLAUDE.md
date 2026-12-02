@@ -1533,15 +1533,11 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   2026-11-24: the old Apple-TV-style one and the SwiftUI copy are gone).
   What's only to read takes no focus. The shown category (a lifted row, a
   chosen tile) on the chosen pills' flat grey (resting glass read raised
-  beside the flat focus, 2026-11-27). An options list's current choice
-  (Language) on the same grey with its check. A row lifted to move
+  beside the flat focus, 2026-11-27). A row lifted to move
   the same grey, 2 % larger, its shadow outside the plate only (the grey
   is see-through: a shadow under it greyed the row, read dirty), the
   handle a ✓ (2026-11-28: flat with no lift, and grown only to the
-  card's edges with ⇅, were tried). Rows that open a page
-  light whole, as tvOS's (a whole lit row goes somewhere, a lit pill
-  changes something here); their value and chevron as a button, round
-  with none, was tried 2026-11-27: it felt off. Profile management lives under Nuvio.
+  card's edges with ⇅, were tried). No row in the right column lights whole (decided 2026-12-02; whole lit rows, as tvOS's, were before): a row that opens a page or asks for a value is its name and one button, its value and a chevron inside ("English ›", "433 ›"), a round chevron with no value, a value set in place with a pencil (Name) (`UISettingsRow.Actions(link:)`, the list rows' buttons; the value-and-chevron button was first tried 2026-11-27 and felt off then); the PIN one row, its actions spelled (Change, Remove / Set PIN). A list to pick one from (both Languages, Copy From past three profiles) opens the menus' glass panel under its button, the current one checked, the button's chevron pointing down (`SettingsDropdown`, `Link.dropdown`; trying 2026-12-02: an options page of lit rows was before; a round check button on each of its rows was the other idea, the user's preference if the menu doesn't sit right). Only the categories light whole. Profile management lives under Nuvio.
   **New profile** (reworked 2026-11-24, trying): a screen at a time,
   centred (`UINewProfilePage` in the settings' controller, create mode;
   left-aligned at the rows' edge was tried the same day: the right half

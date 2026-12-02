@@ -267,6 +267,9 @@ final class UISettingsRoundButton: UISettingsPill {
     let symbol = UIImageView()
     /// Words in place of the symbol: a capsule as tall, 22 pt in each side.
     private let words = UISettings.label(23, .medium)
+    /// A small symbol after the words (a chevron, a pencil).
+    private let after = UIImageView()
+    private static let afterGap: CGFloat = 10
     private(set) var danger = false
     private var nudge: CGFloat = 0
     /// Lit row (a lifted one): no fill, the symbol dimmer.
@@ -280,17 +283,25 @@ final class UISettingsRoundButton: UISettingsPill {
         words.textAlignment = .center
         words.isHidden = true
         addSubview(words)
+        after.contentMode = .center
+        after.isHidden = true
+        addSubview(after)
     }
 
     /// The title in words instead of the symbol (`SettingsAction.spelled`).
-    func set(words text: String?) {
-        guard words.text != text || words.isHidden != (text == nil) else { return }
+    func set(words text: String?, trailing: String? = nil) {
+        let image = text == nil ? nil : trailing.flatMap { UISettings.symbol($0, 18)?.withRenderingMode(.alwaysTemplate) }
+        guard words.text != text || words.isHidden != (text == nil) || after.image != image else { return }
         words.text = text
         words.isHidden = text == nil
         symbol.isHidden = text != nil
+        after.image = image
+        after.isHidden = image == nil
         invalidateIntrinsicContentSize()
         setNeedsLayout()
     }
+
+    private var afterWidth: CGFloat { after.isHidden ? 0 : (after.image?.size.width ?? 0) + Self.afterGap }
 
     required init?(coder: NSCoder) { fatalError() }
 
@@ -306,17 +317,20 @@ final class UISettingsRoundButton: UISettingsPill {
         symbol.tintColor = danger ? .systemRed : focused ? .black
             : onLitRow ? UISettings.quietOnPlate : CueInk.ui(TextLevel.primary)
         words.textColor = symbol.tintColor
+        after.tintColor = symbol.tintColor
     }
 
     override var intrinsicContentSize: CGSize {
         words.isHidden ? CGSize(width: 52, height: 52)
-            : CGSize(width: ceil(words.intrinsicContentSize.width) + 44, height: 52)
+            : CGSize(width: ceil(words.intrinsicContentSize.width) + 44 + ceil(afterWidth), height: 52)
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         symbol.frame = CGRect(origin: CGPoint(x: nudge, y: 0), size: bounds.size)
-        words.frame = bounds.insetBy(dx: 22, dy: 0)
+        let inner = bounds.insetBy(dx: 22, dy: 0)
+        words.frame = CGRect(x: inner.minX, y: 0, width: inner.width - afterWidth, height: bounds.height)
+        after.frame = CGRect(x: words.frame.maxX + Self.afterGap, y: 0, width: max(afterWidth - Self.afterGap, 0), height: bounds.height)
     }
 }
 

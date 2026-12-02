@@ -101,9 +101,11 @@ enum UISettingsRow {
         var description: String? = nil
         var value: String? = nil
         var leading: Leading? = nil
-        var checked = false
         var danger = false
         var chevron = true
+        /// Its button opens a list to pick from (`SettingsDropdown`), not a
+        /// page: a chevron pointing down.
+        var dropdown = false
         let action: () -> Void
     }
 
@@ -265,25 +267,22 @@ enum UISettingsRow {
     }
 }
 
-/// A row that opens a page or does something (`SettingsRowLabel`'s card
-/// look): the name over its description at the left; value, checkmark and
-/// chevron at the end; focused, the lit plate, dark words. Also the
-/// categories (`compact`: 9 pt above and below), the one shown on the flat
-/// grey while focus is in its settings; an options list's current choice
-/// on the grey too.
+/// The categories' row (`compact`: 9 pt above and below), the whole row
+/// lit: the name, focused the lit plate, dark words; the one shown on the
+/// flat grey while focus is in its settings. In the right column a link
+/// is its name and a button instead (`Actions(link:)`).
 final class UISettingsLinkRow: UIView, UISettingsRowView {
     private var model: UISettingsRow.Link
     private let compact: Bool
     private let title = UISettings.label(UISettings.textSize, .medium)
     private let detail = UISettings.label(UISettings.textSize, .regular, TextLevel.body)
     private let value = UISettings.label(UISettings.textSize, .regular, TextLevel.body)
-    private let check = UIImageView(image: UISettings.symbol("checkmark", 22)?.withRenderingMode(.alwaysTemplate))
     private let chevron = UIImageView(image: UISettings.symbol("chevron.right", 20)?.withRenderingMode(.alwaysTemplate))
     private let row = UIStackView()
     private let leading = UISettingsLeadingView()
     private lazy var plate = UISettingsPlate(row: self)
     /// The shown category (`compact` rows): the faint plate.
-    var selected = false { didSet { if selected != oldValue { plate.show(lit: isFocused, faint: marked, animated: true) } } }
+    var selected = false { didSet { if selected != oldValue { plate.show(lit: isFocused, faint: selected, animated: true) } } }
     var reachable: () -> Bool = { true }
 
     init(_ model: UISettingsRow.Link, compact: Bool = false) {
@@ -292,7 +291,7 @@ final class UISettingsLinkRow: UIView, UISettingsRowView {
         super.init(frame: .zero)
         detail.numberOfLines = 2
         let text = UISettings.titleStack(title, detail, spacing: 2)
-        let trailing = UIStackView(arrangedSubviews: [value, check, chevron])
+        let trailing = UIStackView(arrangedSubviews: [value, chevron])
         trailing.axis = .horizontal
         trailing.spacing = 12
         trailing.alignment = .center
@@ -331,16 +330,14 @@ final class UISettingsLinkRow: UIView, UISettingsRowView {
     }
 
     /// The shown category, or the current choice of a list: the flat grey.
-    private var marked: Bool { selected || model.checked }
 
     private func configure() {
-        plate.show(lit: isFocused, faint: marked, animated: window != nil)
+        plate.show(lit: isFocused, faint: selected, animated: window != nil)
         title.text = model.title
         detail.text = model.description
         detail.isHidden = (model.description ?? "").isEmpty
         value.text = model.value
         value.isHidden = (model.value ?? "").isEmpty
-        check.isHidden = !model.checked
         chevron.isHidden = !model.chevron
         leading.update(model.leading, dimmed: false, in: row)
         paint(isFocused)
@@ -352,7 +349,6 @@ final class UISettingsLinkRow: UIView, UISettingsRowView {
         detail.textColor = quiet
         value.textColor = quiet
         chevron.tintColor = quiet
-        check.tintColor = lit ? .black : CueInk.ui(TextLevel.primary)
     }
 
     override var canBecomeFocused: Bool { reachable() }
@@ -366,7 +362,7 @@ final class UISettingsLinkRow: UIView, UISettingsRowView {
         super.didUpdateFocus(in: context, with: coordinator)
         let focused = context.nextFocusedView === self
         guard focused || context.previouslyFocusedView === self else { return }
-        plate.show(lit: focused, faint: marked, animated: true)
+        plate.show(lit: focused, faint: selected, animated: true)
         UIView.transition(with: self, duration: 0.12, options: [.transitionCrossDissolve, .beginFromCurrentState,
                                                                 .allowUserInteraction]) {
             self.paint(focused)
@@ -515,7 +511,12 @@ final class UISettingsActionRow: UISettingsControlRow, UISettingsRowView {
     required init?(coder: NSCoder) { fatalError() }
 
     func apply(_ row: UISettingsRow) -> Bool {
-        guard case .actions(let model) = row else { return false }
+        let model: UISettingsRow.Actions
+        switch row {
+        case .actions(let actions): model = actions
+        case .link(let link): model = .init(link: link)
+        default: return false
+        }
         let wasMoving = self.model.moving
         self.model = model
         configure()
@@ -543,7 +544,7 @@ final class UISettingsActionRow: UISettingsControlRow, UISettingsRowView {
             buttons[action.id] = button
             let icon = action.move && model.moving ? "checkmark" : action.icon
             button.set(icon: icon, danger: action.danger, nudge: action.nudge)
-            button.set(words: action.spelled ? action.title : nil)
+            button.set(words: action.spelled ? action.title : nil, trailing: action.trailing)
             button.accessibilityLabel = action.title
             button.onLitRow = false
             let moving = model.moving, anyMoving = model.anyMoving
@@ -769,7 +770,8 @@ final class UISettingsNoteRow: UIView, UISettingsRowView {
 @MainActor
 func makeSettingsRow(_ row: UISettingsRow, compact: Bool = false) -> UISettingsRowView {
     switch row {
-    case .link(let model): UISettingsLinkRow(model, compact: compact)
+    case .link(let model) where compact: UISettingsLinkRow(model, compact: true)
+    case .link(let model): UISettingsActionRow(.init(link: model))
     case .choice(let model): UISettingsChoiceRow(model)
     case .actions(let model): UISettingsActionRow(model)
     case .info(let title, let value): UISettingsInfoRow(title: title, value: value)
@@ -1649,5 +1651,35 @@ final class UISettingsPosterGridRow: UIView, UISettingsRowView, UIScrollViewDele
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         // The engine's focus scroll sets the offset directly: put it back.
         if abs(scrollView.contentOffset.x - offset) > 0.5 { scrollView.contentOffset = CGPoint(x: offset, y: 0) }
+    }
+}
+
+extension UISettingsRow.Actions {
+    /// A row that opens a page or asks for a value, as its name and one
+    /// button (decided 2026-12-02; the whole row lit was before): the value
+    /// and a chevron in it ("English ›"), a round chevron with no value;
+    /// a value set in place (Name) with a pencil.
+    init(link: UISettingsRow.Link) {
+        let value = (link.value ?? "").isEmpty ? nil : link.value
+        let symbol = link.dropdown ? "chevron.down" : link.chevron ? "chevron.right" : "pencil"
+        let button = SettingsAction(title: value ?? link.title, icon: symbol, key: "go",
+                                    spelled: value != nil, trailing: value == nil ? nil : symbol,
+                                    action: link.action)
+        self.init(id: link.id, leading: link.leading, title: link.title, detail: link.description ?? "",
+                  actions: [button])
+    }
+}
+
+/// A row's list to pick from (languages, a profile to copy from): the
+/// menus' glass panel under its button, the current one checked; a pick
+/// closes it (an options page of lit rows was before, 2026-12-02).
+@MainActor
+enum SettingsDropdown {
+    static func open(from view: UIView, _ options: [SettingsOption], selection: String, onPick: @escaping (String) -> Void) {
+        guard let button = UISettings.focusedView(in: view) else { return }
+        let entries = options.map { option in
+            MenuEntry(title: option.label, icon: "", checked: option.id == selection) { onPick(option.id) }
+        }
+        HoldMenu.shared.open(HoldMenuRequest(entries: entries, anchor: button.convert(button.bounds, to: nil), below: true))
     }
 }

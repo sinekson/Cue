@@ -360,40 +360,6 @@ final class UICachePage: UISettingsPage {
     }
 }
 
-/// Many choices (languages): one row each, the current one checked —
-/// Select picks it, the page stays.
-final class UIOptionsPage: UISettingsPage {
-    private let name: String
-    private let options: [SettingsOption]
-    private var selection: String
-    private let onPick: (String) -> Void
-
-    init(host: CardSettingsController, title: String, options: [SettingsOption], selection: String,
-         onPick: @escaping (String) -> Void) {
-        name = title
-        self.options = options
-        self.selection = selection
-        self.onPick = onPick
-        super.init(host: host)
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
-
-    override var title: String? { name }
-
-    override func sections() -> [UISettingsSection] {
-        [UISettingsSection(rows: options.map { option in
-            .link(.init(id: option.id, title: option.label,
-                        leading: option.leading.map { view in .init(key: option.id) { view } },
-                        checked: option.id == selection, chevron: false) { [weak self] in
-                self?.selection = option.id
-                self?.onPick(option.id)
-                self?.changed()
-            })
-        })]
-    }
-}
-
 /// The log's sessions, newest first: Clear Log, then a row each.
 final class UILogSessionsPage: UISettingsPage {
     private var sessions: [CueLog.Session]?

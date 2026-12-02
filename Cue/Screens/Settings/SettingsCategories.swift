@@ -143,10 +143,9 @@ final class TMDBSettingsPage: UISettingsPage {
             UISettingsSection(rows: [keyRow(.tmdb, key: apiKey, state: key) { tmdb.setAPIKey($0) }]
                               + (apiKey.isEmpty ? [.note(ServiceKey.tmdb.howTo)] : []) + [
                 .link(.init(id: "t.language", title: "Language", description: description,
-                            value: options.first { $0.id == selection }?.label) { [weak self] in
-                    guard let host = self?.host else { return }
-                    host.open(UIOptionsPage(host: host, title: "Language", options: options,
-                                            selection: selection) { tmdb.settings.language = $0 })
+                            value: options.first { $0.id == selection }?.label, dropdown: true) { [weak self] in
+                    guard let view = self?.host.view else { return }
+                    SettingsDropdown.open(from: view, options, selection: selection) { tmdb.settings.language = $0 }
                 }),
             ]),
         ]
@@ -513,14 +512,14 @@ final class PlaybackSettingsPage: UISettingsPage {
         let description = "For audio and subtitles. A track you pick in the player is kept."
         // Everything else is chosen in the player.
         return [UISettingsSection(rows: [
-            // Many languages: their own page.
-            .link(.init(id: "p.language", title: "Language", description: description, value: language) { [weak self] in
-                guard let host = self?.host else { return }
-                host.open(UIOptionsPage(
-                    host: host, title: "Language",
-                    options: [SettingsOption(id: "", label: "Device Language")]
+            // Many languages: a list under its button.
+            .link(.init(id: "p.language", title: "Language", description: description, value: language, dropdown: true) { [weak self] in
+                guard let view = self?.host.view else { return }
+                SettingsDropdown.open(
+                    from: view,
+                    [SettingsOption(id: "", label: "Device Language")]
                         + PlayerSettings.languages(including: settings.language).map { SettingsOption(id: $0.code, label: $0.name) },
-                    selection: settings.language) { store.settings.language = $0 })
+                    selection: settings.language) { store.settings.language = $0 }
             }),
             .choice(.init(
                 id: "p.original", title: "Original Audio",

@@ -675,8 +675,6 @@ struct SettingsRowStyle: ButtonStyle {
 struct SettingsOption: Identifiable {
     let id: String
     let label: String
-    /// Before the label on the options page (a colour's swatch).
-    var leading: AnyView? = nil
     /// What picking it means (a choice row says it while it's focused).
     var detail: String? = nil
 }
@@ -888,6 +886,8 @@ struct SettingsAction: Identifiable {
     /// Its title in words on a capsule, not a symbol (Remove All: a trash
     /// symbol read as the rows' own Remove).
     var spelled = false
+    /// A symbol after the words (a page's chevron, Name's pencil).
+    var trailing: String? = nil
     var action: () -> Void = {}
     var id: String { key ?? title }
 }

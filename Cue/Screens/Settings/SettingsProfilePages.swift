@@ -79,18 +79,22 @@ final class UIProfileEditPage: UISettingsPage {
                 }
             }),
         ]
-        rows += profile.pinEnabled ? [
-            .link(.init(id: "pe.pinChange", title: "Change PIN", description: "Asked before \(profile.name) opens.", chevron: false) { [weak self] in
-                self?.pin(profile, .current(thenNew: true))
-            }),
-            .link(.init(id: "pe.pinRemove", title: "Remove PIN", chevron: false) { [weak self] in
-                self?.pin(profile, .current(thenNew: false))
-            }),
-        ] : [
-            .link(.init(id: "pe.pinSet", title: "Set PIN", description: "A 4-digit PIN before \(profile.name) opens.", chevron: false) { [weak self] in
-                self?.pin(profile, .set)
-            }),
-        ]
+        // One PIN row, its actions spelled on it (two lit rows were before).
+        rows.append(.actions(.init(
+            id: "pe.pin", title: "PIN",
+            detail: profile.pinEnabled ? "Asked before \(profile.name) opens." : "A 4-digit PIN before \(profile.name) opens.",
+            actions: profile.pinEnabled ? [
+                SettingsAction(title: "Change", icon: "pencil", key: "pinChange", spelled: true) { [weak self] in
+                    self?.pin(profile, .current(thenNew: true))
+                },
+                SettingsAction(title: "Remove", icon: "trash", key: "pinRemove", spelled: true) { [weak self] in
+                    self?.pin(profile, .current(thenNew: false))
+                },
+            ] : [
+                SettingsAction(title: "Set PIN", icon: "lock", key: "pinSet", spelled: true) { [weak self] in
+                    self?.pin(profile, .set)
+                },
+            ])))
         if !primary {
             rows.append(.onOff(id: "pe.primaryAddons", title: "Use Primary's Add-ons",
                                description: "Its add-ons instead of its own, kept in step.",
@@ -120,10 +124,9 @@ final class UIProfileEditPage: UISettingsPage {
         var rows: [UISettingsRow] = options.count < 2 ? [] : [
             options.count <= 3
                 ? .choice(.init(id: "cp.from", title: "From", options: options, selection: "\(copy.source)", onPick: pick))
-                : .link(.init(id: "cp.from", title: "From", value: from) { [weak self] in
-                    guard let self else { return }
-                    self.host.open(UIOptionsPage(host: self.host, title: "Copy From", options: options,
-                                                 selection: "\(copy.source)", onPick: pick))
+                : .link(.init(id: "cp.from", title: "From", value: from, dropdown: true) { [weak self] in
+                    guard let view = self?.host.view else { return }
+                    SettingsDropdown.open(from: view, options, selection: "\(copy.source)", onPick: pick)
                 }),
         ]
         rows += [
