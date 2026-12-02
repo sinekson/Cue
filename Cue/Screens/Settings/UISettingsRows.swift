@@ -8,7 +8,7 @@ enum UISettingsRow {
     case link(Link)
     case choice(Choice)
     case actions(Actions)
-    case info(title: String, value: String)
+    case info(id: String? = nil, title: String, value: String)
     case note(String)
     /// A SwiftUI piece (the taste's columns, a profile's header).
     case hosted(Hosted)
@@ -155,7 +155,7 @@ enum UISettingsRow {
         case .link(let row): row.id
         case .choice(let row): row.id
         case .actions(let row): row.id
-        case .info(let title, _): "info." + title
+        case .info(let id, let title, _): id ?? ("info." + title)
         case .note(let text): "note." + text
         case .hosted(let row): row.id
         case .tiles(let row): row.id
@@ -728,7 +728,7 @@ final class UISettingsInfoRow: UIView, UISettingsRowView {
     }
 
     func apply(_ row: UISettingsRow) -> Bool {
-        guard case .info(let title, let value) = row else { return false }
+        guard case .info(_, let title, let value) = row else { return false }
         set(title: title, value: value)
         return true
     }
@@ -774,7 +774,7 @@ func makeSettingsRow(_ row: UISettingsRow, compact: Bool = false) -> UISettingsR
     case .link(let model): UISettingsActionRow(.init(link: model))
     case .choice(let model): UISettingsChoiceRow(model)
     case .actions(let model): UISettingsActionRow(model)
-    case .info(let title, let value): UISettingsInfoRow(title: title, value: value)
+    case .info(_, let title, let value): UISettingsInfoRow(title: title, value: value)
     case .note(let text): UISettingsNoteRow(text)
     case .hosted(let model): UISettingsHostedRow(model)
     case .tiles(let model): UISettingsTileGridRow(model)

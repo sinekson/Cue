@@ -30,6 +30,15 @@ final class DiscoverModel: ObservableObject, PreparedPage {
     enum Slot: String, CaseIterable, Identifiable {
         case genre, style, type, theme, origin, era, rating, order, watched
         var id: String { rawValue }
+
+        var defaultID: String {
+            switch self {
+            case .type: "movies"
+            case .order: "foryou"
+            case .watched: "shown"
+            case .genre, .style, .theme, .origin, .era, .rating: "any"
+            }
+        }
     }
 
     /// One choice in a slot: its word in the sentence, its name in the list,
@@ -53,9 +62,10 @@ final class DiscoverModel: ObservableObject, PreparedPage {
     /// The sentence. The tab's is kept per profile (Discover opens on the
     /// last one); one opened filled in (Details' genre or tag) is its own.
     @Published private(set) var picks: [Slot: String] {
-        didSet { if persists { save() } }
+        didSet { if persists && !suppressSave { save() } }
     }
     private let persists: Bool
+    private var suppressSave = false
     /// A browse page's person, studio or network (nil: Discover itself).
     let subject: Subject?
     /// A person's credits, read once (their titles come from them, not
@@ -367,6 +377,19 @@ final class DiscoverModel: ObservableObject, PreparedPage {
         async let tasteful: Void = loadPresets()
         await reload()
         await tasteful
+    }
+
+    func profileSwitched() {
+        guard persists, subject == nil else { return }
+        suppressSave = true
+        picks = Self.saved()
+        suppressSave = false
+        guard started else { return }
+        Task {
+            async let tasteful: Void = loadPresets()
+            await reload()
+            await tasteful
+        }
     }
 
     /// Fifteen starting points: five from your taste (the fixed ones
@@ -972,6 +995,7 @@ private extension Array where Element: Hashable {
 struct DiscoverView: View {
     @StateObject private var model: DiscoverModel
     @EnvironmentObject private var watched: WatchedStore
+    @EnvironmentObject private var profiles: ProfileStore
     @Environment(\.pageBack) private var pageBack
     @Environment(\.dismiss) private var dismiss
     @State private var gridBack = GridBack()
@@ -1061,6 +1085,10 @@ struct DiscoverView: View {
             guard !opened, let pin, pin.subject == nil else { return }
             model.load(pin)
             DispatchQueue.main.async { DiscoverPins.shared.opening = nil }
+        }
+        .onChange(of: profiles.activeProfileID) { _, _ in
+            guard !opened else { return }
+            model.profileSwitched()
         }
         .onExitCommand {
             // The tab: the page up to its top on the way, focus on the bar
@@ -1397,7 +1425,10 @@ final class DiscoverPins: ObservableObject {
 
         var id: String { Self.id(of: slots, subject: subject) }
         static func id(of picks: [DiscoverModel.Slot: String], subject: DiscoverModel.Subject? = nil) -> String {
-            let words = picks.sorted { $0.key.rawValue < $1.key.rawValue }.map { "\($0.key.rawValue)=\($0.value)" }
+            let words = picks
+                .filter { $0.value != $0.key.defaultID }
+                .sorted { $0.key.rawValue < $1.key.rawValue }
+                .map { "\($0.key.rawValue)=\($0.value)" }
             return ((subject.map { ["\($0.kind.rawValue)=\($0.id)"] } ?? []) + words).joined(separator: "&")
         }
         var slots: [DiscoverModel.Slot: String] {
@@ -1431,8 +1462,14 @@ final class DiscoverPins: ObservableObject {
     private var madeRows: (day: String, rows: [HomeRow])?
     private var loadedFor: Int?
 
+    private init() { load() }
+
+    private func key(for profile: Int) -> String {
+        ProfileScopedDefaults.key("cue.discover.pins", profile)
+    }
+
     private var key: String {
-        ProfileScopedDefaults.key("cue.discover.pins", ProfileScopedDefaults.activeProfileID)
+        key(for: loadedFor ?? ProfileScopedDefaults.activeProfileID)
     }
 
     /// The profile's pins (read again when the profile changed).
@@ -1440,8 +1477,19 @@ final class DiscoverPins: ObservableObject {
         let profile = ProfileScopedDefaults.activeProfileID
         guard loadedFor != profile else { return }
         loadedFor = profile
-        pins = (UserDefaults.standard.data(forKey: key)).flatMap { try? JSONDecoder().decode([Pin].self, from: $0) } ?? []
+        pins = (UserDefaults.standard.data(forKey: key(for: profile)))
+            .flatMap { try? JSONDecoder().decode([Pin].self, from: $0) } ?? []
         titles = [:]
+    }
+
+    func setProfile(_ id: Int) {
+        guard loadedFor != id else { return }
+        loadedFor = id
+        pins = (UserDefaults.standard.data(forKey: key(for: id)))
+            .flatMap { try? JSONDecoder().decode([Pin].self, from: $0) } ?? []
+        titles = [:]
+        guard !pins.isEmpty else { return }
+        Task { await refresh() }
     }
 
     private func save() {
@@ -1449,7 +1497,6 @@ final class DiscoverPins: ObservableObject {
     }
 
     func pin(for picks: [DiscoverModel.Slot: String], subject: DiscoverModel.Subject? = nil) -> Pin? {
-        load()
         let id = Pin.id(of: picks, subject: subject)
         return pins.first { $0.id == id }
     }
@@ -1457,7 +1504,8 @@ final class DiscoverPins: ObservableObject {
     /// On Home, last of your rows; never past the limit.
     func add(_ picks: [DiscoverModel.Slot: String], subject: DiscoverModel.Subject? = nil) {
         load()
-        let pin = Pin(picks: Dictionary(uniqueKeysWithValues: picks.map { ($0.key.rawValue, $0.value) }),
+        let normalized = picks.filter { $0.value != $0.key.defaultID }
+        let pin = Pin(picks: Dictionary(uniqueKeysWithValues: normalized.map { ($0.key.rawValue, $0.value) }),
                       subject: subject)
         guard !pins.contains(where: { $0.id == pin.id }), pins.count < Self.limit else { return }
         pins.append(pin)
@@ -1465,7 +1513,7 @@ final class DiscoverPins: ObservableObject {
         Task { await fetch(pin) }
     }
 
-    var full: Bool { load(); return pins.count >= Self.limit }
+    var full: Bool { pins.count >= Self.limit }
 
     /// Up (−) or down (+) by `step` places (a lifted row, at its drop).
     func move(_ id: String, by step: Int) {
@@ -1487,7 +1535,7 @@ final class DiscoverPins: ObservableObject {
     }
 
     /// Your rows as they stand (Settings).
-    var all: [Pin] { load(); return pins }
+    var all: [Pin] { pins }
 
     func remove(_ id: String) {
         load()
@@ -1503,12 +1551,14 @@ final class DiscoverPins: ObservableObject {
     }
 
     private func fetch(_ pin: Pin) async {
-        titles[pin.id] = Array(await DiscoverModel.titles(for: pin.slots, subject: pin.subject).prefix(25))
+        let profile = loadedFor
+        let fetched = Array(await DiscoverModel.titles(for: pin.slots, subject: pin.subject).prefix(25))
+        guard loadedFor == profile else { return }
+        titles[pin.id] = fetched
     }
 
     /// Home's rows: large rows.
     var rows: [HomeRow] {
-        load()
         let day = CueRows.dayKey(Date())
         if let made = madeRows, made.day == day { return made.rows }
         let rows = pins.compactMap { pin -> HomeRow? in
@@ -1586,14 +1636,33 @@ final class UpcomingModel: ObservableObject {
 
     @Published private(set) var calendar: Built?
     private var loading = false
+    private var generation = 0
+    private(set) var loadedDay: String?
+    private(set) var loadedProfile: Int?
     var following: [MetaItem] = []
     var addonManager: AddonManager?
 
-    func load() async {
-        guard calendar == nil, !loading else { return }
+    func load(profile: Int = ProfileScopedDefaults.activeProfileID) async {
+        let today = CueRows.dayKey(Date())
+        if calendar != nil, loadedDay == today, loadedProfile == profile { return }
+        if loading, loadedProfile == profile, loadedDay == today { return }
+        generation += 1
+        let mine = generation
+        loadedDay = today
+        loadedProfile = profile
         loading = true
-        defer { loading = false }
-        calendar = await week()
+        let built = await week()
+        guard mine == generation else { return }
+        loading = false
+        calendar = built
+    }
+
+    func reload(following: [MetaItem], profile: Int) async {
+        self.following = following
+        calendar = nil
+        loadedDay = nil
+        loadedProfile = nil
+        await load(profile: profile)
     }
 
     static let daysBack = 7
@@ -1935,6 +2004,8 @@ struct UpcomingView: View {
     @EnvironmentObject private var progressStore: ProgressStore
     @EnvironmentObject private var watched: WatchedStore
     @EnvironmentObject private var library: LibraryStore
+    @EnvironmentObject private var profiles: ProfileStore
+    @Environment(\.scenePhase) private var scenePhase
     let onOpen: (MetaItem) -> Void
     let onBack: () -> Void
 
@@ -1943,27 +2014,47 @@ struct UpcomingView: View {
             ATVBackground()
             if let built = model.calendar {
                 if built.columns.isEmpty {
-                    Text("Nothing on this week or the next two.")
-                        .font(.system(size: 28, weight: .medium))
-                        .foregroundStyle(CueInk.secondary)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    ZStack {
+                        FocusAnchor()
+                        Text("Nothing on this week or the next two.")
+                            .font(.system(size: 28, weight: .medium))
+                            .foregroundStyle(CueInk.secondary)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     UpcomingStrip(columns: built.columns, start: built.start, watched: watched,
                                   watchedRevision: watched.revision, onOpen: onOpen)
                         .frame(width: 1920, height: 1080)
                 }
             } else {
-                LoadingSpinner()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                ZStack {
+                    FocusAnchor()
+                    LoadingSpinner()
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .ignoresSafeArea()
         .task {
-            guard model.addonManager == nil else { return }
-            model.addonManager = addonManager
-            model.following = BillboardPicks.History(progress: progressStore, watched: watched,
-                                                     library: library).following
-            await model.load()
+            if model.addonManager == nil {
+                model.addonManager = addonManager
+                model.following = BillboardPicks.History(progress: progressStore, watched: watched,
+                                                         library: library).following
+            }
+            await model.load(profile: profiles.activeProfileID)
+        }
+        .onChange(of: profiles.activeProfileID) { _, id in
+            guard model.addonManager != nil else { return }
+            let following = BillboardPicks.History(progress: progressStore, watched: watched,
+                                                   library: library).following
+            Task { await model.reload(following: following, profile: id) }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active, model.addonManager != nil,
+                  model.loadedDay != CueRows.dayKey(Date()) else { return }
+            let following = BillboardPicks.History(progress: progressStore, watched: watched,
+                                                   library: library).following
+            Task { await model.reload(following: following, profile: profiles.activeProfileID) }
         }
         .onExitCommand(perform: onBack)
     }

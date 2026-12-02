@@ -74,7 +74,7 @@ final class NuvioSettingsPage: UISettingsPage {
                 syncRow("n.addons", "Add-ons", env.addons.addons.count) { UIAddonsPage(host: $0) },
                 syncRow("n.progress", "Watch Progress", env.progress.items.count) { UIWatchProgressPage(host: $0) },
                 syncRow("n.library", "Library", env.library.items.count) { UILibraryPage(host: $0) },
-                syncRow("n.watched", "Watched", env.watched.items.count) { UIWatchedPage(host: $0) },
+                syncRow("n.watched", "Watched", Set(env.watched.items.values.map(\.contentID)).count) { UIWatchedPage(host: $0) },
             ]),
             // Every profile: Switch (not the active one) and Edit on its row.
             UISettingsSection(label: "Profiles", rows: profileRows),

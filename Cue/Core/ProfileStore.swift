@@ -433,6 +433,20 @@ final class ProfileStore: ObservableObject {
                 }
             }
         }
+        let fm = FileManager.default
+        let cachesDir = fm.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        for url in [
+            KeptFiles.url("ratings-p\(id).json"),
+            cachesDir.appendingPathComponent("CueCache/cue-rows/p\(id).json"),
+            cachesDir.appendingPathComponent("CueCache/cue-rows/passes-p\(id).json"),
+        ] {
+            if fm.fileExists(atPath: url.path) {
+                try? fm.removeItem(at: url)
+                removed += 1
+            }
+        }
+        TitleRatings.shared.forgetProfile(id)
+        CueRows.Memory.shared.forgetProfile(id)
         NSLog("[CueProfiles] deleted profile %d — retired %d stored keys", id, removed)
     }
 
@@ -597,12 +611,15 @@ final class ProfileStore: ObservableObject {
     }
 
     func applyLockStates(_ states: [Int: Bool]) {
+        var changed = false
         for (index, enabled) in states {
-            if let i = profiles.firstIndex(where: { $0.id == index }) {
+            if let i = profiles.firstIndex(where: { $0.id == index }), profiles[i].pinEnabled != enabled {
                 profiles[i].pinEnabled = enabled
+                changed = true
             }
         }
         saveList()
+        if changed { onProfileLockChanged?() }
     }
 
     // MARK: - Persistence

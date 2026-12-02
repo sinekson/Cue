@@ -255,7 +255,7 @@ final class WatchedStore: ObservableObject {
         // Invalidate any in-flight async load: see ProgressStore.clearAllProgress.
         loadGeneration &+= 1
         let removedItems = Array(items.values)
-        guard !removedItems.isEmpty else { return [] }
+        guard !removedItems.isEmpty || !tombstone else { return [] }
         // See ProgressStore.clearAllProgress: on an account switch tombstoning
         // would suppress the INCOMING account's rows for the grace period.
         let now = Date()
@@ -270,7 +270,7 @@ final class WatchedStore: ObservableObject {
         }
         items.removeAll()
         save()
-        if notify && !suppressChange {
+        if !removedItems.isEmpty && notify && !suppressChange {
             onRemove?(removedItems)
             for hook in onTrackerRemove { hook(removedItems) }
             onLocalChange?()

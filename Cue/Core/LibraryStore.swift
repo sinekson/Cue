@@ -103,6 +103,10 @@ final class LibraryStore: ObservableObject {
         didSet { TopShelfExporter.exportLibrary(sorted) }
     }
 
+    func refreshTopShelf() {
+        TopShelfExporter.exportLibrary(sorted)
+    }
+
     /// Called after a local change so account sync can push. Suppressed while
     /// merging remote data.
     var onLocalChange: (() -> Void)?
@@ -282,7 +286,7 @@ final class LibraryStore: ObservableObject {
         // Invalidate any in-flight async load: see ProgressStore.clearAllProgress.
         loadGeneration &+= 1
         let removed = Array(items.values)
-        guard !removed.isEmpty else { return [] }
+        guard !removed.isEmpty || !tombstone else { return [] }
         if tombstone {
             let now = Date()
             for item in removed { tombstones[item.key] = now }
@@ -298,7 +302,7 @@ final class LibraryStore: ObservableObject {
         save()
         // Deliberately NOT firing onTrackerRemove: this clears local state, it is
         // not the user removing titles from their watchlist.
-        if notify && !suppressChange { onLocalChange?() }
+        if !removed.isEmpty && notify && !suppressChange { onLocalChange?() }
         return removed
     }
 

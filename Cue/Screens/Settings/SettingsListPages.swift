@@ -28,7 +28,9 @@ class UIRemovableListPage: UISettingsPage {
     private var pending: Set<String> = [] { didSet { changed() } }
 
     override func disappeared() {
-        if !pending.isEmpty, pending.count == items.count { removeAll() } else { for id in pending { remove(id) } }
+        let current = items
+        if !current.isEmpty, current.allSatisfy({ pending.contains($0.id) }) { removeAll() }
+        else { for id in pending { remove(id) } }
         pending = []
     }
 
@@ -37,9 +39,11 @@ class UIRemovableListPage: UISettingsPage {
         let items = items
         guard !items.isEmpty else { return [UISettingsSection(rows: [.note(empty)])] }
         // One card: a row for them all (the count, Remove All), then each.
+        let removedCount = items.filter { pending.contains($0.id) }.count
+        let allRemoved = removedCount == items.count
         let header: UISettingsRow = .actions(.init(
-            id: "remove-all", title: count(items.count - pending.count), detail: summary,
-            actions: [pending.count == items.count
+            id: "remove-all", title: count(items.count - removedCount), detail: summary,
+            actions: [allRemoved
                 ? Self.undoAction("all", spelled: true, title: "Undo All") { [weak self] in self?.pending = [] }
                 : SettingsAction(title: "Remove All", icon: "trash", danger: true, key: "all", spelled: true) { [weak self] in
                     self?.pending = Set(items.map(\.id))
@@ -425,7 +429,9 @@ private final class UILogSessionPage: UISettingsPage {
     override func sections() -> [UISettingsSection] {
         [UISettingsSection(rows: session.notable.isEmpty
             ? [.info(title: "Nothing stood out", value: "")]
-            : session.notable.map { .info(title: LogSessionPage.label($0), value: String($0.time.prefix(8))) })]
+            : session.notable.enumerated().map { index, line in
+                .info(id: "log.\(index)", title: LogSessionPage.label(line), value: String(line.time.prefix(8)))
+            })]
     }
 }
 

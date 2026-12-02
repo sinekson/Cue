@@ -153,7 +153,10 @@ final class UIProfileEditPage: UISettingsPage {
             actions: copying || (copy.isEmpty && !held) ? [] : [held
                 ? Self.undoAction("copy", spelled: true) { [weak self] in self?.undo("copy") }
                 : SettingsAction(title: "Copy", icon: "doc.on.doc", key: "copy", spelled: true) { [weak self] in
-                    self?.hold("copy") { [weak self] in self?.run(copy) }
+                    self?.hold("copy") { [weak self] in
+                        guard let self, let current = self.copy else { return }
+                        self.run(current)
+                    }
                 },
             ])), at: 0)
         return UISettingsSection(label: "Copy Settings", rows: rows)
@@ -175,9 +178,10 @@ final class UIProfileEditPage: UISettingsPage {
         let profiles = env.profiles
         Task { [weak self] in
             let failure = await profiles.copySetup(copy)
-            guard let self else { return }
-            self.copying = false
-            self.changed()
+            if let self {
+                self.copying = false
+                self.changed()
+            }
             if let failure {
                 ToastCenter.shared.show(failure, icon: "exclamationmark.triangle")
             } else {
@@ -303,7 +307,7 @@ final class UINewProfilePage: UISettingsPage {
 
     // MARK: Moving
 
-    private func go(to next: Step) {
+    private func go(to next: Step, ask: Bool = true) {
         step = next
         if next == .summary { reviewing = false }
         UIView.performWithoutAnimation { alpha = 0 }
@@ -315,7 +319,7 @@ final class UINewProfilePage: UISettingsPage {
             UIView.animate(withDuration: Motion.fadeDuration) { self.alpha = 1 }
             self.host.refocusPage(buttons: next == .summary)
         }
-        if next == .name { askName() } else { host.setChromeHidden(false) }
+        if next == .name && ask { askName() } else { host.setChromeHidden(false) }
     }
 
     /// On to the next step, or back to the summary it was opened from.
@@ -337,7 +341,7 @@ final class UINewProfilePage: UISettingsPage {
         if reviewing { go(to: .summary); return true }
         let all = steps
         guard let i = all.firstIndex(of: step), i > 0 else { return false }
-        go(to: all[i - 1])
+        go(to: all[i - 1], ask: false)
         return true
     }
 

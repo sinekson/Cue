@@ -130,7 +130,7 @@ enum TopShelfExporter {
     /// no PIN asked for. Read straight from the profile blob rather than
     /// taking a ProfileStore dependency: this runs on the persist path, off
     /// the main actor, where the store isn't reachable.
-    private static var activeProfileIsLocked: Bool {
+    fileprivate static var activeProfileIsLocked: Bool {
         struct Row: Decodable { let id: Int; let pinEnabled: Bool? }
         let defaults = UserDefaults.standard
         let active = defaults.object(forKey: "cue.profiles.active") as? Int ?? 1
@@ -207,6 +207,11 @@ private actor TopShelfWriter {
     func write(_ entries: [TopShelfExporter.Entry], sequence: UInt64) async {
         guard sequence > lastSequence else { return }
         lastSequence = sequence
+        if TopShelfExporter.activeProfileIsLocked {
+            TopShelfExporter.write([])
+            TopShelfCardRenderer.removeCards(except: [])
+            return
+        }
         // Continue Watching cards are rendered by the app (art + state
         // line baked in): ALL as landscape cards — the episode still, else
         // the backdrop. tvOS's own progress bar sits flush on the card's
@@ -214,6 +219,7 @@ private actor TopShelfWriter {
         var rendered = entries
         var keep: Set<String> = []
         for index in rendered.indices {
+            guard sequence == lastSequence else { return }
             let entry = rendered[index]
             // The card shows the EPISODE — its TMDB still in full
             // resolution, the same image the app's Continue Watching uses.
@@ -223,12 +229,14 @@ private actor TopShelfWriter {
                    metaID: entry.id, type: entry.type, season: season, episode: episode) {
                 wideSource = still
             }
+            guard sequence == lastSequence else { return }
             guard let source = wideSource ?? entry.posterURL,
                   let card = await TopShelfCardRenderer.card(
                       from: source, landscape: true, progress: entry.progress ?? 0,
                       episode: entry.season.flatMap { s in entry.episode.map { "S\(s):E\($0)" } },
                       timeLeft: entry.timeLeft)
             else { continue }   // render failed: keep the remote art + system bar
+            guard sequence == lastSequence else { return }
             keep.insert(card.lastPathComponent)
             rendered[index] = TopShelfExporter.Entry(
                 id: entry.id, type: entry.type, title: entry.title,

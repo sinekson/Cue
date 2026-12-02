@@ -975,7 +975,7 @@ final class ProgressStore: ObservableObject {
             removedShows.removeAll()
             saveRemovedShows()
         }
-        guard !removedKeys.isEmpty else { return [] }
+        guard !removedKeys.isEmpty || !keepRemovals else { return [] }
         items.removeAll()
         // Periodic in-playback rows are part of "all progress" too — leaving
         // them behind let the very next save re-materialise the history the
@@ -986,6 +986,7 @@ final class ProgressStore: ObservableObject {
         // directly: a save queued moments ago would otherwise land AFTER this
         // and restore the cleared history.
         persist([:], shelf: nil)
+        guard !removedKeys.isEmpty else { return [] }
         let accountKeys = accountDeleteKeys(for: removedRows)
         if notify && !suppressChange {
             onRemove?(accountKeys)

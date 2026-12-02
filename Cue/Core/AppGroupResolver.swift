@@ -18,7 +18,7 @@ import Foundation
 enum AppGroupResolver {
     /// Matches the `.entitlements` templates; only used if the runtime read
     /// fails (it shouldn't).
-    static let fallback = "group.com.innerapns.pubtest.CYCSPZ5MTR"
+    static let fallback = "group.app.cue.tv"
 
     static let identifier: String = {
         if let live = liveEntitlementGroup() { return live }
@@ -33,20 +33,21 @@ enum AppGroupResolver {
     /// The group from the LIVE code signature (private `SecTask` API, via
     /// dlsym because it isn't in tvOS's public Security module).
     private static func liveEntitlementGroup() -> String? {
-        typealias CreateSelf = @convention(c) (CFAllocator?) -> AnyObject?
+        typealias CreateSelf = @convention(c) (CFAllocator?) -> Unmanaged<AnyObject>?
         typealias CopyValue = @convention(c)
-            (AnyObject?, CFString, UnsafeMutableRawPointer?) -> AnyObject?
+            (AnyObject?, CFString, UnsafeMutableRawPointer?) -> Unmanaged<AnyObject>?
 
-        guard let handle = dlopen(nil, RTLD_NOW),
-              let createSym = dlsym(handle, "SecTaskCreateFromSelf"),
+        guard let handle = dlopen(nil, RTLD_NOW) else { return nil }
+        defer { dlclose(handle) }
+        guard let createSym = dlsym(handle, "SecTaskCreateFromSelf"),
               let copySym = dlsym(handle, "SecTaskCopyValueForEntitlement")
         else { return nil }
 
         let create = unsafeBitCast(createSym, to: CreateSelf.self)
         let copyValue = unsafeBitCast(copySym, to: CopyValue.self)
 
-        guard let task = create(nil),
-              let value = copyValue(task, "com.apple.security.application-groups" as CFString, nil),
+        guard let task = create(nil)?.takeRetainedValue(),
+              let value = copyValue(task, "com.apple.security.application-groups" as CFString, nil)?.takeRetainedValue(),
               let groups = value as? [String],
               let first = groups.first
         else { return nil }

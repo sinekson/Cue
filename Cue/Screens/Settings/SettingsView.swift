@@ -286,7 +286,8 @@ final class CardSettingsController: UIViewController {
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
-        (stack.last ?? base)?.leave()
+        for page in stack.reversed() { page.leave() }
+        base?.leave()
         TopBarLock.shared.locked = false
     }
 
@@ -350,12 +351,12 @@ final class CardSettingsController: UIViewController {
         updateCrumbs()
     }
 
-    /// A page a row opened, over the one it's on (that one goes; its
-    /// changes are sent as it does), fading in; focus on its first row.
+    /// A page a row opened, over the one it's on (hidden while covered; held
+    /// changes on the parent stay pending until back/category switch/leaving
+    /// Settings), fading in; focus on its first row.
     func open(_ page: UISettingsPage) {
         let below = stack.last ?? base
         cameFrom.append(UISettings.focusedView(in: view))
-        below?.leave()
         below?.isHidden = true
         below?.visible = false
         page.place(column: rightColumn)

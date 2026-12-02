@@ -2676,10 +2676,21 @@ extension CueRows {
         private func load() {
             let active = Self.activeProfile
             guard profile != active else { return }
+            saveTask?.cancel()
+            saveTask = nil
             profile = active
             current = nil
             passes = (try? Data(contentsOf: Self.url(active)))
                 .flatMap { try? JSONDecoder().decode(Passes.self, from: $0) } ?? Passes()
+        }
+
+        func forgetProfile(_ id: Int) {
+            guard profile == id else { return }
+            saveTask?.cancel()
+            saveTask = nil
+            profile = nil
+            current = nil
+            passes = Passes()
         }
 
         /// The catalogue row behind a row id ("cue.home.r.horror"), if any.
@@ -2740,13 +2751,14 @@ extension CueRows {
             guard let profile else { return }
             saveTask = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(2))
-                guard !Task.isCancelled, var passes = self?.passes else { return }
-                passes.prune(today: CueRows.dayKey(Date()))
+                guard !Task.isCancelled, let self, self.profile == profile else { return }
+                self.passes.prune(today: CueRows.dayKey(Date()))
+                let snapshot = self.passes
                 let url = Self.url(profile)
                 await Task.detached(priority: .utility) {
                     try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
                                                              withIntermediateDirectories: true)
-                    if let data = try? JSONEncoder().encode(passes) { try? data.write(to: url, options: .atomic) }
+                    if let data = try? JSONEncoder().encode(snapshot) { try? data.write(to: url, options: .atomic) }
                 }.value
             }
         }
@@ -2817,6 +2829,13 @@ extension CueRows {
         profile = active
         entries = (try? Data(contentsOf: Self.url(active)))
             .flatMap { try? JSONDecoder().decode([String: Entry].self, from: $0) } ?? [:]
+    }
+
+    func forgetProfile(_ id: Int) {
+        guard profile == id else { return }
+        profile = nil
+        entries = [:]
+        version &+= 1
     }
 
     func rating(_ id: String) -> Rating? {

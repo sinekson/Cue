@@ -69,13 +69,15 @@ enum AppWiring {
             player?.setProfile(id)
             tmdb?.setProfile(id)
             search?.setProfile(id)
+            DiscoverPins.shared.setProfile(id)
             home.profileSwitched()
             // Every store now points at another profile's data: reconcile
             // everywhere rather than waiting for a tick.
             SyncCoordinator.shared.requestFullSync("profile switched")
         }
-        s.profiles.onProfileLockChanged = { [weak progress = s.progress] in
+        s.profiles.onProfileLockChanged = { [weak progress = s.progress, weak library = s.library] in
             progress?.refreshTopShelf()
+            library?.refreshTopShelf()
         }
         s.profiles.onProfileDeleted = { [weak addons = s.addons, weak player = s.player, weak tmdb = s.tmdb,
                                         weak search, weak sync] id in
