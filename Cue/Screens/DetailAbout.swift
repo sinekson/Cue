@@ -291,7 +291,7 @@ private struct AboutChipStyle: ButtonStyle {
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)
                 .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(isFocused ? FlatControl.focus : Color.white.opacity(0.14)))
+                    .fill(isFocused ? FlatControl.focus : FlatControl.rest))
                 .scaleEffect(isFocused ? (configuration.isPressed ? 1.04 : 1.1) : 1)
                 .animation(Motion.focus, value: isFocused)
                 .animation(.easeOut(duration: 0.12), value: configuration.isPressed)

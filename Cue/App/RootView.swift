@@ -221,7 +221,8 @@ struct RootView: View {
         case .search: return searchPath.isEmpty
         case .discover: return discoverPath.isEmpty
         case .upcoming: return upcomingPath.isEmpty
-        case .settings, nil: return true
+        case .settings: return settingsPath.isEmpty
+        case nil: return true
         }
     }
 

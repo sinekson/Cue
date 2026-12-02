@@ -170,6 +170,36 @@ final class WatchedStore: ObservableObject {
         set(item)
     }
 
+    /// Batch-mark episodes watched in one store update and save.
+    func mark(meta: MetaItem, videos: [MetaVideo]) {
+        guard !videos.isEmpty else { return }
+        let now = Date()
+        var clearedRemoved = false
+        var added: [WatchedItem] = []
+        for video in videos {
+            let item = WatchedItem(
+                contentID: meta.id,
+                contentType: meta.type,
+                title: video.title ?? meta.name,
+                season: video.season,
+                episode: video.episode,
+                watchedAt: now
+            )
+            tombstones.removeValue(forKey: item.key)
+            if removedMarks.removeValue(forKey: item.key) != nil { clearedRemoved = true }
+            if items[item.key] == nil { added.append(item) }
+            items[item.key] = item
+        }
+        if clearedRemoved { saveRemovedMarks() }
+        save()
+        if !suppressChange {
+            for item in added {
+                for hook in onTrackerMark { hook(item) }
+            }
+            onLocalChange?()
+        }
+    }
+
     func toggleMovie(_ meta: MetaItem) {
         if isWatched(contentID: meta.id) {
             remove(contentID: meta.id, season: nil, episode: nil)

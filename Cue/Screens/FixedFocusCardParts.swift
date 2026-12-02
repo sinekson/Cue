@@ -84,8 +84,18 @@ final class FixedFocusPlaceholder: FixedFocusPulsing {
         layer.cornerRadius = Spotlight.cornerRadius
         layer.cornerCurve = .continuous
         // Over the page itself (no dark base: it hid the card on the page).
-        fill.colors = [UIColor(white: 1, alpha: 0.09).cgColor, UIColor(white: 1, alpha: 0.07).cgColor]
+        applyAppearance()
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: FixedFocusPlaceholder, _) in
+            view.applyAppearance()
+        }
         layer.addSublayer(fill)
+    }
+
+    private func applyAppearance() {
+        let light = traitCollection.userInterfaceStyle == .light
+        fill.colors = light
+            ? [UIColor.black.withAlphaComponent(0.08).cgColor, UIColor.black.withAlphaComponent(0.05).cgColor]
+            : [UIColor(white: 1, alpha: 0.09).cgColor, UIColor(white: 1, alpha: 0.07).cgColor]
     }
 
     required init?(coder: NSCoder) { fatalError() }

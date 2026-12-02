@@ -142,8 +142,6 @@ final class DetailViewModel: ObservableObject {
     @Published var trailerReady = false
     @Published var mdbRatings: MDBListRatings?
     @Published var crew: [TMDBService.CastMember] = []
-    @Published var director: String?
-    @Published var country: String?
     @Published var language: String?
     /// The title block's TMDB extras (creator line, status, runtime, …).
     @Published var facts: TMDBService.TitleFacts?
@@ -422,8 +420,6 @@ final class DetailViewModel: ObservableObject {
         // (The account's TMDB `use…` switches aren't Cue's: every section.)
         cast = detail.cast
         crew = detail.crew
-        director = detail.director
-        country = detail.country
         language = detail.language
         contentRating = detail.contentRating
         facts = detail.facts
@@ -611,7 +607,6 @@ struct DetailView: View {
     @ViewBuilder private var page: some View {
         let _ = DetailOpenProbe.note("body")
         ZStack {
-            ATVBackground()
             rowsLayer
 
             // About: full screen over the page, blurred; Back (or Select)
@@ -1557,11 +1552,13 @@ struct DetailView: View {
 
     /// Mark these episodes watched — the aired ones not yet marked.
     private func markWatched(_ episodes: [MetaVideo]) {
-        for episode in episodes where episode.hasAired && !watched.isWatched(
-            contentID: viewModel.meta.id, season: episode.season ?? 0, episode: episode.episode
-        ) {
-            watched.mark(meta: viewModel.meta, video: episode)
+        let toMark = episodes.filter {
+            $0.hasAired && !watched.isWatched(
+                contentID: viewModel.meta.id, season: $0.season ?? 0, episode: $0.episode
+            )
         }
+        guard !toMark.isEmpty else { return }
+        watched.mark(meta: viewModel.meta, videos: toMark)
     }
 
     private func isWatched(_ episode: MetaVideo, season: Int) -> Bool {

@@ -142,6 +142,7 @@ final class CardSettingsController: UIViewController {
     /// The gate's page (a profile's, or a new one's) alone, centred.
     let gateMode: GateMode?
     private var editPage: UISettingsPage?
+    nonisolated(unsafe) private var gateBackToken: NSObjectProtocol?
     let keyboard = UISettingsKeyboard()
 
     static let leftWidth: CGFloat = 480
@@ -180,6 +181,10 @@ final class CardSettingsController: UIViewController {
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    deinit {
+        if let gateBackToken { NotificationCenter.default.removeObserver(gateBackToken) }
+    }
 
     private var columnsTop: CGFloat {
         StagePictureView.homeCard.minY + ceil(UIFont.systemFont(ofSize: Self.crumbsSize, weight: .semibold).lineHeight)
@@ -227,7 +232,7 @@ final class CardSettingsController: UIViewController {
             editPage = page
             if creating { buildChrome() }
             page.appeared()
-            NotificationCenter.default.addObserver(forName: .gateEditorBack, object: nil, queue: .main) { [weak self] _ in
+            gateBackToken = NotificationCenter.default.addObserver(forName: .gateEditorBack, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.back() }
             }
             crumbs.frame.origin.x = rightColumn.minX + UISettings.textInset

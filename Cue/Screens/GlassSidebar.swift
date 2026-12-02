@@ -466,7 +466,16 @@ final class TopBarItem: UIView {
     let id: Int
     weak var strip: TopBarStrip?
     private let profiles: ProfileStore
-    var profile: UserProfile { didSet { render(); invalidateIntrinsicContentSize() } }
+    var profile: UserProfile {
+        didSet {
+            if profile != oldValue {
+                measured = nil
+                strip?.setNeedsLayout()
+                invalidateIntrinsicContentSize()
+            }
+            render()
+        }
+    }
     var lit = false { didSet { if lit != oldValue { if !lit { pressed = false }; render() } } }
     var current = false { didSet { if current != oldValue { render() } } }
     private var pressed = false
@@ -506,8 +515,6 @@ final class TopBarItem: UIView {
     }
 
     private func render() {
-        measured = nil
-        strip?.setNeedsLayout()
         host.rootView = TopBarItemFace(tab: AppTab(rawValue: id), profiles: profiles, profile: profile,
                                        lit: lit, current: current, pressed: pressed)
     }

@@ -73,6 +73,11 @@ final class FixedFocusRowCell: UICollectionViewCell, UICollectionViewDataSource,
             // (A destination row's list through a mask, not its alpha: the
             // focus engine skips everything in a fully transparent view, and
             // Down from the billboard went past the row.)
+            if concealed, !oldValue, let travel = concealTravel, stripHost.mask == nil {
+                UIView.performWithoutAnimation {
+                    applyConcealMask(concealed: false, travel: travel)
+                }
+            }
             applyConcealMask()
         }
     }
@@ -86,19 +91,37 @@ final class FixedFocusRowCell: UICollectionViewCell, UICollectionViewDataSource,
     }
 
     private func applyConcealMask() {
-        let over = FixedFocusStripLayout.overscan
-        let base = stripHost.bounds.insetBy(dx: -2 * over, dy: -200)
         guard let travel = concealTravel else {
-            concealMask.alpha = concealed ? 0 : 1
-            concealMask.frame = base
+            if concealed {
+                let over = FixedFocusStripLayout.overscan
+                concealMask.alpha = 0
+                concealMask.frame = stripHost.bounds.insetBy(dx: -2 * over, dy: -200)
+                stripHost.mask = concealMask
+            } else {
+                stripHost.mask = nil
+            }
             return
         }
+        guard concealed || stripHost.mask != nil else { return }
+        applyConcealMask(concealed: concealed, travel: travel)
+    }
+
+    private func applyConcealMask(concealed: Bool, travel: CGFloat) {
+        let over = FixedFocusStripLayout.overscan
+        let base = stripHost.bounds.insetBy(dx: -2 * over, dy: -200)
         concealMask.alpha = 1
         // (Stretched to the cards' top, or past them by the travel.)
         // (Shown: past the cards' end however tall they are — a Top 10's
         // grid is taller than the travel.)
         let line = cardsTop - stripHost.frame.minY + (concealed ? 0 : max(travel, cardHeight + 200))
         concealMask.frame = CGRect(x: base.minX, y: base.minY, width: base.width, height: line - base.minY)
+        stripHost.mask = concealMask
+    }
+
+    /// Drops the offscreen mask once a billboard reveal scroll settles.
+    func releaseConcealMaskIfOpen() {
+        guard !concealed else { return }
+        stripHost.mask = nil
     }
     /// Hides a destination row's list while it waits under the billboard.
     private let concealMask = UIView()
@@ -405,6 +428,9 @@ final class FixedFocusRowCell: UICollectionViewCell, UICollectionViewDataSource,
         title.font = Self.titleFont
         // Secondary: Apple TV's are ~50 %, primary read too bright.
         title.textColor = CueInk.ui(TextLevel.secondary)
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (cell: FixedFocusRowCell, _) in
+            cell.setTitle(cell.row?.title)
+        }
         // The name in a holder: the holder lifts (`titleLift`), the name in
         // it scales from its left edge (`titleScale`).
         title.layer.anchorPoint = CGPoint(x: 0, y: 0.5)
@@ -784,8 +810,7 @@ final class FixedFocusRowCell: UICollectionViewCell, UICollectionViewDataSource,
         stripHost.addSubview(view)
         destinationStrip = view
         concealMask.backgroundColor = .black
-        concealMask.alpha = concealed ? 0 : 1
-        stripHost.mask = concealMask
+        applyConcealMask()
         setNeedsLayout()
     }
 

@@ -1010,7 +1010,6 @@ final class FixedFocusDestinationCell: UICollectionViewCell, FixedFocusDestinati
     /// the other rows' cards.
     private let edge = UIImageView()
     private let outline = UIView()
-    private let outlineLight = UIImageView()
     /// The lift's scale the outline is sized to (see `setFocused`).
     private var outlineScale: CGFloat = 1
     private let name = EndFadeLabel()
@@ -1166,7 +1165,6 @@ final class FixedFocusDestinationCell: UICollectionViewCell, FixedFocusDestinati
         outline.layer.borderColor = UIColor.white.cgColor
         outline.layer.cornerRadius = Spotlight.cornerRadius
         outline.layer.cornerCurve = .continuous
-        outline.addSubview(outlineLight)
         outline.alpha = 0
         contentView.addSubview(outline)
         FixedFocusRing.attachShadow(to: outline)
@@ -1239,11 +1237,8 @@ final class FixedFocusDestinationCell: UICollectionViewCell, FixedFocusDestinati
         CATransaction.setDisableActions(true)
         stateShade.frame = picture.bounds
         CATransaction.commit()
-        let lit = FixedFocusCardEdge.focusLight
-        outline.layer.borderWidth = lit ? 0 : FixedFocusRing.width
+        outline.layer.borderWidth = FixedFocusRing.width
         outline.layer.borderColor = FixedFocusRing.color.cgColor
-        outlineLight.image = lit ? FixedFocusCardEdge.focusImage : nil
-        outlineLight.frame = outline.bounds
     }
 
     /// The name and role on the card: from the foot up, the role's lines,

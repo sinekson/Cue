@@ -605,8 +605,9 @@ struct HomeView: View {
             // Saved for Later (the library), then the catalogs — on Movies /
             // Series, filtered to that type.
             let shownRows = homeRows(featuredRow, cw)
-            // Their pictures kept on disk over everything else.
-            let _ = ImageCache.shared.protectHome(HomeRow.pictures(shownRows))
+            let protectKey = shownRows.map { row in
+                row.id + ":" + row.items.map(\.id).joined(separator: ",")
+            }.joined(separator: "|")
             HomeUIKitView(rows: shownRows,
                           featuredRowID: Spotlight.featuredRowID,
                           active: active,
@@ -619,6 +620,10 @@ struct HomeView: View {
                           onResume: onResume,
                           onStartOver: onStartOver,
                           onChooseSource: onChooseSource)
+                .task(id: protectKey) {
+                    // Their pictures kept on disk over everything else.
+                    ImageCache.shared.protectHome(HomeRow.pictures(shownRows))
+                }
         }
         // The picks, once per catalog fetch.
         .task(id: viewModel.loadedAt) {
@@ -1745,7 +1750,7 @@ extension HomeUIKitView {
         return ZStack(alignment: .topLeading) {
             FixedFocusBillboardText(item: item, info: records.size(item),
                                     reason: nil,
-                                    ratings: billboardRatingsRow(item),
+                                    ratings: nil,
                                     tagline: records.tagline(item),
                                     corners: true)
                 .frame(height: StagePictureView.textBottom(card), alignment: .bottomLeading)
@@ -1774,13 +1779,6 @@ extension HomeUIKitView {
 /// follow a card's size, also as it grows) — nothing drawn live on a moving
 /// card.
 enum FixedFocusCardEdge {
-    /// The focus outline in the top bar's light
-    /// — off: a plain white line.
-    /// (The top bar's light is no focus style any more: every focused card
-    /// uses the same plain line — `FixedFocusRing`.)
-    @MainActor static var focusLight: Bool { false }
-    @MainActor static var focusImage: UIImage { art.focus }
-
     /// The rim over the card: an even 2 pt line inside the corner, there
     /// on dark artwork, quiet on light.
     /// None with Card outlines off.
@@ -1796,7 +1794,6 @@ enum FixedFocusCardEdge {
     @MainActor
     private struct Art {
         let rim: UIImage
-        let focus: UIImage
         let shadow: UIImage
 
         init() {
@@ -1817,23 +1814,6 @@ enum FixedFocusCardEdge {
                     .resizableImage(withCapInsets: caps, resizingMode: .stretch)
             }
             rim = draw { ring(0, 2, UIColor.white.withAlphaComponent(0.3), in: $0) }
-            // FOCUS: the top bar's light, clear — a full outline, brightest along
-            // the top and the bottom, the sides still well visible. (A
-            // see-through version that let the picture's colour in was too
-            // faint for focus.)
-            focus = draw { cg in
-                let width: CGFloat = 4
-                let rect = CGRect(origin: .zero, size: size).insetBy(dx: width / 2, dy: width / 2)
-                cg.addPath(UIBezierPath(roundedRect: rect, cornerRadius: radius - width / 2).cgPath)
-                cg.setLineWidth(width)
-                cg.replacePathWithStrokedPath()
-                cg.clip()
-                let colors = [1.0, 0.8, 0.55, 0.8, 0.95].map { UIColor(white: 1, alpha: $0).cgColor } as CFArray
-                if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors,
-                                      locations: [0, 0.2, 0.5, 0.8, 1]) {
-                    cg.drawLinearGradient(g, start: .zero, end: CGPoint(x: 0, y: size.height), options: [])
-                }
-            }
             // A soft shadow under the card, a little lower than it (only
             // outside the card's shape).
             let pad = FixedFocusCardEdge.shadowPad

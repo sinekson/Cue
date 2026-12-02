@@ -520,13 +520,15 @@ final class BackgroundStore: ObservableObject {
     }
 
     /// The mode the picture up is drawn in.
-    private var drawnMode: BackgroundPicks.Mode?
+    private(set) var drawnMode: BackgroundPicks.Mode?
 
     /// tvOS's mode changed: the same title in the mode's colours (the
-    /// page's text turns with it), faded in.
-    func modeChanged() {
+    /// page's text turns with it), faded in. Returns true if an `ahead`
+    /// image swapped in immediately.
+    @discardableResult
+    func modeChanged() -> Bool {
         let now = BackgroundPicks.Mode.now
-        guard image != nil, drawnMode != now else { return }
+        guard image != nil, drawnMode != now else { return false }
         if let ahead, ahead.mode == now, let shown,
            ahead.file == BackgroundPicks.file(for: shown.url, mode: now).lastPathComponent {
             var transaction = Transaction()
@@ -536,9 +538,9 @@ final class BackgroundStore: ObservableObject {
             self.ahead = nil
             AppProbe.life("background → \(now), ready ahead")
             prepareOther()
-            return
+            return true
         }
-        guard !loading, changing != now else { return }
+        guard !loading, changing != now else { return false }
         changing = now
         AppProbe.life("background → \(now), drawn now")
         Task {
@@ -546,6 +548,7 @@ final class BackgroundStore: ObservableObject {
             await show(pick, fade: true)
             changing = nil
         }
+        return false
     }
     /// The mode a redraw is under way for: tvOS flips the mode back and
     /// forth for its snapshots as the app goes away; one redraw each.
@@ -1100,6 +1103,7 @@ struct TitleBandsBackground: View {
     let url: String?
     /// Other than Details' (the play stage's); until drawn, Details' own.
     var saturation: Double? = nil
+    @Environment(\.colorScheme) private var scheme
     @State private var image: UIImage?
 
     init(url: String?, saturation: Double? = nil) {
@@ -1120,7 +1124,7 @@ struct TitleBandsBackground: View {
             }
         }
         .animation(.easeInOut(duration: Motion.fadeDuration), value: image)
-        .task(id: url ?? "") {
+        .task(id: "\(url ?? "")|\(scheme == .light)") {
             guard let url else { image = nil; return }
             if let known = TitleBands.shared.cached(url, saturation: saturation) { image = known; return }
             image = await TitleBands.shared.image(for: url, saturation: saturation)

@@ -2291,6 +2291,10 @@ final class UpcomingDayView: UIView, UIScrollViewDelegate {
         edgeLine.alpha = 0
         edgeLine.isUserInteractionEnabled = false
         addSubview(edgeLine)
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (day: UpcomingDayView, _) in
+            day.rim.image = FixedFocusCardEdge.rim
+            day.edgeLine.layer.borderColor = FixedFocusRing.color.cgColor
+        }
         alpha = past ? FixedFocusMetrics.peekAlpha : 1
         addLayoutGuide(guide)
         NSLayoutConstraint.activate([
@@ -2578,6 +2582,9 @@ final class UpcomingLineView: UIView {
                             height: info.font.lineHeight.rounded(.up))
         addSubview(info)
         paint()
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (line: UpcomingLineView, _) in
+            line.paint()
+        }
     }
 
     required init?(coder: NSCoder) { fatalError() }

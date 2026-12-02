@@ -625,7 +625,10 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
     /// The row focus was on as the rows were hidden (a tab or Details in
     /// front): coming back, focus returns there — not to the first card
     /// on screen.
-    var returnRow: Int?
+    var returnRowID: String?
+    private var resolvedReturnRow: Int? {
+        returnRowID.flatMap { id in rows.firstIndex(where: { $0.id == id }) }
+    }
 
     /// Another tab or Details in front: out of the focus engine (no
     /// interaction), still on screen — the page's own opacity hides it.
@@ -636,8 +639,9 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
     /// card on screen.
     static func keepReturnRows() {
         for controller in all.allObjects where controller.isViewLoaded && controller.view.window != nil
-            && controller.view.isUserInteractionEnabled && controller.returnRow == nil {
-            controller.returnRow = controller.focusedRow
+            && controller.view.isUserInteractionEnabled && controller.returnRowID == nil {
+            controller.returnRowID = controller.rows.indices.contains(controller.focusedRow)
+                ? controller.rows[controller.focusedRow].id : nil
         }
     }
 
@@ -646,7 +650,10 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
     static func returnFocus() {
         for controller in all.allObjects where controller.isViewLoaded && controller.view.window != nil
             && controller.view.isUserInteractionEnabled {
-            guard let row = controller.returnRow else { continue }
+            guard let row = controller.resolvedReturnRow else {
+                controller.returnRowID = nil
+                continue
+            }
             controller.returnFocus(row: row, tries: 6)
         }
     }
@@ -665,7 +672,10 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
 
     func setActive(_ active: Bool) {
         guard view.isUserInteractionEnabled != active else { return }
-        if !active { returnRow = focusedRow; restShowcase(on: nil) }
+        if !active {
+            returnRowID = rows.indices.contains(focusedRow) ? rows[focusedRow].id : nil
+            restShowcase(on: nil)
+        }
         view.isUserInteractionEnabled = active
     }
 
@@ -678,7 +688,8 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
         if pendingFocusRow == nil, billboardFocusOutside, let host = overlayHost { return [host] }
         if let index = pendingFocusRow {
             pendingFocusRow = nil
-            if let rowCell = outer.cellForItem(at: IndexPath(item: index, section: 0)) as? FixedFocusRowCell,
+            if rows.indices.contains(index),
+               let rowCell = outer.cellForItem(at: IndexPath(item: index, section: 0)) as? FixedFocusRowCell,
                let cell = rowCell.posterCell(at: min(selected[rows[index].id] ?? 0, max(rows[index].items.count - 1, 0))) {
                 return [cell]
             }
@@ -857,13 +868,14 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
         // Back in view after hiding, the system puts focus on the first
         // card on screen (without asking): on to `returnRow`'s instead,
         // nothing moving meanwhile.
-        if let returnRow, let next = context.nextFocusedView, next.isDescendant(of: view) {
-            if context.previouslyFocusedView?.isDescendant(of: outer) != true,
-               let rowCell = Self.rowCell(containing: next), rowCell.rowIndex != returnRow {
-                DispatchQueue.main.async { self.requestFocus(row: returnRow) }
+        if returnRowID != nil, let next = context.nextFocusedView, next.isDescendant(of: view) {
+            let target = resolvedReturnRow
+            returnRowID = nil
+            if let target, context.previouslyFocusedView?.isDescendant(of: outer) != true,
+               let rowCell = Self.rowCell(containing: next), rowCell.rowIndex != target {
+                DispatchQueue.main.async { self.requestFocus(row: target) }
                 return
             }
-            self.returnRow = nil
         }
         // Focus into a hold menu and back: the card is still the focused one
         // (see `HoldMenu`) — nothing changes.
@@ -981,7 +993,10 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
                     }
                 }
                 guard self.endMove(id) else { return }
-                if !self.isMoving { self.landBack() }
+                if !self.isMoving {
+                    self.landBack()
+                    for case let cell as FixedFocusRowCell in self.outer.visibleCells { cell.releaseConcealMaskIfOpen() }
+                }
                 self.runHeldSelect()
             }
             if billboardScroll { self.liftNextTitle(down: !featured) }
@@ -1076,7 +1091,7 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
     /// once — as a step to run after the opening.
     /// The launch's records are in (`TitleRecords.badgesSettled`, under
     /// the curtain): the cards and box drawn before them take their badges.
-    private var badgesToken: NSObjectProtocol?
+    nonisolated(unsafe) private var badgesToken: NSObjectProtocol?
     private func observeBadges() {
         guard badgesToken == nil else { return }
         badgesToken = NotificationCenter.default.addObserver(
@@ -1084,6 +1099,11 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.refreshBadges() }
         }
+    }
+
+    deinit {
+        if let badgesToken { NotificationCenter.default.removeObserver(badgesToken) }
+        NotificationCenter.default.removeObserver(self)
     }
     private func refreshBadges() {
         guard isViewLoaded else { return }
@@ -1236,7 +1256,10 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
                 self.applyOverlayPosition()
             } completion: { _ in
                 guard self.endMove(id) else { return }
-                if !self.isMoving { self.landBack() }
+                if !self.isMoving {
+                    self.landBack()
+                    for case let cell as FixedFocusRowCell in self.outer.visibleCells { cell.releaseConcealMaskIfOpen() }
+                }
                 self.runHeldSelect()
             }
             if fromBillboard { self.liftNextTitle(down: true) }

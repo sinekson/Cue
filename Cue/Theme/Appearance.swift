@@ -80,6 +80,8 @@ final class ModeChangeCover {
         }
     }
 
+    private var lifting = false
+
     private func changed() {
         guard let window else { return }
         // No still (one up already, or none to be had while away): the
@@ -92,16 +94,24 @@ final class ModeChangeCover {
         still.isUserInteractionEnabled = false
         window.addSubview(still)
         cover = still
+        lifting = false
         AppProbe.life("appearance → \(BackgroundPicks.Mode.now), app \(UIApplication.shared.applicationState == .active ? "in front" : "away")")
+        let store = BackgroundStore.shared
+        if store.image == nil || store.drawnMode == BackgroundPicks.Mode.now {
+            store.modeChanged()
+            lift(after: 0.05)
+            return
+        }
+        if store.modeChanged() {
+            lift(after: 0.05)
+            return
+        }
         // The new mode's background published: lifted once it's drawn
         // (its own fade under the still runs out first). With nothing to
         // redraw (no title up), lifted after a moment anyway.
-        watch = BackgroundStore.shared.$image.dropFirst().first().sink { [weak self] _ in
+        watch = store.$image.dropFirst().first().sink { [weak self] _ in
             self?.lift(after: Motion.fadeDuration + 0.05)
         }
-        // The new background at once, under the still, with the text
-        // (`BackgroundStore.modeChanged`: ready ahead, else drawn).
-        BackgroundStore.shared.modeChanged()
         let item = DispatchWorkItem { [weak self] in self?.lift(after: 0) }
         fallback = item
         DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: item)
@@ -111,7 +121,7 @@ final class ModeChangeCover {
         watch = nil
         fallback?.cancel()
         fallback = nil
-        guard let still = cover else { return }
+        guard let still = cover, !lifting else { return }
         // Changed while away: the crossfade once Cue is in front again.
         guard UIApplication.shared.applicationState == .active else {
             if returning == nil {
@@ -127,11 +137,15 @@ final class ModeChangeCover {
             }
             return
         }
-        cover = nil
+        lifting = true
         UIView.animate(withDuration: 0.5, delay: delay, options: [.curveEaseInOut, .beginFromCurrentState]) {
             still.alpha = 0
-        } completion: { _ in
+        } completion: { [weak self] _ in
             still.removeFromSuperview()
+            if self?.cover === still {
+                self?.cover = nil
+                self?.lifting = false
+            }
         }
     }
 }
