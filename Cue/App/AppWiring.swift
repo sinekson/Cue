@@ -70,6 +70,7 @@ enum AppWiring {
             tmdb?.setProfile(id)
             search?.setProfile(id)
             DiscoverPins.shared.setProfile(id)
+            TitlePreloader.shared.resetForProfileSwitch()
             home.profileSwitched()
             // Every store now points at another profile's data: reconcile
             // everywhere rather than waiting for a tick.

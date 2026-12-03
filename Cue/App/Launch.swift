@@ -28,11 +28,16 @@ final class LaunchPreloader: ObservableObject {
     /// landed).
     @Published private(set) var curtain = true
     /// Under the picked avatar while Home gets ready (`ProfileGate`), the
-    /// stage's style (`SweepLine`): one line, a hint, not the steps (they
-    /// go to the probe) — one of `lines` per launch, never changing
-    /// mid-wait.
+    /// stage's style (`SweepLine`): starts calm (`lines`), then crossfades
+    /// into coarse phase labels + subtle progress bar once the wait passes `detailDelay`.
     @Published private(set) var status = LaunchPreloader.lines[0]
+    @Published private(set) var phaseText = ""
+    @Published private(set) var loadProgress: Double = 0
+    @Published private(set) var showDetails = false
     static let lines = ["Assembling the lineup", "Gathering the cast", "Aligning the satellites"]
+    static let detailDelay: Double = 2.2
+
+    var displayStatus: String { showDetails && !phaseText.isEmpty ? phaseText : status }
 
     enum GateMode { case launch, resume, topBar }
     /// "Who's watching?" on the curtain.
@@ -44,15 +49,11 @@ final class LaunchPreloader: ObservableObject {
     /// billboard), false when Back closed it (focus back on the avatar).
     var onGateClosed: (Bool) -> Void = { _ in }
 
-    /// Up at least this long, the time past the minimum spent going deeper
-    /// (`deep`): a fast launch gets more ready, not a flash.
-    static let minimum: Double = 3
+    /// No artificial launch delay once minimum jobs are ready (`0`).
+    static let minimum: Double = 0
     /// The safety ceiling: the curtain waits for the minimum however long
     /// it takes — only a broken network gets here; then placeholders.
     static let ceiling: Double = 45
-    /// The curtain waits for these rows' first titles whole (`minimumJobs`).
-    static let nearRows = 6
-    static let nearCards = 10
     /// The account's sync (Continue Watching, library), waited for at launch.
     weak var sync: NuvioSyncManager?
     /// Away this long, the gate asks again.
@@ -108,15 +109,28 @@ final class LaunchPreloader: ObservableObject {
         finished = false
         ready = false
         status = Self.lines.randomElement() ?? Self.lines[0]
+        phaseText = ""
+        loadProgress = 0.05
+        showDetails = false
         stepsStarted = CACurrentMediaTime()
         Task { await FixedFocusBadges.prepareMarks() }
         Task { await PictureFaces.load() }
         LateLoads.warmUp()
         Task { await steps(firstLaunch: firstLaunch, generation: current) }
         Task {
+            try? await Task.sleep(for: .seconds(Self.detailDelay))
+            if current == generation, !finished { showDetails = true }
+        }
+        Task {
             try? await Task.sleep(for: .seconds(Self.ceiling))
             if current == generation { finish(note: "ceiling reached") }
         }
+    }
+
+    private func updateProgress(_ value: Double, phase: String? = nil) {
+        let next = max(loadProgress, min(1, value))
+        if next - loadProgress >= 0.01 || next == 1 { loadProgress = next }
+        if let phase, phase != phaseText { phaseText = phase }
     }
 
     /// Covered by the welcome screen: the curtain just goes.
@@ -128,6 +142,7 @@ final class LaunchPreloader: ObservableObject {
     private func finish(note: String) {
         guard !finished else { return }
         finished = true
+        loadProgress = 1
         line(String(format: "Total     %.2f s  (%@)", elapsed, note))
         ready = true
         if gate == nil { lift() }
@@ -240,8 +255,9 @@ final class LaunchPreloader: ObservableObject {
 
     private func steps(firstLaunch: Bool, generation current: Int) async {
         guard let home, let addonManager else { return }
-        // The titles' records (`TitleRecords`): one small file, into memory.
-        TitleRecords.shared.load()
+        // The titles' records (`TitleRecords`): decoded off-main concurrently
+        // while Home's saved rows and initial network wait run.
+        async let recordsReady: Void = TitleRecords.shared.loadAsync()
         // ① From disk: Home's rows and billboard picks (Home reads its cache
         // as it's built under the curtain).
         var t = CACurrentMediaTime()
@@ -252,6 +268,7 @@ final class LaunchPreloader: ObservableObject {
         while home.entries.isEmpty, elapsed < 1.0 { try? await Task.sleep(for: .milliseconds(25)) }
         line(String(format: "Disk      rows %d · %.0f ms", home.entries.count, (CACurrentMediaTime() - t) * 1000))
         homeDrawn = true
+        updateProgress(0.15, phase: "Syncing your account")
 
         // ② The minimum begins with the network: Home's rows (its own load,
         // started as it was built: the saved ones, made again when due) and
@@ -270,10 +287,16 @@ final class LaunchPreloader: ObservableObject {
         while current == generation {
             let catalogs = catalogsIn(), synced = syncIn()
             if catalogs, synced { break }
+            if !synced {
+                updateProgress(catalogs ? 0.35 : 0.20, phase: "Syncing your account")
+            } else {
+                updateProgress(0.35, phase: "Building today's rows")
+            }
             try? await Task.sleep(for: .milliseconds(25))
         }
         guard current == generation else { return }
         line(String(format: "Network   rows and sync · %.0f ms", (CACurrentMediaTime() - t) * 1000))
+        updateProgress(0.55, phase: "Picking highlights")
 
         // The billboard's own picks, made from the fresh rows.
         t = CACurrentMediaTime()
@@ -284,6 +307,7 @@ final class LaunchPreloader: ObservableObject {
         let picks = home.billboard().map(\.item)
         let rows = home.entries
         line(String(format: "Picks     %d · %.0f ms", picks.count, (CACurrentMediaTime() - t) * 1000))
+        updateProgress(0.65, phase: "Loading artwork")
 
         // One-time artwork (cheap), on the main actor — under the curtain.
         _ = StageArt.shade
@@ -291,11 +315,17 @@ final class LaunchPreloader: ObservableObject {
 
         // ③ The rest of the minimum, through the queue (`LoadQueue`): what
         // the first screen draws and one press reaches — records, pictures.
+        await recordsReady
+        guard current == generation else { return }
         t = CACurrentMediaTime()
         let jobs = minimumJobs(picks: picks, rows: rows, addonManager: addonManager)
         let keys = jobs.map(\.key)
         LoadQueue.shared.add(jobs)
-        while LoadQueue.shared.busy(keys), current == generation {
+        while current == generation {
+            let remaining = LoadQueue.shared.remainingCount(keys)
+            if remaining == 0 { break }
+            let done = max(0, keys.count - remaining)
+            updateProgress(0.65 + 0.33 * Double(done) / Double(max(1, keys.count)), phase: "Loading artwork")
             try? await Task.sleep(for: .milliseconds(25))
         }
         guard current == generation else { return }
@@ -305,11 +335,10 @@ final class LaunchPreloader: ObservableObject {
         // still under the curtain.
         NotificationCenter.default.post(name: TitleRecords.badgesSettled, object: nil)
 
-        // ④ The rest of Home, nearest first: on the curtain until `minimum`
-        // (the floor), then on behind Home.
+        // ④ The rest of Home, nearest first, continues behind Home after lift.
         LoadQueue.shared.launchStartedAt = stepsStarted
         deep(force: true)
-        if elapsed < Self.minimum {
+        if Self.minimum > 0, elapsed < Self.minimum {
             try? await Task.sleep(for: .seconds(Self.minimum - elapsed))
         }
         guard current == generation else { return }
@@ -365,20 +394,6 @@ final class LaunchPreloader: ObservableObject {
             guard let first = row.items.first else { continue }
             record(first)
             card(row, first)
-        }
-        // The rows a few presses reach, whole (smoothness over a quicker
-        // launch): the first `nearRows` rows' first `nearCards` titles —
-        // their Details data and every card picture on disk at the size
-        // read. Warm, all on disk already: no wait.
-        for (r, row) in rows.prefix(Self.nearRows).enumerated() {
-            for (i, item) in row.items.prefix(Self.nearCards).enumerated() {
-                if let job = TitlePreloader.shared.launchJob(item, band: .launch, order: 1_000 + r * 100 + i) {
-                    jobs.append(job)
-                }
-                for want in row.cardPictures(item) {
-                    jobs.append(.cardOnDisk(want, band: .launch, order: 1_000 + r * 100 + i))
-                }
-            }
         }
         if let progress, let homeSettings {
             jobs.append(.init(key: "stills", kind: "stills", lane: .data, band: .launch,
@@ -521,12 +536,18 @@ final class LoadQueue {
     }
 
     static let perLane = 3
+    static func curtainLimit(_ lane: Lane) -> Int { lane == .data ? 6 : 4 }
     /// The deep band's share: one picture (decodes compete with focus's in
     /// `DecodeGate`), two requests.
     static func deepShare(_ lane: Lane) -> Int { lane == .picture ? 1 : 2 }
 
-    private var waiting: [Job] = []
+    private var waitingFocus: [Job] = []
+    private var waitingLaunch: [Job] = []
+    private var waitingDeep: [Job] = []
+    private var dirtyBands = Set<Band>()
+    private var sourcesByBand: [Band: Set<String>] = [:]
     private var keys = Set<String>()
+    private var keyBand: [String: Band] = [:]
     private var running: [Lane: Int] = [:]
     private var runningDeep: [Lane: Int] = [:]
     private var stats: [String: (count: Int, ms: Double)] = [:]
@@ -536,66 +557,134 @@ final class LoadQueue {
 
     /// Any of `keys` still waiting or running.
     func busy(_ keys: [String]) -> Bool { keys.contains { self.keys.contains($0) } }
+    func remainingCount(_ keys: [String]) -> Int { keys.reduce(0) { $0 + (self.keys.contains($1) ? 1 : 0) } }
 
     func add(_ jobs: [Job]) {
         for job in jobs {
             if keys.insert(job.key).inserted {
-                waiting.append(job)
-            } else if let at = waiting.firstIndex(where: { $0.key == job.key }),
-                      (job.band.rawValue, job.order) < (waiting[at].band.rawValue, waiting[at].order) {
-                waiting[at] = job   // asked nearer: up it goes
+                append(job)
+            } else if let existingBand = keyBand[job.key],
+                      let oldIndex = index(of: job.key, in: existingBand) {
+                let current = jobAt(oldIndex, in: existingBand)
+                if (job.band.rawValue, job.order) < (current.band.rawValue, current.order) {
+                    if job.band == existingBand {
+                        setJob(job, at: oldIndex, in: existingBand)
+                        sourcesByBand[job.band, default: []].insert(job.source)
+                        dirtyBands.insert(job.band)
+                    } else {
+                        removeJob(at: oldIndex, in: existingBand)
+                        append(job)
+                    }
+                }
             }
         }
-        unsorted = true
         pump()
     }
 
-    /// Jobs came in since the last sort. (Sorted on every pump — after
-    /// every job's end — the deep band's ~2,000 jobs held the main thread
-    /// 100–200 ms at a time, stalling the rows' moves.)
-    private var unsorted = false
+    private func append(_ job: Job) {
+        switch job.band {
+        case .focus: waitingFocus.append(job)
+        case .launch: waitingLaunch.append(job)
+        case .deep: waitingDeep.append(job)
+        }
+        keyBand[job.key] = job.band
+        sourcesByBand[job.band, default: []].insert(job.source)
+        dirtyBands.insert(job.band)
+    }
+
+    private func index(of key: String, in band: Band) -> Int? {
+        switch band {
+        case .focus: waitingFocus.firstIndex { $0.key == key }
+        case .launch: waitingLaunch.firstIndex { $0.key == key }
+        case .deep: waitingDeep.firstIndex { $0.key == key }
+        }
+    }
+
+    private func jobAt(_ index: Int, in band: Band) -> Job {
+        switch band {
+        case .focus: waitingFocus[index]
+        case .launch: waitingLaunch[index]
+        case .deep: waitingDeep[index]
+        }
+    }
+
+    private func setJob(_ job: Job, at index: Int, in band: Band) {
+        switch band {
+        case .focus: waitingFocus[index] = job
+        case .launch: waitingLaunch[index] = job
+        case .deep: waitingDeep[index] = job
+        }
+    }
+
+    private func removeJob(at index: Int, in band: Band) {
+        switch band {
+        case .focus: waitingFocus.remove(at: index)
+        case .launch: waitingLaunch.remove(at: index)
+        case .deep: waitingDeep.remove(at: index)
+        }
+    }
 
     /// `source`'s waiting jobs replaced by `jobs` (focus has moved on).
     func replace(source: String, with jobs: [Job]) {
-        // (The order stays sorted: only `add` unsorts it.)
-        waiting.removeAll { job in
-            guard job.source == source else { return false }
-            keys.remove(job.key)
-            return true
+        func prune(_ array: inout [Job], band: Band) {
+            guard sourcesByBand[band]?.contains(source) == true else { return }
+            array.removeAll { job in
+                guard job.source == source else { return false }
+                keys.remove(job.key)
+                keyBand.removeValue(forKey: job.key)
+                return true
+            }
         }
+        prune(&waitingFocus, band: .focus)
+        prune(&waitingLaunch, band: .launch)
+        prune(&waitingDeep, band: .deep)
         add(jobs)
     }
 
     private func pump() {
         let playing = PlayerController.isPlaying
-        if unsorted {
-            waiting.sort { ($0.band.rawValue, $0.order) < ($1.band.rawValue, $1.order) }
-            unsorted = false
-        }
-        // Plain counts, read once (a dictionary per job, through ~2,000
-        // waiting, was itself a stall).
+        let curtain = LaunchPreloader.shared.curtain
+        let dataLimit = curtain ? Self.curtainLimit(.data) : Self.perLane
+        let pictureLimit = curtain ? Self.curtainLimit(.picture) : Self.perLane
         var data = running[.data, default: 0], picture = running[.picture, default: 0]
         var dataDeep = runningDeep[.data, default: 0], pictureDeep = runningDeep[.picture, default: 0]
         let dataShare = Self.deepShare(.data), pictureShare = Self.deepShare(.picture)
-        var i = 0
-        while i < waiting.count {
-            let lane = waiting[i].lane, band = waiting[i].band
-            if playing && band != .launch { i += 1; continue }
-            // Nothing more can start: the rest wait (sorted: once in the
-            // deep band, only deep jobs follow).
-            let dataFree = data < Self.perLane, pictureFree = picture < Self.perLane
-            if !dataFree, !pictureFree { break }
-            if band == .deep, !(dataFree && dataDeep < dataShare), !(pictureFree && pictureDeep < pictureShare) { break }
-            let free = lane == .data
-                ? dataFree && (band != .deep || dataDeep < dataShare)
-                : pictureFree && (band != .deep || pictureDeep < pictureShare)
-            guard free else { i += 1; continue }
-            if lane == .data { data += 1; if band == .deep { dataDeep += 1 } }
-            else { picture += 1; if band == .deep { pictureDeep += 1 } }
-            start(waiting.remove(at: i))
+
+        func drain(_ queue: inout [Job], band: Band) {
+            guard !queue.isEmpty else { return }
+            if playing && band != .launch { return }
+            if dirtyBands.remove(band) != nil {
+                queue.sort { $0.order < $1.order }
+            }
+            var i = 0
+            while i < queue.count {
+                let dataFree = data < dataLimit, pictureFree = picture < pictureLimit
+                if !dataFree, !pictureFree { break }
+                if band == .deep, !(dataFree && dataDeep < dataShare), !(pictureFree && pictureDeep < pictureShare) {
+                    break
+                }
+                let lane = queue[i].lane
+                let free = lane == .data
+                    ? dataFree && (band != .deep || dataDeep < dataShare)
+                    : pictureFree && (band != .deep || pictureDeep < pictureShare)
+                guard free else { i += 1; continue }
+                if lane == .data { data += 1; if band == .deep { dataDeep += 1 } }
+                else { picture += 1; if band == .deep { pictureDeep += 1 } }
+                let job = queue.remove(at: i)
+                keyBand.removeValue(forKey: job.key)
+                start(job)
+            }
         }
+
+        drain(&waitingFocus, band: .focus)
+        drain(&waitingLaunch, band: .launch)
+        if !playing, waitingFocus.isEmpty, waitingLaunch.isEmpty {
+            drain(&waitingDeep, band: .deep)
+        }
+
         // Held for the player: looked at again every few seconds.
-        if playing, !waiting.isEmpty, playerWait == nil {
+        let hasWaiting = !waitingFocus.isEmpty || !waitingLaunch.isEmpty || !waitingDeep.isEmpty
+        if playing, hasWaiting, playerWait == nil {
             playerWait = Task { @MainActor [weak self] in
                 while PlayerController.isPlaying { try? await Task.sleep(for: .seconds(5)) }
                 self?.playerWait = nil
@@ -618,7 +707,10 @@ final class LoadQueue {
             entry.ms += (CACurrentMediaTime() - t) * 1000
             stats[job.kind] = entry
             pump()
-            if waiting.isEmpty, running.values.allSatisfy({ $0 == 0 }) { ranDry() }
+            if waitingFocus.isEmpty, waitingLaunch.isEmpty, waitingDeep.isEmpty,
+               running.values.allSatisfy({ $0 == 0 }) {
+                ranDry()
+            }
         }
     }
 
@@ -633,6 +725,30 @@ final class LoadQueue {
         PlayerProbe.event("queue", "Dry       \(summary)\(at)")
         stats = [:]
         launchStartedAt = nil
+    }
+}
+
+struct LaunchStatusView: View {
+    @ObservedObject private var launch = LaunchPreloader.shared
+
+    var body: some View {
+        SweepLine(text: launch.displayStatus, sweeping: true)
+            .frame(width: 1200, height: 44)
+            .overlay(alignment: .bottom) {
+                Capsule()
+                    .fill(CueInk.color(0.14))
+                    .frame(width: 280, height: 4)
+                    .overlay(alignment: .leading) {
+                        Capsule()
+                            .fill(CueInk.color(0.55))
+                            .frame(width: max(12, 280 * min(1, max(0, launch.loadProgress))), height: 4)
+                            .animation(.easeOut(duration: 0.25), value: launch.loadProgress)
+                    }
+                    .offset(y: 22)
+                    .opacity(launch.showDetails ? 1 : 0)
+                    .animation(Motion.fade, value: launch.showDetails)
+            }
+            .allowsHitTesting(false)
     }
 }
 
@@ -670,9 +786,7 @@ struct LaunchCurtain: View {
                                 .transition(.opacity)
                         }
                     } else {
-                        SweepLine(text: launch.status, sweeping: true)
-                            .frame(width: 1200, height: 44)
-                            .allowsHitTesting(false)
+                        LaunchStatusView()
                             .transition(.opacity)
                     }
                 }

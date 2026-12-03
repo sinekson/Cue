@@ -14,12 +14,15 @@ extension TMDBService {
             struct Episode: Decodable { let episode_number: Int?; let air_date: String? }
             let episodes: [Episode]?
         }
-        guard let show: Show = try? await get("/tv/\(tmdbID)") else { return [] }
+        guard let show: Show = try? await cachedGet("/tv/\(tmdbID)", fresh: { _ in 12 * 60 * 60 }, keep: 7 * day)
+        else { return [] }
         let seasons = Set([show.last_episode_to_air?.season_number, show.next_episode_to_air?.season_number]
             .compactMap { $0 }.filter { $0 > 0 })
         var out: [(season: Int, episode: Int, date: String)] = []
         for season in seasons.sorted() {
-            guard let body: Season = try? await get("/tv/\(tmdbID)/season/\(season)") else { continue }
+            guard let body: Season = try? await cachedGet("/tv/\(tmdbID)/season/\(season)",
+                                                          fresh: { _ in 12 * 60 * 60 }, keep: 7 * day)
+            else { continue }
             for episode in body.episodes ?? [] {
                 guard let number = episode.episode_number, let date = episode.air_date, !date.isEmpty else { continue }
                 out.append((season, number, date))
@@ -50,7 +53,8 @@ extension TMDBService {
             }
             let results: [Country]
         }
-        guard let body: Body = try? await get("/movie/\(tmdbID)/release_dates"),
+        guard let body: Body = try? await cachedGet("/movie/\(tmdbID)/release_dates",
+                                                    fresh: { _ in day }, keep: 14 * day),
               let country = body.results.first(where: { $0.iso_3166_1 == region }) else { return (nil, nil) }
         func first(_ types: Set<Int>) -> Date? {
             country.release_dates.filter { types.contains($0.type ?? 0) }

@@ -439,6 +439,8 @@ final class ProfileStore: ObservableObject {
             KeptFiles.url("ratings-p\(id).json"),
             cachesDir.appendingPathComponent("CueCache/cue-rows/p\(id).json"),
             cachesDir.appendingPathComponent("CueCache/cue-rows/passes-p\(id).json"),
+            cachesDir.appendingPathComponent("CueCache/cue-rows/billboard-p\(id).json"),
+            cachesDir.appendingPathComponent("CueCache/cue-rows/upcoming-p\(id).json"),
         ] {
             if fm.fileExists(atPath: url.path) {
                 try? fm.removeItem(at: url)

@@ -1,7 +1,7 @@
 import Foundation
 
 /// One title on the billboard, with why it's there.
-struct BillboardPick: Identifiable, Equatable {
+struct BillboardPick: Identifiable, Equatable, Codable {
     let item: MetaItem
     let reason: BillboardReason?
     var id: String { item.id }
@@ -10,7 +10,7 @@ struct BillboardPick: Identifiable, Equatable {
 /// Why a title is on the billboard — shown small above its logo: what kind
 /// of pick (muted) and the detail that makes it concrete (white); trending
 /// with its rank.
-enum BillboardReason: Equatable {
+enum BillboardReason: Equatable, Codable {
     case newEpisode(season: Int, episode: Int, aired: Date)
     case newSeason(season: Int, aired: Date)
     case because(title: String)
@@ -175,59 +175,141 @@ enum BillboardPicks {
     static let newWindow: TimeInterval = 10 * 24 * 60 * 60
     /// Shows checked for a new episode (a request each).
     static let followCap = 12
+    private static let cacheFresh: TimeInterval = 2 * 60 * 60
+
+    private struct SavedPicks: Codable {
+        let day: String
+        let at: Date
+        let fingerprint: String
+        let picks: [BillboardPick]
+    }
+
+    private static var cacheURL: URL {
+        let profile = UserDefaults.standard.object(forKey: ProfileStore.activeKey) as? Int ?? 1
+        return FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("CueCache/cue-rows/billboard-p\(profile).json")
+    }
+
+    private static func loadSaved(day: String, fingerprint: String) async -> [BillboardPick]? {
+        let url = cacheURL
+        let saved: SavedPicks? = await Task.detached(priority: .userInitiated) {
+            guard let data = try? Data(contentsOf: url) else { return nil }
+            return try? JSONDecoder().decode(SavedPicks.self, from: data)
+        }.value
+        guard let saved, saved.day == day, saved.fingerprint == fingerprint,
+              Date().timeIntervalSince(saved.at) < cacheFresh, !saved.picks.isEmpty
+        else { return nil }
+        return saved.picks
+    }
+
+    private static func savePicks(_ picks: [BillboardPick], day: String, fingerprint: String) {
+        let url = cacheURL
+        let saved = SavedPicks(day: day, at: Date(), fingerprint: fingerprint, picks: picks)
+        Task.detached(priority: .utility) {
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
+                                                     withIntermediateDirectories: true)
+            if let data = try? JSONEncoder().encode(saved) { try? data.write(to: url, options: .atomic) }
+        }
+    }
 
     /// The picks, best first; `fallback` (Home's highlights) fills in.
     static func make(history: History, addonManager: AddonManager, tmdb: Bool,
                      fallback: [BillboardPick]) async -> [BillboardPick] {
+        let notForMe = Set(TitleRatings.shared.snapshot().filter { $0.value.rating == .notForMe }.keys)
+        let today = CueRows.dayKey(Date())
+        let fingerprint = [
+            tmdb ? "1" : "0",
+            history.following.prefix(followCap).map(\.id).joined(separator: ","),
+            history.recent.map(\.id).joined(separator: ","),
+            String(history.seen.count),
+            notForMe.sorted().joined(separator: ","),
+            fallback.prefix(4).map(\.id).joined(separator: ","),
+        ].joined(separator: "|")
+        if let cached = await loadSaved(day: today, fingerprint: fingerprint) {
+            return cached
+        }
+
         var picks: [BillboardPick] = []
         // Not for Me: never on the billboard.
-        var used = await MainActor.run {
-            Set(TitleRatings.shared.snapshot().filter { $0.value.rating == .notForMe }.keys)
-        }
+        var used = notForMe
         func add(_ pick: BillboardPick) {
             guard pick.item.background != nil, used.insert(pick.id).inserted else { return }
             picks.append(BillboardPick(item: withLogo(pick.item), reason: pick.reason))
         }
 
-        // From the add-ons' episode lists: no TMDB needed.
-        for pick in await newForYou(history, addonManager: addonManager) { add(pick) }
+        async let newItems = newForYou(history, addonManager: addonManager)
+        async let becauseItems: [BillboardPick] = tmdb ? becausePicks(history) : []
+        async let trendingItems: [BillboardPick] = tmdb ? trendingPicks(seen: history.seen) : []
+        let (newPicks, because, trending) = await (newItems, becauseItems, trendingItems)
 
-        if tmdb {
-
-            var because: [BillboardPick] = []
-            for seed in history.recent where because.count < becauseCap {
-                // Watched rows synced from elsewhere can carry only the id
-                // as their name: ask TMDB, or leave this seed out.
-                guard let name = await displayName(of: seed) else { continue }
-                let recommended = await TMDBService.recommendations(imdbID: seed.id, type: seed.type)
-                for item in recommended.filter({ !history.seen.contains($0.id) && $0.background != nil }).prefix(2)
-                where because.count < becauseCap {
-                    because.append(BillboardPick(item: item, reason: .because(title: name)))
-                }
-            }
-
-            // The rank is TMDB's, before unseen filtering — the real one.
-            // Generous: the Movies / Series tabs filter by type.
-            let trending = await TMDBService.trending().enumerated().compactMap { index, item in
-                history.seen.contains(item.id) ? nil
-                    : BillboardPick(item: item, reason: .trending(rank: index + 1))
-            }
-
-            // Alternating, so paging through varies.
-            for index in 0..<max(because.count, trending.count) {
-                if index < because.count { add(because[index]) }
-                if index < trending.count { add(trending[index]) }
-            }
+        for pick in newPicks { add(pick) }
+        // Alternating, so paging through varies.
+        for index in 0..<max(because.count, trending.count) {
+            if index < because.count { add(because[index]) }
+            if index < trending.count { add(trending[index]) }
         }
         for pick in fallback { add(pick) }
-        let pictured = await withTMDBPictures(picks)
-        return await withTMDBLogos(pictured)
+
+        let capped = Array(picks.prefix(count + 4))
+        async let chosenPictures = fetchTMDBPictures(capped)
+        async let chosenLogos = fetchTMDBLogos(capped)
+        let (pictures, logos) = await (chosenPictures, chosenLogos)
+        let result = capped.map { pick in
+            let item = pick.item
+            let bg = pictures[pick.id] ?? item.background
+            let logo = logos[pick.id] ?? item.logo
+            guard bg != item.background || logo != item.logo else { return pick }
+            return BillboardPick(item: MetaItem(id: item.id, type: item.type, name: item.name, poster: item.poster,
+                                                background: bg, logo: logo,
+                                                description: item.description, releaseInfo: item.releaseInfo,
+                                                imdbRating: item.imdbRating, runtime: item.runtime, genres: item.genres,
+                                                cast: item.cast, videos: item.videos),
+                                 reason: pick.reason)
+        }
+        savePicks(result, day: today, fingerprint: fingerprint)
+        return result
+    }
+
+    private static func becausePicks(_ history: History) async -> [BillboardPick] {
+        let seeds = history.recent
+        let seen = history.seen
+        let perSeed = await withTaskGroup(of: (Int, [BillboardPick]).self) { group in
+            for (index, seed) in seeds.enumerated() {
+                group.addTask {
+                    // Watched rows synced from elsewhere can carry only the id
+                    // as their name: ask TMDB, or leave this seed out.
+                    guard let name = await displayName(of: seed) else { return (index, []) }
+                    let recommended = await TMDBService.recommendations(imdbID: seed.id, type: seed.type)
+                    let items = recommended.filter { !seen.contains($0.id) && $0.background != nil }
+                        .prefix(2)
+                        .map { BillboardPick(item: $0, reason: .because(title: name)) }
+                    return (index, Array(items))
+                }
+            }
+            var byIndex: [Int: [BillboardPick]] = [:]
+            for await (index, items) in group { byIndex[index] = items }
+            return byIndex
+        }
+        var out: [BillboardPick] = []
+        for index in seeds.indices {
+            for pick in perSeed[index] ?? [] where out.count < becauseCap {
+                out.append(pick)
+            }
+        }
+        return out
+    }
+
+    private static func trendingPicks(seen: Set<String>) async -> [BillboardPick] {
+        await TMDBService.trending().enumerated().compactMap { index, item in
+            seen.contains(item.id) ? nil
+                : BillboardPick(item: item, reason: .trending(rank: index + 1))
+        }
     }
 
     /// Cue's own rows: each pick's logo TMDB's, as the rows' (MetaHub's
     /// where TMDB has none).
-    private static func withTMDBLogos(_ picks: [BillboardPick]) async -> [BillboardPick] {
-        let logos = await withTaskGroup(of: (String, String?).self) { group in
+    private static func fetchTMDBLogos(_ picks: [BillboardPick]) async -> [String: String] {
+        await withTaskGroup(of: (String, String?).self) { group in
             for pick in picks {
                 let (id, type) = (pick.item.id, pick.item.type)
                 group.addTask { (id, await TMDBService.cueLogo(imdbID: id, type: type)) }
@@ -236,38 +318,18 @@ enum BillboardPicks {
             for await (id, logo) in group { if let logo { all[id] = logo } }
             return all
         }
-        return picks.map { pick in
-            guard let logo = logos[pick.id] else { return pick }
-            let item = pick.item
-            return BillboardPick(item: MetaItem(id: item.id, type: item.type, name: item.name, poster: item.poster,
-                                                background: item.background, logo: logo,
-                                                description: item.description, releaseInfo: item.releaseInfo,
-                                                imdbRating: item.imdbRating, runtime: item.runtime, genres: item.genres,
-                                                cast: item.cast, videos: item.videos),
-                                 reason: pick.reason)
-        }
     }
 
     /// Each pick's picture TMDB's (`TitlePictures` — Details opened from
     /// here keeps it); the add-on's where TMDB has none.
-    private static func withTMDBPictures(_ picks: [BillboardPick]) async -> [BillboardPick] {
-        let chosen = await withTaskGroup(of: (String, String?).self) { group in
+    private static func fetchTMDBPictures(_ picks: [BillboardPick]) async -> [String: String] {
+        await withTaskGroup(of: (String, String?).self) { group in
             for pick in picks {
                 group.addTask { (pick.id, await TitlePictures.shared.picture(for: pick.item)) }
             }
             var all: [String: String] = [:]
             for await (id, url) in group { if let url { all[id] = url } }
             return all
-        }
-        return picks.map { pick in
-            guard let url = chosen[pick.id] else { return pick }
-            let item = pick.item
-            return BillboardPick(item: MetaItem(id: item.id, type: item.type, name: item.name, poster: item.poster,
-                                                background: url, logo: item.logo,
-                                                description: item.description, releaseInfo: item.releaseInfo,
-                                                imdbRating: item.imdbRating, runtime: item.runtime, genres: item.genres,
-                                                cast: item.cast, videos: item.videos),
-                                 reason: pick.reason)
         }
     }
 
@@ -285,13 +347,16 @@ enum BillboardPicks {
     /// "S3 E7" here is the S3 E7 there.
     private static func newForYou(_ history: History, addonManager: AddonManager) async -> [BillboardPick] {
         let now = Date()
+        let shows = Array(history.following.prefix(followCap))
+        let metas = await boundedConcurrentMap(shows, limit: 6) { show in
+            await SeriesEpisodes.fullMeta(for: show, addonManager: addonManager)
+        }
         var hits: [(meta: MetaItem, episode: MetaVideo, aired: Date)] = []
-        for show in history.following.prefix(followCap) {
-            let meta = await SeriesEpisodes.fullMeta(for: show, addonManager: addonManager)
+        for meta in metas {
             guard let latest = SeriesEpisodes.latestAired(in: meta),
                   let season = latest.episode.season, let number = latest.episode.episode,
                   now.timeIntervalSince(latest.aired) <= newWindow,
-                  !history.watchedEpisode(show.id, season, number) else { continue }
+                  !history.watchedEpisode(meta.id, season, number) else { continue }
             hits.append((meta, latest.episode, latest.aired))
         }
         hits.sort { $0.aired > $1.aired }

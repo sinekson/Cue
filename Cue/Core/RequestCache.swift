@@ -22,6 +22,19 @@ actor RequestCoalescer {
     }
 }
 
+private actor CacheMemoryRegistry {
+    static let shared = CacheMemoryRegistry()
+    private var cleaners: [@Sendable () async -> Void] = []
+
+    func register(_ cleaner: @escaping @Sendable () async -> Void) {
+        cleaners.append(cleaner)
+    }
+
+    func clearAll() async {
+        for cleaner in cleaners { await cleaner() }
+    }
+}
+
 /// A thread-safe, disk-backed TTL cache of `Codable` values keyed by string.
 /// Entries survive app relaunches (JSON in Caches/), with a small in-memory
 /// layer on top so repeat reads in a session don't touch disk. Reads check
@@ -65,6 +78,13 @@ actor DiskCache<Value: Codable & Sendable> {
                 try? FileManager.default.removeItem(at: legacy)
             }
         }
+        Task { [weak self] in
+            await CacheMemoryRegistry.shared.register { [weak self] in await self?.clearMemory() }
+        }
+    }
+
+    func clearMemory() {
+        memory.removeAll()
     }
 
     /// Fresh value for `key`, or nil if missing/stale (`ttl <= 0` disables).
@@ -162,6 +182,13 @@ actor RawCache {
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         directory = base.appendingPathComponent("CueCache/\(name)", isDirectory: true)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        Task { [weak self] in
+            await CacheMemoryRegistry.shared.register { [weak self] in await self?.clearMemory() }
+        }
+    }
+
+    func clearMemory() {
+        memory.removeAll()
     }
 
     /// The body for `key` and how old it is — nil if missing or older than
@@ -312,17 +339,14 @@ final class TitleRecords {
     private var records: [String: Record] = [:]
     private var running: [String: Task<Void, Never>] = [:]
     private var saveTask: Task<Void, Never>?
+    private var loaded = false
+    private var loadTask: Task<Void, Never>?
     /// Changed since the last save.
     private var dirty = false
     private let file: URL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("CueCache/title-records.json")
 
     private init() {
-        if let data = try? Data(contentsOf: file),
-           let stored = try? JSONDecoder().decode([String: Record].self, from: data) {
-            let cutoff = Date().addingTimeInterval(-Self.forgetAfter)
-            records = stored.filter { $0.value.usedAt > cutoff }
-        }
         // Saved at once when the app goes away (else every 30 s at most).
         NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification,
                                                object: nil, queue: .main) { _ in
@@ -337,12 +361,44 @@ final class TitleRecords {
         }
     }
 
-    /// Read into memory (the launch, under the curtain).
-    func load() { _ = records.count }
+    /// Trigger off-main load (non-blocking convenience).
+    func load() {
+        Task { await loadAsync() }
+    }
+
+    /// Read into memory off the main actor (under the launch curtain).
+    func loadAsync() async {
+        guard !loaded else { return }
+        if let existing = loadTask { await existing.value; return }
+        let url = file
+        let task = Task { @MainActor [weak self] in
+            let stored: [String: Record] = await Task.detached(priority: .userInitiated) {
+                guard let data = try? Data(contentsOf: url),
+                      let decoded = try? JSONDecoder().decode([String: Record].self, from: data)
+                else { return [:] }
+                let cutoff = Date().addingTimeInterval(-Self.forgetAfter)
+                return decoded.filter { $0.value.usedAt > cutoff }
+            }.value
+            guard let self else { return }
+            if self.records.isEmpty {
+                self.records = stored
+            } else {
+                // Keep any fresher in-memory updates made while reading disk.
+                self.records.merge(stored) { current, _ in current }
+            }
+            self.loaded = true
+            self.loadTask = nil
+        }
+        loadTask = task
+        await task.value
+    }
 
     /// Everything forgotten, in memory and on disk (Settings → Storage):
     /// asked again as titles are drawn.
     func clear() {
+        loadTask?.cancel()
+        loadTask = nil
+        loaded = true
         records = [:]
         saveTask?.cancel()
         saveTask = nil
@@ -744,6 +800,7 @@ enum CacheStorage {
     @MainActor
     static func clear() async {
         await ImageCache.shared.clearDisk()
+        await CacheMemoryRegistry.shared.clearAll()
         TitleRecords.shared.clear()
         TrailerResolver.clearChoices()
         for session in [StremioAPI.session, TMDBService.session, MDBListService.session] {

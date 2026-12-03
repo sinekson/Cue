@@ -217,61 +217,62 @@ final class ImageCache: @unchecked Sendable {
     /// Synchronous memory-only lookup.
     func image(for key: String) -> UIImage? { memory.object(forKey: key as NSString) }
 
+    private enum DecodeAttempt {
+        case ok(UIImage)
+        case badData
+    }
+
     /// Off-main disk lookup. On a hit the image is promoted back into memory
     /// (under `memoryKey`, which carries the decode-budget bucket) and its
     /// file's mtime is touched so it survives LRU trimming. Disk stores the
     /// original encoded bytes keyed by URL, and beside it a smaller copy per
     /// size decoded (`keepResized`), keyed by `memoryKey` — read first.
+    /// Disk existence is checked BEFORE taking a `DecodeGate` slot so cache
+    /// misses never stall real decodes.
     func diskImage(for key: String, budget: CGFloat? = nil, fill: CGSize? = nil, memoryKey: String? = nil,
                    turn: DecodeGate.Turn = .now, still: (@MainActor () -> Bool)? = nil) async -> UIImage? {
-        await DecodeGate.shared.enter(turn)
-        if let still, !(await still()) { await DecodeGate.shared.leave(turn); return nil }
-        let image = await readDisk(for: key, budget: budget, fill: fill, memoryKey: memoryKey)
-        await DecodeGate.shared.leave(turn)
-        return image
-    }
-
-    private func readDisk(for key: String, budget: CGFloat?, fill: CGSize?, memoryKey: String?) async -> UIImage? {
+        if let still, !(await still()) { return nil }
         let fileURL = fileURL(for: key)
-        // Its copy at this size, if one was kept (`keepResized`): a small
-        // file, decoded as it is.
         let resizedURL = memoryKey.flatMap { $0 == key ? nil : self.copyURL(of: key, size: $0) }
-        return await withCheckedContinuation { continuation in
-            ioQueue.async { [weak self] in
-                guard let self else { continuation.resume(returning: nil); return }
-                if let resizedURL, let small = try? Data(contentsOf: resizedURL),
-                   let prepared = Self.decodeDownsampled(small, budget: budget, fill: fill) {
-                    self.insertMemory(prepared, for: memoryKey ?? key)
-                    continuation.resume(returning: prepared)
-                    self.ioQueue.async { [weak self] in
-                        self?.markUsed(resizedURL)
-                    }
-                    return
-                }
-                guard let data = try? Data(contentsOf: fileURL),
-                      // Decode HERE (background, downsampled) — otherwise UIKit
-                      // decodes lazily on first draw, i.e. on the render path
-                      // while a row is scrolling.
-                      let prepared = Self.decodeDownsampled(data, budget: budget, fill: fill) else {
+        guard let hit: (data: Data, fromResized: Bool, url: URL) = await withCheckedContinuation({ continuation in
+            ioQueue.async {
+                if let resizedURL, let small = try? Data(contentsOf: resizedURL) {
+                    continuation.resume(returning: (small, true, resizedURL))
+                } else if let data = try? Data(contentsOf: fileURL) {
+                    continuation.resume(returning: (data, false, fileURL))
+                } else {
                     continuation.resume(returning: nil)
-                    // A file that isn't a picture (an error page stored
-                    // before downloads were checked): gone, so the warm-ups,
-                    // which skip what's on disk, fetch it again.
-                    if self.fm.fileExists(atPath: fileURL.path) { try? self.fm.removeItem(at: fileURL) }
-                    return
-                }
-                self.insertMemory(prepared, for: memoryKey ?? key)
-                continuation.resume(returning: prepared)
-                if let resizedURL { self.keepResized(prepared, of: data, at: resizedURL) }
-                // Saved before originals were capped: capped now.
-                let kept = Self.keptBytes(data)
-                if kept.count < data.count { self.writeCacheFile(kept, to: fileURL) }
-                // LRU bookkeeping only — never make the caller wait on a
-                // filesystem attribute write.
-                self.ioQueue.async { [weak self] in
-                    self?.markUsed(fileURL)
                 }
             }
+        }) else {
+            return nil
+        }
+
+        let attempt = await DecodeGate.shared.run(turn, still: still) {
+            Self.decodeDownsampled(hit.data, budget: budget, fill: fill).map(DecodeAttempt.ok) ?? .badData
+        }
+        switch attempt {
+        case nil:
+            return nil
+        case .badData:
+            // Corrupt/non-image file on disk: remove so warm-ups can refetch it.
+            ioQueue.async { [weak self] in
+                guard let self else { return }
+                if self.fm.fileExists(atPath: hit.url.path) { try? self.fm.removeItem(at: hit.url) }
+            }
+            return nil
+        case .ok(let prepared):
+            insertMemory(prepared, for: memoryKey ?? key)
+            ioQueue.async { [weak self] in
+                guard let self else { return }
+                if !hit.fromResized {
+                    if let resizedURL { self.keepResized(prepared, of: hit.data, at: resizedURL) }
+                    let kept = Self.keptBytes(hit.data)
+                    if kept.count < hit.data.count { self.writeCacheFile(kept, to: hit.url) }
+                }
+                self.markUsed(hit.url)
+            }
+            return prepared
         }
     }
 

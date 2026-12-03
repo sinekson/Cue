@@ -243,6 +243,12 @@ final class HomeViewModel: ObservableObject {
     /// add-ons and layout match (the picks follow its history).
     @Published private(set) var reloadRequest = 0
     func profileSwitched() {
+        entries = []
+        billboardPicks = []
+        nextPicks = nil
+        picksAskedFor = nil
+        picksMadeFor = nil
+        loadedProfile = nil
         loadedOnce = false
         cueBuild = nil   // (the last profile's: not taken over)
         reloadRequest &+= 1
@@ -264,6 +270,7 @@ final class HomeViewModel: ObservableObject {
 
     /// Loaded for this profile (a profile switch loads again).
     private var loadedOnce = false
+    private var loadedProfile: Int?
     /// Bumped by every load: a superseded run stops publishing.
     private var loadGeneration = 0
 
@@ -308,10 +315,17 @@ final class HomeViewModel: ObservableObject {
         loadedOnce = true
         loadGeneration &+= 1
         let generation = loadGeneration
+        let activeProfile = ProfileScopedDefaults.activeProfileID
         let saved = await CueRows.saved()
         guard loadGeneration == generation else { return }
-        if let saved, entries.isEmpty {
-            entries = Self.entries(saved.rows)
+        if let saved {
+            if entries.isEmpty || loadedProfile != activeProfile {
+                entries = Self.entries(saved.rows)
+                loadedProfile = activeProfile
+            }
+        } else if loadedProfile != activeProfile {
+            entries = []
+            loadedProfile = activeProfile
         }
         // The launch's first: the saved rows shown, whether new ones are due
         // waits for the history (`LaunchPreloader.historySettled`).
@@ -351,11 +365,11 @@ final class HomeViewModel: ObservableObject {
             let keepSaved = built.degraded == true && saved != nil && saved?.degraded != true
             if !built.rows.isEmpty, !keepSaved {
                 entries = Self.entries(built.rows)
+                loadedProfile = activeProfile
                 CueRows.save(built)
             }
         }
         loadedAt = Date()
-        warmSpotlightArt()
     }
 
     private func rebuildItemIndex() {
@@ -382,15 +396,6 @@ final class HomeViewModel: ObservableObject {
     func loadIfNeeded() async {
         guard entries.isEmpty || !loadedOnce else { return }
         await load()
-    }
-
-
-    /// Pull the billboard's backdrops into the image cache (art that is not
-    /// on screen yet).
-    private func warmSpotlightArt() {
-        let art = highlights(max: 6).compactMap { $0.item.background ?? $0.item.poster }
-        guard !art.isEmpty else { return }
-        ImageCache.shared.warm(urls: art)
     }
 
     /// Highlights of Home: the top two titles of each of the first rows

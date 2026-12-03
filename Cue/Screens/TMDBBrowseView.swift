@@ -1078,6 +1078,8 @@ struct DiscoverView: View {
                 guard let watched else { return false }
                 return watched.items.values.contains { $0.contentID == item.id }
             }
+            if !opened { await LaunchPreloader.shared.lifted() }
+            guard !Task.isCancelled else { return }
             await model.start()
         }
         // The tab: one of your rows opened from Settings (Your Rows).
@@ -1595,7 +1597,12 @@ final class DiscoverPins: ObservableObject {
 /// to two ahead; days with nothing left out.
 @MainActor
 final class UpcomingModel: ObservableObject {
-    struct Entry: Identifiable {
+    struct EpisodeRef: Codable, Equatable {
+        let season: Int
+        let number: Int
+    }
+
+    struct Entry: Identifiable, Codable {
         let id: String
         /// nil: an anime with no IMDb id known (it can't open).
         let item: MetaItem?
@@ -1607,10 +1614,10 @@ final class UpcomingModel: ObservableObject {
         /// One of your shows (first in its day).
         let mine: Bool
         /// An episode's season and (last) number: its watched mark.
-        let episode: (season: Int, number: Int)?
+        let episode: EpisodeRef?
 
         init(id: String, item: MetaItem?, name: String? = nil, date: Date, picture: String?, info: String,
-             mine: Bool, episode: (season: Int, number: Int)?) {
+             mine: Bool, episode: EpisodeRef?) {
             self.id = id
             self.item = item
             self.name = name ?? item?.name ?? ""
@@ -1622,16 +1629,22 @@ final class UpcomingModel: ObservableObject {
         }
     }
 
-    struct Column: Identifiable {
+    struct Column: Identifiable, Codable {
         let id: String
         let day: Date
         let entries: [Entry]
     }
 
-    struct Built {
+    struct Built: Codable {
         var columns: [Column]
         /// The column focus starts in: today's (or the first after it).
         var start: Int
+    }
+
+    private struct SavedCalendar: Codable {
+        let day: String
+        let followingKey: String
+        let built: Built
     }
 
     @Published private(set) var calendar: Built?
@@ -1642,7 +1655,34 @@ final class UpcomingModel: ObservableObject {
     var following: [MetaItem] = []
     var addonManager: AddonManager?
 
-    func load(profile: Int = ProfileScopedDefaults.activeProfileID) async {
+    private static func cacheURL(profile: Int) -> URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("CueCache/cue-rows/upcoming-p\(profile).json")
+    }
+
+    private static func followingKey(_ following: [MetaItem]) -> String {
+        following.prefix(20).map(\.id).joined(separator: ",")
+    }
+
+    private static func loadSaved(profile: Int) async -> SavedCalendar? {
+        let url = cacheURL(profile: profile)
+        return await Task.detached(priority: .userInitiated) {
+            guard let data = try? Data(contentsOf: url) else { return nil }
+            return try? JSONDecoder().decode(SavedCalendar.self, from: data)
+        }.value
+    }
+
+    private static func save(_ built: Built, day: String, followingKey: String, profile: Int) {
+        let url = cacheURL(profile: profile)
+        let snapshot = SavedCalendar(day: day, followingKey: followingKey, built: built)
+        Task.detached(priority: .utility) {
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
+                                                     withIntermediateDirectories: true)
+            if let data = try? JSONEncoder().encode(snapshot) { try? data.write(to: url, options: .atomic) }
+        }
+    }
+
+    func load(profile: Int = ProfileScopedDefaults.activeProfileID, waitForLaunch: Bool = false) async {
         let today = CueRows.dayKey(Date())
         if calendar != nil, loadedDay == today, loadedProfile == profile { return }
         if loading, loadedProfile == profile, loadedDay == today { return }
@@ -1651,18 +1691,33 @@ final class UpcomingModel: ObservableObject {
         loadedDay = today
         loadedProfile = profile
         loading = true
+        let fKey = Self.followingKey(following)
+        if let saved = await Self.loadSaved(profile: profile),
+           saved.day == today, saved.followingKey == fKey, !saved.built.columns.isEmpty {
+            guard mine == generation else { return }
+            loading = false
+            calendar = saved.built
+            return
+        }
+        if waitForLaunch {
+            await LaunchPreloader.shared.lifted()
+            guard mine == generation, !Task.isCancelled else { return }
+        }
         let built = await week()
         guard mine == generation else { return }
         loading = false
         calendar = built
+        if !built.columns.isEmpty {
+            Self.save(built, day: today, followingKey: fKey, profile: profile)
+        }
     }
 
-    func reload(following: [MetaItem], profile: Int) async {
+    func reload(following: [MetaItem], profile: Int, waitForLaunch: Bool = false) async {
         self.following = following
         calendar = nil
         loadedDay = nil
         loadedProfile = nil
-        await load(profile: profile)
+        await load(profile: profile, waitForLaunch: waitForLaunch)
     }
 
     static let daysBack = 7
@@ -1797,7 +1852,7 @@ final class UpcomingModel: ObservableObject {
         if low == 1 { info += season == 1 ? " · Premiere" : " · New season" }
         return Entry(id: "\(item.id)-\(Int(day.timeIntervalSince1970))", item: item, date: day,
                      picture: item.background ?? item.poster, info: info, mine: mine,
-                     episode: (season, high))
+                     episode: .init(season: season, number: high))
     }
 
     /// Your shows (watched, started or saved, the latest first): their
@@ -2041,13 +2096,14 @@ struct UpcomingView: View {
                 model.following = BillboardPicks.History(progress: progressStore, watched: watched,
                                                          library: library).following
             }
-            await model.load(profile: profiles.activeProfileID)
+            await model.load(profile: profiles.activeProfileID, waitForLaunch: true)
         }
         .onChange(of: profiles.activeProfileID) { _, id in
             guard model.addonManager != nil else { return }
             let following = BillboardPicks.History(progress: progressStore, watched: watched,
                                                    library: library).following
-            Task { await model.reload(following: following, profile: id) }
+            let wait = LaunchPreloader.shared.curtain
+            Task { await model.reload(following: following, profile: id, waitForLaunch: wait) }
         }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active, model.addonManager != nil,

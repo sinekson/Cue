@@ -205,11 +205,9 @@ struct ProfileGate: View {
                 flyer(picked)
             }
             if phase == .waiting, statusUp {
-                SweepLine(text: launch.status, sweeping: true)
-                    .frame(width: 1200, height: 44)
+                LaunchStatusView()
                     .position(x: screen.width / 2,
                               y: screen.height / 2 + Self.avatarSize / 2 + Self.statusGap)
-                    .allowsHitTesting(false)
                     .transition(.opacity)
             }
         }

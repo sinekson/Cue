@@ -164,12 +164,23 @@ final class TitlePreloader {
         return job(item, .record, order: order, band: band, capped: false)
     }
 
+    func resetForProfileSwitch() {
+        settleTask?.cancel()
+        restTask?.cancel()
+        done.removeAll()
+        batchedRows.removeAll()
+        networkTitles = 0
+        LoadQueue.shared.replace(source: "details", with: [])
+        LoadQueue.shared.replace(source: "deep", with: [])
+    }
+
     /// One title to `depth`, as a queue job (once per launch per depth;
     /// past `cap` titles from the network, records no more — browsing's).
     private func job(_ item: MetaItem, _ depth: Depth, order: Int,
                      band: LoadQueue.Band = .focus, capped: Bool = true) -> LoadQueue.Job {
-        LoadQueue.Job(key: "details:\(item.id):\(depth)", kind: "details", lane: .data, band: band,
-                      order: order, source: band == .focus ? "details" : "launch-details") { [weak self] in
+        let source = band == .focus ? "details" : (band == .deep ? "deep" : "launch")
+        return LoadQueue.Job(key: "details:\(item.id):\(depth)", kind: "details", lane: .data, band: band,
+                             order: order, source: source) { [weak self] in
             guard let self else { return }
             if let had = self.done[item.id], had >= depth { return }
             let first = self.done[item.id] == nil

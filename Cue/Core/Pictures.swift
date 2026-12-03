@@ -13,7 +13,7 @@ final class PicturePreloader {
         init(_ url: String?, _ size: CGFloat) { self.url = url; self.size = size }
     }
 
-    private var loading = Set<String>()
+    private var loading: [String: Task<Void, Never>] = [:]
     /// The latest `want`'s pictures: one still waiting for its turn
     /// (`DecodeGate`) when focus has moved on is dropped, not decoded.
     private var wanted = Set<String>()
@@ -40,9 +40,17 @@ final class PicturePreloader {
     func load(_ want: Want) async {
         guard let url = want.url else { return }
         let key = RemoteImage.memoryKey(url, maxDimension: want.size, maxPixels: nil)
-        guard ImageCache.shared.image(for: key) == nil, loading.insert(key).inserted else { return }
-        await ImageCache.shared.preload(url, maxDimension: want.size, turn: .ahead)
-        loading.remove(key)
+        guard ImageCache.shared.image(for: key) == nil else { return }
+        if let existing = loading[key] {
+            await existing.value
+            return
+        }
+        let task = Task { @MainActor in
+            _ = await ImageCache.shared.preload(url, maxDimension: want.size, turn: .ahead)
+        }
+        loading[key] = task
+        await task.value
+        loading.removeValue(forKey: key)
     }
 }
 
