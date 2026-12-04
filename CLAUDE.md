@@ -1239,8 +1239,9 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   Choose Source (and Play finding nothing): the list on the page under the
   card (`StageSheet`, the player's sheet with Sources unfolded, `onPage`:
   no glass, the cards running past its edges as a row's, at the rows'
-  edge): the add-ons' tabs, Refresh (turning with "Searching" only for a
-  search it started), when they were found; until there are links the
+  edge): the add-ons' tabs, Refresh (turning with "Searching" for every
+  search, the list's own too: only for one it started was before,
+  2026-12-04), when they were found; until there are links the
   card stays in Details' place and the tabs and Refresh sit under it,
   then the card scrolls up whole, picture and text, the row coming up
   with it, as Details' Down (`ShelfShape.stageScroll`, the rows' 0.5 s

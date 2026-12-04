@@ -370,7 +370,7 @@ struct SourcePanel: View {
 
     var body: some View {
         StageSources(entries: model.entries, addons: model.addonNames, loading: model.isLoading,
-                     refreshing: refreshing, failed: picker.failed, foundAt: model.foundAt, active: !picker.picked, focusRequest: focusRequest,
+                     failed: picker.failed, foundAt: model.foundAt, active: !picker.picked, focusRequest: focusRequest,
                      onPick: play, onRefresh: searchAgain, onBack: onClose)
             .frame(width: ShelfShape.stageWidth, height: ShelfShape.height)
             .frame(width: 1920, height: 1080, alignment: .top)
@@ -425,8 +425,6 @@ private struct StageSources: UIViewControllerRepresentable {
     let entries: [StreamEntry]
     let addons: [String]
     let loading: Bool
-    /// A search started with Refresh: only that turns Refresh's arrows.
-    let refreshing: Bool
     /// Links tried that didn't play: marked, focus past them.
     let failed: Set<String>
     let foundAt: Date?
@@ -459,7 +457,8 @@ private struct StageSources: UIViewControllerRepresentable {
         sheet.onRefresh = onRefresh
         sheet.onBack = onBack
         sheet.failed = failed
-        sheet.searching = loading && refreshing
+        // Any search turns Refresh's arrows, the list's own or Refresh's.
+        sheet.searching = loading
         // No add-ons: nothing was found, not "just now".
         sheet.foundAt = loading || addons.isEmpty ? nil : foundAt
         sheet.update(entries: entries, addons: addons, loading: loading, active: active)
