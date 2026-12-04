@@ -1,6 +1,5 @@
 import AetherEngine
-import SwiftAssRenderer
-import SwiftUI
+import SwiftLibass
 import UIKit
 
 /// An ASS track, sorted: dialogue goes to `SubtitleText`, in Cue's one style;
@@ -32,22 +31,29 @@ final class AssTrack {
     let authored: Bool
     private let builder: ASSScriptBuilder
     private let styles: [String: Style]
-    private let fonts: [FontAttachment]
+    private var fonts: [FontAttachment]
     private let host: UIView
     private let time: () -> Double
-    private let folder = FileManager.default.temporaryDirectory
-        .appendingPathComponent("cue-ass-fonts", isDirectory: true)
-        .appendingPathComponent(UUID().uuidString, isDirectory: true)
     private var lines: [Key: [Line]] = [:]
-    private var renderer: AssSubtitlesRenderer?
+    private let queue = DispatchQueue(label: "cue.ass", qos: .userInteractive)
+    nonisolated(unsafe) private var library: OpaquePointer?
+    nonisolated(unsafe) private var renderer: OpaquePointer?
+    nonisolated(unsafe) private var track: UnsafeMutablePointer<ASS_Track>?
     private let picture = UIImageView()
     private var link: CADisplayLink?
-    private var starting = false
+    private var started = false
+    private var hasSigns = false
     private var stopped = false
     private var dirty = false
     private var busy = false
     private var playing = true
     private var lastDrawnTime = Double.nan
+
+    private enum RenderResult {
+        case unchanged
+        case none
+        case frame(CGImage, CGRect)
+    }
 
     init(trackID: Int, authored: Bool, header: String, fonts: [FontAttachment], host: UIView, time: @escaping () -> Double) {
         self.trackID = trackID
@@ -59,14 +65,38 @@ final class AssTrack {
         styles = Self.styles(in: header)
     }
 
+    deinit {
+        let (library, renderer, track) = (library, renderer, track)
+        if library != nil || renderer != nil || track != nil {
+            queue.async {
+                if let track { ass_free_track(track) }
+                if let renderer { ass_renderer_done(renderer) }
+                if let library { ass_library_done(library) }
+            }
+        }
+    }
+
     func stop() {
         stopped = true
         link?.invalidate()
         link = nil
-        renderer = nil
+        picture.image = nil
         picture.removeFromSuperview()
-        let folder = folder
-        DispatchQueue.global(qos: .utility).async { try? FileManager.default.removeItem(at: folder) }
+        fonts = []
+        queue.async {
+            if let track = self.track {
+                ass_free_track(track)
+                self.track = nil
+            }
+            if let renderer = self.renderer {
+                ass_renderer_done(renderer)
+                self.renderer = nil
+            }
+            if let library = self.library {
+                ass_library_done(library)
+                self.library = nil
+            }
+        }
     }
 
     /// What's dialogue right now, at the bottom and at the top. Signs among
@@ -74,14 +104,20 @@ final class AssTrack {
     func dialogue(in cues: [SubtitleCue], at time: Double) -> (bottom: [SubtitleText.Run], top: [SubtitleText.Run]) {
         var bottom: [[SubtitleText.Run]] = []
         var top: [[SubtitleText.Run]] = []
+        var active = Set<Key>()
+        active.reserveCapacity(cues.count)
         for cue in cues {
             let key = Key(id: cue.id, start: cue.startTime)
+            active.insert(key)
             let found = lines[key] ?? sort(cue)
             lines[key] = found
             guard cue.startTime <= time, time < cue.endTime else { continue }
             for line in found where !(bottom + top).contains(line.runs) {
                 if line.top { top.append(line.runs) } else { bottom.append(line.runs) }
             }
+        }
+        if lines.count > active.count + 64 {
+            lines = lines.filter { active.contains($0.key) }
         }
         if dirty { load() }
         return (SubtitleText.joined(bottom), SubtitleText.joined(top))
@@ -158,80 +194,223 @@ final class AssTrack {
         return out
     }
 
-    /// Only a track with signs pays for libass; the fonts go to disk off the
-    /// main thread. The whole script again on each new sign: libass parses it
-    /// in milliseconds, and the package has no way to add a line.
+    /// Only a track with signs pays for libass; embedded fonts go straight into
+    /// libass memory with capped glyph/bitmap caches.
     private func load() {
-        guard !starting, !busy, !stopped else { return }
-        guard let renderer else {
-            starting = true
-            let (fonts, folder) = (fonts, folder)
-            DispatchQueue.global(qos: .userInitiated).async {
-                try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                for font in fonts {
-                    try? font.data.write(to: folder.appendingPathComponent((font.filename as NSString).lastPathComponent))
+        guard !busy, !stopped else { return }
+        hasSigns = true
+        dirty = false
+        busy = true
+        let script = builder.script()
+        let t = time()
+        lastDrawnTime = t
+        if !started {
+            started = true
+            let fonts = self.fonts
+            self.fonts = []
+            let bounds = host.bounds.size
+            let canvas = bounds.width > 0 && bounds.height > 0 ? bounds : CGSize(width: 1920, height: 1080)
+            queue.async { [weak self] in
+                guard let self else { return }
+                self.configure(fonts: fonts, size: canvas)
+                self.reloadTrack(script)
+                let result = self.render(at: t, force: true)
+                DispatchQueue.main.async { [weak self] in
+                    self?.installOverlayIfNeeded()
+                    self?.show(result)
                 }
-                DispatchQueue.main.async { [weak self] in self?.start() }
             }
             return
         }
-        dirty = false
-        busy = true
-        renderer.loadTrack(content: builder.script())
-        // `loadTrack` clears `currentFrame` without resetting libass's previous-frame
-        // diff cache, so an unchanged active line returns `.unchanged` (nil) and
-        // vanishes. Rendering at -1 s clears that cache on the serial work queue
-        // before rendering the real timestamp.
-        renderer.loadFrame(offset: -1)
-        let t = time()
-        lastDrawnTime = t
-        renderer.loadFrame(offset: t) { [weak self] frame in
-            DispatchQueue.main.async { self?.show(frame) }
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.reloadTrack(script)
+            let result = self.render(at: t, force: true)
+            DispatchQueue.main.async { [weak self] in
+                self?.show(result)
+            }
         }
     }
 
     func setPlaying(_ now: Bool, time current: Double) {
         playing = now
-        link?.isPaused = !now
-        if !now, renderer != nil, !busy, !lastDrawnTime.isFinite || abs(current - lastDrawnTime) > 0.001 {
+        link?.isPaused = !(now && hasSigns)
+        if !now, started, !busy, !lastDrawnTime.isFinite || abs(current - lastDrawnTime) > 0.001 {
             draw()
         }
     }
 
-    private func start() {
-        starting = false
+    private func installOverlayIfNeeded() {
         guard !stopped else { return }
-        let renderer = AssSubtitlesRenderer(fontConfig: FontConfig(fontsPath: folder, fontProvider: .coreText))
-        renderer.setCanvasSize(host.bounds.size, scale: UIScreen.main.scale)
-        self.renderer = renderer
-        host.insertSubview(picture, at: 0)
-        let link = CADisplayLink(target: self, selector: #selector(draw))
-        link.isPaused = !playing
-        link.add(to: .main, forMode: .common)
-        self.link = link
-        load()
+        if picture.superview !== host { host.insertSubview(picture, at: 0) }
+        if link == nil {
+            let link = CADisplayLink(target: self, selector: #selector(draw))
+            link.isPaused = !(playing && hasSigns)
+            link.add(to: .main, forMode: .common)
+            self.link = link
+        }
     }
 
-    /// From the frame's completion, not the package's publisher: a load empties
-    /// that first, and the sign on screen would blink.
     @objc private func draw() {
-        guard !busy, let renderer else { return }
+        guard started, !busy, !stopped else { return }
         busy = true
         let t = time()
         lastDrawnTime = t
-        renderer.loadFrame(offset: t) { [weak self] frame in
-            DispatchQueue.main.async { self?.show(frame) }
+        queue.async { [weak self] in
+            let result = self?.render(at: t, force: false) ?? .none
+            DispatchQueue.main.async { [weak self] in
+                self?.show(result)
+            }
         }
     }
 
-    private func show(_ frame: ProcessedImage?) {
+    private func show(_ result: RenderResult) {
         busy = false
         guard !stopped else { return }
-        if picture.image?.cgImage !== frame?.image {
-            picture.image = frame.map { UIImage(cgImage: $0.image) }
+        switch result {
+        case .unchanged:
+            break
+        case .none:
+            picture.image = nil
+            picture.frame = .zero
+        case .frame(let image, let rect):
+            if picture.image?.cgImage !== image {
+                picture.image = UIImage(cgImage: image)
+            }
+            picture.frame = rect
         }
-        picture.frame = frame?.imageRect ?? .zero
         if dirty { load() }
+    }
+
+    private func configure(fonts: [FontAttachment], size: CGSize) {
+        guard library == nil, let lib = ass_library_init() else { return }
+        ass_set_extract_fonts(lib, 1)
+        for font in fonts {
+            let name = (font.filename as NSString).lastPathComponent
+            font.data.withUnsafeBytes { raw in
+                guard let base = raw.baseAddress?.assumingMemoryBound(to: CChar.self) else { return }
+                ass_add_font(lib, name, base, Int32(font.data.count))
+            }
+        }
+        library = lib
+        guard let rend = ass_renderer_init(lib) else { return }
+        ass_set_frame_size(rend, Int32(size.width), Int32(size.height))
+        ass_set_cache_limits(rend, 512, 32)
+        ass_set_fonts(rend, nil, "sans-serif", Int32(ASS_FONTPROVIDER_CORETEXT.rawValue), nil, 1)
+        renderer = rend
+    }
+
+    private func reloadTrack(_ script: String) {
+        guard let library else { return }
+        if let old = track {
+            ass_free_track(old)
+            track = nil
+        }
+        var bytes = Array(script.utf8CString)
+        let length = max(0, bytes.count - 1)
+        track = bytes.withUnsafeMutableBufferPointer { buf in
+            guard let base = buf.baseAddress else { return nil }
+            return ass_read_memory(library, base, length, nil)
+        }
+    }
+
+    private func render(at offset: Double, force: Bool) -> RenderResult {
+        guard let renderer, let track else { return .none }
+        var changed: Int32 = 0
+        if force {
+            // Clearing libass's diff cache ensures an active line redraws after reloading the track.
+            _ = ass_render_frame(renderer, track, -1000, &changed)
+            changed = 0
+        }
+        let ms = offset.isFinite ? Int64(offset * 1000) : 0
+        guard let first = ass_render_frame(renderer, track, ms, &changed) else { return .none }
+        if !force && changed == 0 { return .unchanged }
+        guard let (image, rect) = Self.blend(first) else { return .none }
+        return .frame(image, rect)
+    }
+
+    /// Composite libass's 1-byte alpha masks into a premultiplied RGBA8 CGImage.
+    private static func blend(_ first: UnsafeMutablePointer<ASS_Image>) -> (CGImage, CGRect)? {
+        var minX = Int.max, minY = Int.max, maxX = Int.min, maxY = Int.min
+        var cur: UnsafeMutablePointer<ASS_Image>? = first
+        while let node = cur {
+            let img = node.pointee
+            let alpha = 255 - Int(img.color & 0xFF)
+            if img.w > 0, img.h > 0, alpha > 0, img.bitmap != nil {
+                let x = Int(img.dst_x), y = Int(img.dst_y)
+                minX = min(minX, x)
+                minY = min(minY, y)
+                maxX = max(maxX, x + Int(img.w))
+                maxY = max(maxY, y + Int(img.h))
+            }
+            cur = img.next
+        }
+        guard minX < maxX, minY < maxY else { return nil }
+        let width = maxX - minX
+        let height = maxY - minY
+        let byteCount = width * height * 4
+        let buf = UnsafeMutablePointer<UInt8>.allocate(capacity: byteCount)
+        buf.initialize(repeating: 0, count: byteCount)
+
+        cur = first
+        while let node = cur {
+            let img = node.pointee
+            let w = Int(img.w), h = Int(img.h), stride = Int(img.stride)
+            let a = 255 - Int(img.color & 0xFF)
+            if w > 0, h > 0, a > 0, let bitmap = img.bitmap {
+                let r = Int((img.color >> 24) & 0xFF)
+                let g = Int((img.color >> 16) & 0xFF)
+                let b = Int((img.color >> 8) & 0xFF)
+                let curX = Int(img.dst_x) - minX
+                let curY = Int(img.dst_y) - minY
+                for y in 0..<h {
+                    let srcRow = bitmap.advanced(by: y * stride)
+                    let dstRow = buf.advanced(by: ((curY + y) * width + curX) * 4)
+                    for x in 0..<w {
+                        let mask = Int(srcRow[x])
+                        guard mask > 0 else { continue }
+                        let srcA = (mask * a + 127) / 255
+                        guard srcA > 0 else { continue }
+                        let dst = dstRow.advanced(by: x * 4)
+                        if srcA == 255 {
+                            dst[0] = UInt8(r)
+                            dst[1] = UInt8(g)
+                            dst[2] = UInt8(b)
+                            dst[3] = 255
+                        } else {
+                            let invA = 255 - srcA
+                            dst[0] = UInt8(min(255, (r * srcA + Int(dst[0]) * invA + 127) / 255))
+                            dst[1] = UInt8(min(255, (g * srcA + Int(dst[1]) * invA + 127) / 255))
+                            dst[2] = UInt8(min(255, (b * srcA + Int(dst[2]) * invA + 127) / 255))
+                            dst[3] = UInt8(min(255, srcA + (Int(dst[3]) * invA + 127) / 255))
+                        }
+                    }
+                }
+            }
+            cur = img.next
+        }
+
+        guard let provider = CGDataProvider(dataInfo: nil, data: buf, size: byteCount,
+                                            releaseData: { _, ptr, _ in ptr.deallocate() }) else {
+            buf.deallocate()
+            return nil
+        }
+        guard let cgImage = CGImage(
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bitsPerPixel: 32,
+            bytesPerRow: width * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+            provider: provider,
+            decode: nil,
+            shouldInterpolate: false,
+            intent: .defaultIntent
+        ) else {
+            return nil
+        }
+        return (cgImage, CGRect(x: minX, y: minY, width: width, height: height))
     }
 }
 

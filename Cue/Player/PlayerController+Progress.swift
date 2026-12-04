@@ -42,6 +42,14 @@ extension PlayerController {
         tick()
     }
 
+    /// Free scrub extractors and cached preview frames on memory pressure.
+    @objc func memoryWarning() {
+        dropStills()
+        engine?.clearResidentPreviewFrames()
+        if !transport.isScrubbing { overlay.setPreview(nil) }
+        note("memory warning · mem \(Int(PlayerProbe.footprintMB())) MB · subCues \(engine?.subtitleCues.count ?? 0) · cacheMB \(Int((engine?.liveTelemetry?.cachedBytes ?? 0) / 1_048_576))")
+    }
+
     /// Publishes, and `update` pushes. The end counts however little was played;
     /// going on to the next episode is the end, and so is leaving past the
     /// finish point (the credits, the Next Episode card: `finishPoint`).

@@ -131,7 +131,8 @@ extension PlayerController {
         entry = next.entry
         links = next.links
         linksFound = Date()
-        linksOwn = false
+        linksOwn = true
+        pickedByHand = false
         resume = next.resume
         resumeFloor = next.resume ?? 0
         tried = [next.entry.rejectionKey]

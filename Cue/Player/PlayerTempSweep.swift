@@ -1,3 +1,4 @@
+import AetherEngine
 import AVFoundation
 import MachO
 import Foundation
@@ -249,6 +250,20 @@ enum PlayerProbe {
         }
         guard result == KERN_SUCCESS else { return 0 }
         return Double(info.phys_footprint) / (1024 * 1024)
+    }
+
+    /// Compact VM breakdown (phys, internal, external, compressed) in MB for memory warnings.
+    nonisolated static func vmSummary() -> String {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        guard result == KERN_SUCCESS else { return "phys=?MB" }
+        let mb = { (bytes: mach_vm_size_t) in Int(bytes / 1_048_576) }
+        return "phys=\(mb(info.phys_footprint))MB int=\(mb(info.internal))MB ext=\(mb(info.external))MB cmp=\(mb(info.compressed))MB"
     }
 
     /// The process's CPU use, all threads, in percent of one core.
@@ -1292,8 +1307,23 @@ enum AppProbe {
             forName: UIApplication.didReceiveMemoryWarningNotification,
             object: nil, queue: .main
         ) { _ in
-            warn("memory", String(format: "memory warning at %.0fMB", PlayerProbe.footprintMB()))
+            warn("memory", String(format: "memory warning at %.0fMB (%@)",
+                                  PlayerProbe.footprintMB(), PlayerProbe.vmSummary()))
         }
+        EngineLog.handler = { line in
+            guard ProbeGate.isEnabled else { return }
+            if line.contains("memprobe")
+                || line.localizedCaseInsensitiveContains("memory")
+                || line.localizedCaseInsensitiveContains("oom")
+                || line.localizedCaseInsensitiveContains("jetsam") {
+                PlayerProbe.event("engine", line)
+            }
+        }
+        #if DEBUG
+        if ProbeGate.isEnabled {
+            AetherEngine.setLargeAllocationCensusEnabled(true, triggerPollHz: 0)
+        }
+        #endif
         // Thermal throttling and audio-route changes both show up as "it just
         // started stuttering / drifted" with nothing in the player log.
         NotificationCenter.default.addObserver(

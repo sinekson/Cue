@@ -107,10 +107,10 @@ extension PlayerController {
     }
 
     /// Before the first frame, the next link in the add-ons' order, silently;
-    /// out of tries or links, the source list.
+    /// out of tries or links (or picked by hand), the source list.
     func linkFailed() {
         guard !closed, !hasPlayed, linkSearch == nil else { return }
-        if Date().timeIntervalSince(linksFound) > Self.linksFreshSeconds {
+        if !pickedByHand, Date().timeIntervalSince(linksFound) > Self.linksFreshSeconds {
             searchAgain()
             return
         }
@@ -118,13 +118,20 @@ extension PlayerController {
         let next = links.first {
             $0.stream.playsByItself && !tried.contains($0.rejectionKey)
         }
-        guard tried.count <= Self.maxRetries, let next else {
+        guard !pickedByHand, tried.count <= Self.maxRetries, let next else {
             note("no link played (\(tried.count) tried): the source list")
-            let (meta, video, fromStart) = (meta, video, resume == nil)
-            close()
-            SourcePicker.shared.open(meta, video, fromStart: fromStart, art: stageArt(video, backdrop: nil))
-            PlayStage.shared.note = .allFailed(tried: tried.count)
-            SourcePicker.shared.failed.formUnion(tried)
+            let picker = SourcePicker.shared
+            if picker.request?.meta.id == meta.id && picker.request?.video?.id == video?.id {
+                picker.failed.formUnion(tried)
+                PlayStage.shared.note = .allFailed(tried: tried.count)
+                close()
+            } else {
+                let (meta, video, fromStart) = (meta, video, resume == nil)
+                close()
+                picker.open(meta, video, fromStart: fromStart, art: stageArt(video, backdrop: nil))
+                PlayStage.shared.note = .allFailed(tried: tried.count)
+                picker.failed.formUnion(tried)
+            }
             return
         }
         PlayStage.shared.note = .swapping
@@ -240,6 +247,7 @@ extension PlayerController {
     /// start (`linkFailed`). What's on screen stays until it plays.
     func recover(_ engine: AetherEngine) {
         if counts { save(engine) }
+        pickedByHand = false
         reload(engine, from: position)
     }
 

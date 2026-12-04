@@ -9,6 +9,8 @@ struct PlaybackRequest: Identifiable {
     let entry: StreamEntry
     let allEntries: [StreamEntry]
     let resumePosition: Double?
+    /// True when picked by hand from Sources (no silent failover to another link).
+    var pickedByHand = false
     /// A test stream: nothing of it is saved or synced.
     var isDemo = false
 }

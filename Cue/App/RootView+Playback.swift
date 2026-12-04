@@ -5,12 +5,13 @@ import SwiftUI
 extension RootView {
     /// Plays a picked link — from its saved position, or from the start.
     func play(_ meta: MetaItem, _ video: MetaVideo?, _ entry: StreamEntry, _ all: [StreamEntry],
-                      fromStart: Bool) {
+                      fromStart: Bool, pickedByHand: Bool = false) {
         let key = ProgressStore.key(metaID: meta.id, video: video)
         // The test stream (Debug) as the demo: from the start, nothing saved.
         startPlayback(PlaybackRequest(meta: meta, video: video, entry: entry, allEntries: all,
                                       resumePosition: fromStart || entry.isTest ? nil
                                           : progressStore.progress(for: key)?.positionSeconds,
+                                      pickedByHand: pickedByHand,
                                       isDemo: entry.isTest))
     }
 
@@ -83,7 +84,7 @@ extension RootView {
                     onPlay: { entry, all in
             sourcePicker.picked = true
             stage.note = nil
-            play(request.meta, request.video, entry, all, fromStart: request.fromStart)
+            play(request.meta, request.video, entry, all, fromStart: request.fromStart, pickedByHand: true)
         }, onClose: { sourcePicker.back() })
         .id(request.id)
         .ignoresSafeArea()

@@ -183,6 +183,7 @@ extension PlayerController {
         setShelf(false)
         guard let engine, link.rejectionKey != entry.rejectionKey else { return }
         if counts { save(engine) }
+        pickedByHand = true
         entry = link
         reload(engine, from: position)
     }

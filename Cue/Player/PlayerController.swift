@@ -40,6 +40,8 @@ final class PlayerController: UIViewController, UIGestureRecognizerDelegate {
     var linksFound = Date()
     /// A search of our own replaced the list: the launcher's is the older one.
     var linksOwn = false
+    /// Picked by hand from Sources: no silent failover to another link before the first frame.
+    var pickedByHand: Bool
     var linkSearch: Task<Void, Never>?
     var refreshTask: Task<Void, Never>?
     var refreshID: UUID?
@@ -175,6 +177,8 @@ final class PlayerController: UIViewController, UIGestureRecognizerDelegate {
         video = request.video
         resume = request.resumePosition
         links = request.allEntries
+        linksOwn = request.pickedByHand
+        pickedByHand = request.pickedByHand
         isDemo = request.isDemo
         self.progress = progress
         self.settings = settings
@@ -283,6 +287,9 @@ final class PlayerController: UIViewController, UIGestureRecognizerDelegate {
         )
         center.addObserver(
             self, selector: #selector(cameBack), name: UIApplication.didBecomeActiveNotification, object: nil
+        )
+        center.addObserver(
+            self, selector: #selector(memoryWarning), name: UIApplication.didReceiveMemoryWarningNotification, object: nil
         )
     }
 
