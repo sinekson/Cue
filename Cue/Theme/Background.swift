@@ -94,9 +94,7 @@ enum BandsPicture {
     /// tvOS's light grey — 0 lands at 62 %, 1 at 90 %.
     static func lifted(_ v: Double) -> CGFloat { CGFloat(0.62 + 0.28 * v) }
 
-    /// The Backdrop's values, in one place so the background preview
-    /// (`BackgroundPreview`, a card's hold menu) can change them on the
-    /// fly; the app draws with the defaults.
+    /// The Backdrop's values, in one place.
     ///
     /// Backdrop (2026-11-27): tvOS's own backdrop, measured off its
     /// Photos screens (dark and light share one shape): a coloured band, a
@@ -119,8 +117,6 @@ enum BandsPicture {
         var darkBandColour: CGFloat = 0.055
         var darkMassColour: CGFloat = 0.045
         var backdropBlur: CGFloat = 90
-        /// Added to the seed: another shape of the same colours.
-        var layout: UInt64 = 0
         /// Light (trying 2026-11-29): no part's brightest channel above
         /// this (a part over it comes down whole, its colour kept): a
         /// near-white lightest, or a band whose hue pushed a channel to
@@ -179,7 +175,7 @@ enum BandsPicture {
 
     /// The Backdrop method (`Tuning.method`, the app's).
     static func backdrop(from palette: [Colour], light: Bool, seed: UInt64, tuning t: Tuning) -> CGImage? {
-        var random = SeededRandom(seed: seed &+ t.layout)
+        var random = SeededRandom(seed: seed)
         let flip = Bool.random(using: &random)
         func x(_ v: CGFloat) -> CGFloat { let v = v + .random(in: -0.05...0.05, using: &random); return flip ? 1 - v : v }
         func y(_ v: CGFloat) -> CGFloat { v + .random(in: -0.05...0.05, using: &random) }
@@ -260,12 +256,6 @@ enum BandsPicture {
         return out
     }
 
-    /// The preview's setup tried in the app (its In the App row), for this
-    /// run only: the app's background drawn with it; nil, the app's own.
-    /// `trialTag` names its drawings apart from the app's own and each
-    /// other's.
-    nonisolated(unsafe) static var trial: Tuning?
-    nonisolated(unsafe) static var trialTag = 0
     /// The app's Backdrop's shape, mixed into the title's seed: a new one
     /// at each launch, on coming back to the app, and as Home comes into
     /// view an hour after the last (`BackgroundStore.reshape`); the title
@@ -566,9 +556,8 @@ final class BackgroundStore: ObservableObject {
     }
     private var shapedAt = Date()
 
-    /// The preview's setup tried in the app, or the app's own back: the
-    /// title up drawn again with it, faded.
-    func redraw() {
+    /// The title up drawn again (a new shape), faded.
+    private func redraw() {
         Task {
             let pick = await BackgroundPicks.shared.current()
             await show(pick, fade: true)
@@ -820,8 +809,7 @@ final class BackgroundPicks {
     /// (The drawing's version in the name: older drawings go.)
     nonisolated static func file(for url: String, mode: Mode) -> URL {
         folder.appendingPathComponent("bands20-" + String(seed(url), radix: 36) + (mode == .light ? "-light" : "")
-                                      + "-" + String(BandsPicture.shape % 46656, radix: 36)
-                                      + (BandsPicture.trial == nil ? "" : "-trial\(BandsPicture.trialTag)") + ".png")
+                                      + "-" + String(BandsPicture.shape % 46656, radix: 36) + ".png")
     }
 
     private func drawn(_ entry: Entry?, _ mode: Mode) -> (entry: Entry, file: URL)? {
@@ -933,7 +921,7 @@ final class BackgroundPicks {
         if palette == nil { palette = await TitleBands.shared.palette(for: url) }
         guard let palette else { return false }
         let seed = Self.seed(url) &+ BandsPicture.shape % 46656
-        let tuning = BandsPicture.trial ?? BandsPicture.Tuning()
+        let tuning = BandsPicture.Tuning()
         return await Task.detached(priority: .utility) { () -> Bool in
             guard let picture = BandsPicture.backdrop(from: palette, light: mode == .light, seed: seed, tuning: tuning),
                   let png = UIImage(cgImage: picture).pngData() else { return false }
@@ -1157,368 +1145,4 @@ struct ATVBackground: View {
         // (`ModeChangeCover`), once: each of these (one per page, ~10)
         // redrawing it on its own was ten loads at every change.
     }
-}
-
-// MARK: - Background preview (a developer tool)
-
-/// A developer tool's rows on its dark plate (Background Preview): a name and its value a line, the selected one on white
-/// with ‹ › round its value; a long list shows `visible` lines round the
-/// selected one.
-final class TuningRows: UIStackView {
-    /// A row of a name and its value.
-    struct Line: Equatable {
-        let name: String
-        let value: String
-    }
-
-    /// At most this many lines, a window round the selected one.
-    var visible: Int?
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        axis = .vertical
-        spacing = 2
-    }
-
-    required init(coder: NSCoder) { fatalError() }
-
-    func show(_ rows: [(name: String, value: String)], selected: Int) {
-        show(rows.map { Line(name: $0.name, value: $0.value) }, selected: selected)
-    }
-
-    /// What each shown view draws: a press remakes only the lines it changed
-    /// (all of them, ~20 with their constraints, cost 60 ms a press).
-    private var drawn: [(line: Line, on: Bool)] = []
-
-    private func show(_ lines: [Line], selected: Int) {
-        let chosen = lines.indices.contains(selected) ? selected : -1
-        var shown = lines.indices
-        if let visible, lines.count > visible {
-            let start = min(max(0, chosen - visible / 2), lines.count - visible)
-            shown = start..<(start + visible)
-        }
-        let wanted = shown.map { (line: lines[$0], on: $0 == chosen) }
-        if wanted.count != drawn.count {
-            arrangedSubviews.forEach { $0.removeFromSuperview() }
-            drawn = []
-        }
-        for (place, want) in wanted.enumerated() {
-            if place < drawn.count {
-                let had = drawn[place]
-                guard had.line != want.line || had.on != want.on else { continue }
-                let old = arrangedSubviews[place]
-                old.removeFromSuperview()
-                insertArrangedSubview(Self.row(want.line.name, want.line.value, on: want.on), at: place)
-                drawn[place] = want
-            } else {
-                addArrangedSubview(Self.row(want.line.name, want.line.value, on: want.on))
-                drawn.append(want)
-            }
-        }
-    }
-
-    /// A row: the name, the value at the end; selected, a white capsule,
-    /// dark words, chevrons either side of the value (Left / Right).
-    private static func row(_ name: String, _ value: String, on: Bool) -> UIView {
-        let line = UIView()
-        line.backgroundColor = on ? .white : .clear
-        line.layer.cornerRadius = 21
-        line.layer.cornerCurve = .continuous
-        line.heightAnchor.constraint(equalToConstant: 42).isActive = true
-        let ink = on ? UIColor.black : UIColor.white.withAlphaComponent(TextLevel.body)
-        let title = UILabel()
-        title.text = name
-        title.font = .systemFont(ofSize: 24, weight: .medium)
-        title.textColor = ink
-        let words = UILabel()
-        words.text = value
-        words.font = .monospacedDigitSystemFont(ofSize: 24, weight: .regular)
-        words.textColor = on ? .black : UIColor.white.withAlphaComponent(TextLevel.secondary)
-        var end: [UIView] = []
-        func chevron(_ symbol: String) -> UIImageView {
-            let view = UIImageView(image: UIImage(systemName: symbol, withConfiguration:
-                UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold)))
-            view.tintColor = UIColor.black.withAlphaComponent(0.55)
-            view.alpha = on ? 1 : 0
-            return view
-        }
-        end.append(chevron("chevron.left"))
-        end.append(words)
-        end.append(chevron("chevron.right"))
-        let value = UIStackView(arrangedSubviews: end)
-        value.spacing = 10
-        value.alignment = .center
-        let pair = UIStackView(arrangedSubviews: [title, value])
-        pair.alignment = .center
-        title.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        pair.translatesAutoresizingMaskIntoConstraints = false
-        line.addSubview(pair)
-        NSLayoutConstraint.activate([
-            pair.leadingAnchor.constraint(equalTo: line.leadingAnchor, constant: 20),
-            pair.trailingAnchor.constraint(equalTo: line.trailingAnchor, constant: -14),
-            pair.centerYAnchor.constraint(equalTo: line.centerYAnchor),
-        ])
-        return line
-    }
-}
-
-/// A title's background alone, full screen, its values changed on the fly
-/// (a card's hold menu, Background Preview): to see what makes a good one.
-/// A dark plate of rows (Up/Down a row, Left/Right its value), Select hides
-/// and shows it (hidden, Left/Right another shape), Back closes. The values
-/// carry to the next title opened this run (Reset puts the app's back); In
-/// the App shows them behind the cards for the run; the app otherwise draws
-/// with `BandsPicture.Tuning()`.
-@MainActor
-final class BackgroundPreview: UIViewController {
-    static func open(_ item: MetaItem) {
-        let window = UIApplication.shared.connectedScenes
-            .compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
-        var top = window?.rootViewController
-        while let presented = top?.presentedViewController { top = presented }
-        guard let top, !(top is BackgroundPreview) else { return }
-        top.present(BackgroundPreview(item: item), animated: false)
-    }
-
-    /// Kept for the run: the next title opens on the same values.
-    private static var tuning = BandsPicture.Tuning()
-    private static var light = BackgroundPicks.Mode.now == .light
-
-    private let item: MetaItem
-    private var palette: [BandsPicture.Colour]?
-    private var url: String?
-    private let picture = UIImageView()
-    private let plate = UIView()
-    private let header = UILabel()
-    private let swatches = UIStackView()
-    private let source = UIImageView()
-    private let list = TuningRows()
-    private var selected = 0
-    private var generation = 0
-
-    init(item: MetaItem) {
-        self.item = item
-        super.init(nibName: nil, bundle: nil)
-        modalPresentationStyle = .overFullScreen
-    }
-    required init?(coder: NSCoder) { fatalError() }
-
-    // MARK: Rows
-
-    private struct Row {
-        let name: String
-        let value: (BandsPicture.Tuning, Bool) -> String
-        /// One step either way (-1, +1).
-        let step: (inout BandsPicture.Tuning, inout Bool, Int) -> Void
-    }
-
-    private static func levels(_ v: CGFloat) -> String { String(format: "%.3f  (%d)", v, Int((v * 255).rounded())) }
-
-    /// Another shape: the layout one step on (never under the title's own).
-    private static func reshaped(_ layout: UInt64, _ d: Int) -> UInt64 {
-        d < 0 && layout == 0 ? 0 : layout &+ UInt64(bitPattern: Int64(d))
-    }
-
-    private var rows: [Row] {
-        func level(_ name: String, _ path: WritableKeyPath<BandsPicture.Levels, CGFloat>) -> Row {
-            Row(name: name, value: { t, l in Self.levels((l ? t.lightLevels : t.darkLevels)[keyPath: path]) },
-                step: { t, l, d in
-                    let v = (l ? 0.01 : 0.005) * CGFloat(d)
-                    if l { t.lightLevels[keyPath: path] = min(1, max(0, t.lightLevels[keyPath: path] + v)) }
-                    else { t.darkLevels[keyPath: path] = min(1, max(0, t.darkLevels[keyPath: path] + v)) } })
-        }
-        /// A light-only value (dark draws without it).
-        func light(_ name: String, _ path: WritableKeyPath<BandsPicture.Tuning, CGFloat>, by step: CGFloat) -> Row {
-            Row(name: name, value: { t, l in l ? String(format: "%.2f", t[keyPath: path]) : "Light only" },
-                step: { t, l, d in if l { t[keyPath: path] = max(0, t[keyPath: path] + step * CGFloat(d)) } })
-        }
-        return [
-            Row(name: "Appearance", value: { $1 ? "Light" : "Dark" }, step: { _, light, _ in light.toggle() }),
-            Row(name: "Band Colour", value: { t, l in Self.levels(l ? t.lightBandColour : t.darkBandColour) },
-                step: { t, l, d in
-                    if l { t.lightBandColour = max(0, t.lightBandColour + 0.01 * CGFloat(d)) }
-                    else { t.darkBandColour = max(0, t.darkBandColour + 0.005 * CGFloat(d)) } }),
-            Row(name: "Mass Colour", value: { t, l in Self.levels(l ? t.lightMassColour : t.darkMassColour) },
-                step: { t, l, d in
-                    if l { t.lightMassColour = max(0, t.lightMassColour + 0.01 * CGFloat(d)) }
-                    else { t.darkMassColour = max(0, t.darkMassColour + 0.005 * CGFloat(d)) } }),
-            light("Ceiling", \.lightCeiling, by: 0.01),
-            light("Protect Left", \.lightProtect, by: 0.1),
-            light("Protect Width", \.lightProtectWidth, by: 0.05),
-            level("Band Light", \.band),
-            level("Middle", \.middle),
-            level("Mass Light", \.mass),
-            level("Lightest", \.lightest),
-            level("Darkest", \.darkest),
-            Row(name: "Blur", value: { t, _ in String(format: "%.0f", t.backdropBlur) },
-                step: { t, _, d in t.backdropBlur = max(0, t.backdropBlur + 10 * CGFloat(d)) }),
-            Row(name: "Shape", value: { t, _ in t.layout == 0 ? "The title's" : "+\(t.layout)" },
-                step: { t, _, d in t.layout = Self.reshaped(t.layout, d) }),
-            Row(name: "Reset", value: { t, _ in t == BandsPicture.Tuning() ? "The app's values" : "Changed" },
-                step: { t, _, _ in t = BandsPicture.Tuning() }),
-            // Right: this title up as the background with these values, for
-            // the run (`BandsPicture.trial`); Left: the app's own back.
-            Row(name: "In the App", value: { t, _ in
-                guard let trial = BandsPicture.trial else { return "The app's own" }
-                return trial == t ? "These values" : "Earlier values"
-            }, step: { [item] t, _, d in
-                if d > 0 {
-                    BandsPicture.trial = t
-                    BandsPicture.trialTag += 1
-                    BackgroundStore.shared.use(item)
-                } else if BandsPicture.trial != nil {
-                    BandsPicture.trial = nil
-                    BackgroundStore.shared.redraw()
-                }
-            }),
-        ]
-    }
-
-    // MARK: Screen
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        overrideUserInterfaceStyle = .dark
-        view.backgroundColor = .black
-        picture.frame = view.bounds
-        picture.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        picture.contentMode = .scaleToFill
-        view.addSubview(picture)
-
-        plate.backgroundColor = UIColor.black.withAlphaComponent(0.8)
-        plate.layer.cornerRadius = 32
-        plate.layer.cornerCurve = .continuous
-        view.addSubview(plate)
-
-        header.font = .systemFont(ofSize: 29, weight: .semibold)
-        header.textColor = UIColor.white.withAlphaComponent(TextLevel.primary)
-        header.text = item.name
-        swatches.axis = .horizontal
-        swatches.spacing = 8
-        swatches.distribution = .fillEqually
-        source.contentMode = .scaleAspectFill
-        source.clipsToBounds = true
-        source.layer.cornerRadius = 12
-        source.layer.cornerCurve = .continuous
-        let stack = UIStackView(arrangedSubviews: [header, source, swatches, list])
-        stack.axis = .vertical
-        stack.spacing = 16
-        stack.setCustomSpacing(10, after: source)
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        plate.addSubview(stack)
-        plate.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            plate.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -60),
-            plate.topAnchor.constraint(equalTo: view.topAnchor, constant: 60),
-            plate.widthAnchor.constraint(equalToConstant: 620),
-            stack.leadingAnchor.constraint(equalTo: plate.leadingAnchor, constant: 28),
-            stack.trailingAnchor.constraint(equalTo: plate.trailingAnchor, constant: -28),
-            stack.topAnchor.constraint(equalTo: plate.topAnchor, constant: 28),
-            stack.bottomAnchor.constraint(equalTo: plate.bottomAnchor, constant: -28),
-            source.heightAnchor.constraint(equalToConstant: 150),
-            swatches.heightAnchor.constraint(equalToConstant: 44),
-        ])
-        drawRows()
-        Task { await load() }
-    }
-
-    private func load() async {
-        guard let url = await TMDBService.backdrop(id: item.id, type: item.type) else {
-            header.text = "\(item.name): no backdrop"
-            return
-        }
-        self.url = url
-        palette = await TitleBands.shared.palette(for: url)
-        drawSwatches()
-        render()
-        let small = url.replacingOccurrences(of: "/t/p/original/", with: "/t/p/w780/")
-        if let remote = URL(string: small), let data = try? await ImageCache.shared.download(remote) {
-            source.image = UIImage(data: data)
-        }
-    }
-
-    /// The palette as the drawing reads it: darkest first, each with its
-    /// share and its strength (a channel's most from its grey).
-    private func drawSwatches() {
-        swatches.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        for c in palette ?? [] {
-            let swatch = UIView()
-            swatch.backgroundColor = UIColor(red: c.r, green: c.g, blue: c.b, alpha: 1)
-            swatch.layer.cornerRadius = 8
-            let y = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
-            let chroma = max(abs(c.r - y), abs(c.g - y), abs(c.b - y))
-            let label = UILabel()
-            label.text = String(format: "%.0f%% · %.2f", c.share * 100, chroma)
-            label.font = .monospacedDigitSystemFont(ofSize: 18, weight: .semibold)
-            label.textColor = y > 0.55 ? .black : .white
-            label.translatesAutoresizingMaskIntoConstraints = false
-            swatch.addSubview(label)
-            NSLayoutConstraint.activate([
-                label.centerXAnchor.constraint(equalTo: swatch.centerXAnchor),
-                label.centerYAnchor.constraint(equalTo: swatch.centerYAnchor),
-            ])
-            swatches.addArrangedSubview(swatch)
-        }
-    }
-
-    private func drawRows() {
-        let rows = rows
-        selected = min(selected, rows.count - 1)
-        list.show(rows.map { ($0.name, $0.value(Self.tuning, Self.light)) }, selected: selected)
-    }
-
-    /// Drawn off the main thread; a newer change wins.
-    private func render() {
-        guard let palette, let url else { return }
-        generation += 1
-        let mine = generation
-        let (tuning, light, seed) = (Self.tuning, Self.light, BackgroundPicks.seed(url))
-        Task {
-            let image = await Task.detached(priority: .userInitiated) { () -> UIImage? in
-                BandsPicture.backdrop(from: palette, light: light, seed: seed, tuning: tuning)
-                    .map { UIImage(cgImage: $0) }
-            }.value
-            guard mine == generation, let image else { return }
-            picture.image = image
-        }
-    }
-
-    private func change(_ d: Int) {
-        let rows = rows
-        rows[selected].step(&Self.tuning, &Self.light, d)
-        drawRows()
-        render()
-    }
-
-    // MARK: Presses
-
-    override var preferredFocusEnvironments: [UIFocusEnvironment] { [] }
-
-    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        guard let press = presses.first else { return }
-        let shown = plate.alpha > 0
-        let type = press.remote
-        switch type {
-        case .menu:
-            dismiss(animated: false)
-        case .select, .playPause:
-            UIView.animate(withDuration: Motion.fadeDuration) { self.plate.alpha = shown ? 0 : 1 }
-        case .upArrow where shown:
-            selected = max(0, selected - 1); drawRows()
-        case .downArrow where shown:
-            selected = min(rows.count - 1, selected + 1); drawRows()
-        case .leftArrow, .rightArrow:
-            let d = type == .leftArrow ? -1 : 1
-            if shown { change(d) } else {
-                Self.tuning.layout = Self.reshaped(Self.tuning.layout, d)
-                drawRows()
-                render()
-            }
-        default:
-            break
-        }
-    }
-
-    // Swallowed: the page under it never sees them.
-    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {}
 }

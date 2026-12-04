@@ -72,8 +72,8 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   saved or synced), `-playerDemoMKV` (an MKV sample), `-playerDemoFailover`
   (three dead links, then the stream), `-playerDemoDead` (dead links only).
 - Settings → Developer (2026-11-20): three tools, nothing else (no
-  experiment switches; the cards' Background Preview is the one tool
-  elsewhere): Frame Rate (Off / Compact / Full, `FrameRateOverlay`
+  experiment switches, and none elsewhere: the cards' Background Preview
+  went 2026-12-04): Frame Rate (Off / Compact / Full, `FrameRateOverlay`
   in `FPSOverlay.swift`: its own window above everything, a dark plate,
   not glass; counts the main thread's display-link frames, so GPU drops
   need Instruments), Playback HUD (`PlaybackHUD`, live numbers from the
@@ -1470,17 +1470,8 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   Go to Show / Movie (Continue Watching), Discover (title cards: below),
   the watched marks narrow to
   wide (episode, earlier episodes, season, series), Add to / Remove from
-  Library, Not for Me, Use as Background, Background Preview (a
-  developer tool, title cards: `BackgroundPreview` at the end of
-  `Theme/Background.swift`: the title's background alone, a dark plate of its
-  values (`BandsPicture.Tuning`) changed with Left/Right, Light/Dark
-  flipped, the palette's swatches with share and strength; Backdrop's
-  colours, levels, blur and Shape (hidden, Left/Right another shape),
-  Reset; In the App (last row) puts the title up with
-  these values for the run (`BandsPicture.trial`, drawn in tvOS's own
-  mode), Left gives the app its own back; Select hides
-  the plate, Back closes; values kept for the run, the app always draws
-  with the defaults), then Remove from Continue
+  Library, Not for Me, Use as Background (Background Preview, a
+  developer tool, removed 2026-12-04), then Remove from Continue
   Watching. A menu never repeats Select (no Play or Resume: Select plays
   an episode, resumes Continue Watching). Continue Watching's is its own,
   short: Start Over (once started), Choose Source, Go to Show / Movie,
@@ -1757,7 +1748,7 @@ billboard follows the row under it by the layout's own tops
 made the gap breathe; Up/Down into moving-focus rows runs through
 `enterRow`, not `didUpdateFocus`'s move. Never trim a logo (`LogoFit`) on the main thread: it reads every
 pixel (~30 ms); `RemoteImage` and the preloads trim it ahead (a grow froze
-mid-move). A screen reading presses itself (Background Preview, the menu's Left/Right on a value) takes a keyboard's keys by `UIPress.remote` and keeps every press: a keyboard arrow comes first as its key, and passed on unhandled UIKit makes it an arrow only for what has focus, the page behind (the editor froze after two presses on the simulator). Dates are parsed by hand (`ReleaseDateParser.fast`): Foundation's
+mid-move). A screen reading presses itself (the menu's Left/Right on a value) takes a keyboard's keys by `UIPress.remote` and keeps every press: a keyboard arrow comes first as its key, and passed on unhandled UIKit makes it an arrow only for what has focus, the page behind (the editor froze after two presses on the simulator). Dates are parsed by hand (`ReleaseDateParser.fast`): Foundation's
 ISO parsing, ~0.3 ms a date, held the main thread seconds per long soap
 as its show info was read (45 s of dropped frames after a launch).
 
