@@ -90,8 +90,9 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   the main thread (with main's stacks, sampled each 0.5 s while stuck:
   `MainStack`; Debug names the frames, Release gives image + offset), CRASH from an uncaught exception or fatal signal (tvOS
   has no MetricKit), EXIT for a foreground death caught at the next
-  launch. Mark a moment: Play/Pause three times, in the player the flag on
-  the shelf's tab row. Read it: Settings → Developer → Sessions, or
+  launch. Mark a moment: Play/Pause three times with Developer → Mark with
+  Play/Pause on (the button is then the Log's alone, press and hold), in
+  the player the flag on the shelf's tab row. Read it: Settings → Developer → Sessions, or
   `scripts/probe.sh <ip> log [days]` (`curl <ip>:8123/log?days=2`).
   Disk writes, for flash wear (`DiskWrites`, 2026-11-27: the kernel's
   count of the app's bytes written, playback and the rest, per day for
@@ -1452,6 +1453,14 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
 - **Search**: `.searchable` with TMDB behind it, not the add-ons' catalogs;
   Cue's own order (`SearchViewModel.ranked`); titles play by their IMDb ids.
   Only completions in the suggestions: a Button froze Search.
+- **Play/Pause while browsing** (`PlayButton` in `App/Input.swift`,
+  2026-12-04, Apple TV's way): on a title card it plays, held (the hold
+  menus' 0.45 s) the source list, both into the stage as Continue
+  Watching's Select (`openStage`): Continue Watching resumes, a film or
+  show as Details' Play (`SeriesEpisodes.playTarget`), Details' episodes
+  as their Select. Every card a page offers (`PlayPressProviding`: Home's
+  and Details' rows, Search, the grids); not people, studios, folders.
+  Not while Mark with Play/Pause is on.
 - **Hold menus** are Cue's own `HoldMenu`: the system's ate the next press.
   One menu everywhere, UIKit (`MenuPanel` in `MenuEntry.swift`): the hold
   menus and the player's Audio and Subtitles; a change there reaches all

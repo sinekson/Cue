@@ -675,6 +675,14 @@ final class DeveloperSettingsPage: UISettingsPage {
                 self.host.open(UILogSessionsPage(host: self.host))
             }),
         ]
+        if logOn {
+            log.insert(.onOff(id: "d.mark", title: "Mark with Play/Pause",
+                              description: "Three presses mark a moment in the log. Play/Pause plays nothing while browsing.",
+                              isOn: UserDefaults.standard.bool(forKey: PlayButton.markKey)) { [weak self] in
+                UserDefaults.standard.set($0, forKey: PlayButton.markKey)
+                self?.changed()
+            }, at: 1)
+        }
         if logOn, let address = LogServer.address { log.append(.info(title: "Address", value: address)) }
         return [
             UISettingsSection(label: "Overlays", rows: [

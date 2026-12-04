@@ -45,6 +45,26 @@ extension RootView {
         }
     }
 
+    /// Play/Pause on a title's card (`PlayButton`): into the stage as
+    /// Continue Watching's Select, playing what Details' Play would (a
+    /// show's next episode, `SeriesEpisodes.playTarget`), or held, its
+    /// source list.
+    func playTitle(_ item: MetaItem, sources: Bool) {
+        DetailTransition.shared.openStage(item) { picture in
+            let meta = await SeriesEpisodes.fullMeta(for: item, addonManager: addonManager)
+            let video = meta.isSeries
+                ? SeriesEpisodes.playTarget(meta.id, in: SeriesEpisodes.inPlayOrder(meta),
+                                            progress: progressStore, watched: watched) : nil
+            await Self.stageReady(meta)
+            // A show with no episodes known: its list says so.
+            if sources || (meta.isSeries && video == nil) {
+                SourcePicker.shared.open(meta, video, art: picture, bands: picture, grown: true)
+            } else {
+                PlayLauncher.shared.play(meta, video, art: picture, bands: picture, grown: true)
+            }
+        }
+    }
+
     /// What the stage draws over the card decoded before it's shown under
     /// the cover (its logo), so its parts appear whole.
     static func stageReady(_ meta: MetaItem) async {

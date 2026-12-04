@@ -64,7 +64,7 @@ final class Remote: XCTestCase {
                     }
                     if step.hasPrefix("hold:") {
                         let keys: [String: XCUIRemote.Button] = ["up": .up, "down": .down, "left": .left,
-                                                                 "right": .right, "select": .select]
+                                                                 "right": .right, "select": .select, "playpause": .playPause]
                         guard let key = keys[String(step.dropFirst(5))] else { XCTFail("Unknown hold \(step)"); continue }
                         remote.press(key, forDuration: 1)
                         print("REMOTE step: \(step)")

@@ -68,12 +68,13 @@ enum InputHold {
     }
 
     /// Play/Pause three times quickly, outside the player: a MARK in the log
-    /// (the player has its shelf's flag: there Play/Pause pauses).
+    /// (the player has its shelf's flag: there Play/Pause pauses). Only with
+    /// Settings → Developer → Mark with Play/Pause (`PlayButton.marks`).
     private static var playPauses: [CFTimeInterval] = []
     private static func playPaused() {
         let now = CACurrentMediaTime()
         playPauses = playPauses.filter { now - $0 < 1 } + [now]
-        guard playPauses.count >= 3, ProbeGate.isEnabled, !PlayerController.isPlaying else { return }
+        guard playPauses.count >= 3, PlayButton.marks, !PlayerController.isPlaying else { return }
         playPauses = []
         CueLog.mark(from: "with Play/Pause")
         ToastCenter.shared.show("Marked in the log", icon: "flag")
@@ -110,6 +111,101 @@ enum InputHold {
             original(window, selector, event)
         }
         method_setImplementation(method, imp_implementationWithBlock(wrapped))
+    }
+}
+
+/// What Play/Pause does on a focused card (`PlayButton`): play it as
+/// Details' Play would, or, held, its source list.
+struct PlayPress {
+    let play: () -> Void
+    let sources: () -> Void
+}
+
+/// A view controller whose cards answer Play/Pause (up the focused view's
+/// responder chain, as `HoldMenuProviding`); nil: not here.
+@MainActor
+protocol PlayPressProviding: AnyObject {
+    func playPress(for focused: UIView) -> PlayPress?
+}
+
+/// Play/Pause while browsing (2026-12-04): on a title card it plays (Apple
+/// TV's way): Continue Watching resumes, a film or show starts as Details'
+/// Play (the show's next episode), through the stage as Continue Watching's
+/// Select; held, the source list. With Mark with Play/Pause on (Developer)
+/// the button is the Log's alone, press and hold.
+@MainActor
+final class PlayButton: NSObject, UIGestureRecognizerDelegate {
+    static let shared = PlayButton()
+
+    static let markKey = "cue.log.markWithPlayPause"
+    /// Three presses mark the Log (and the button does nothing else).
+    static var marks: Bool { ProbeGate.isEnabled && UserDefaults.standard.bool(forKey: markKey) }
+
+    /// The root's ways into the stage (set once, `RootView`).
+    var title: (_ item: MetaItem, _ sources: Bool) -> Void = { _, _ in }
+    var progress: (_ entry: WatchProgress, _ sources: Bool) -> Void = { _, _ in }
+
+    private weak var window: UIWindow?
+    private var pending: PlayPress?
+
+    func install(on window: UIWindow) {
+        guard self.window == nil else { return }
+        self.window = window
+        let type = [NSNumber(value: UIPress.PressType.playPause.rawValue)]
+        let hold = UILongPressGestureRecognizer(target: self, action: #selector(held(_:)))
+        hold.minimumPressDuration = HoldMenu.holdDuration
+        hold.allowedPressTypes = type
+        hold.allowedTouchTypes = []
+        hold.delegate = self
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
+        tap.allowedPressTypes = type
+        tap.allowedTouchTypes = []
+        tap.delegate = self
+        tap.require(toFail: hold)
+        window.addGestureRecognizer(hold)
+        window.addGestureRecognizer(tap)
+    }
+
+    nonisolated func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+        MainActor.assumeIsolated {
+            pending = request()
+            return pending != nil
+        }
+    }
+
+    private func request() -> PlayPress? {
+        guard !Self.marks, !DetailTransition.shared.busy, let window else { return nil }
+        // Not over a menu or a screen presented over the app (the player).
+        if window.rootViewController?.presentedViewController != nil { return nil }
+        guard let focused = UIFocusSystem.focusSystem(for: window)?.focusedItem as? UIView else { return nil }
+        var responder: UIResponder? = focused
+        while let current = responder {
+            if let provider = current as? PlayPressProviding { return provider.playPress(for: focused) }
+            responder = current.next
+        }
+        return nil
+    }
+
+    @objc private func tapped(_ recognizer: UITapGestureRecognizer) {
+        guard recognizer.state == .ended, let press = pending else { return }
+        pending = nil
+        press.play()
+    }
+
+    @objc private func held(_ recognizer: UILongPressGestureRecognizer) {
+        guard recognizer.state == .began, let press = pending else { return }
+        pending = nil
+        press.sources()
+    }
+
+    /// A film or show card's (`MetaItem` of a title): the root's way.
+    func forTitle(_ item: MetaItem) -> PlayPress? {
+        guard ["movie", "series"].contains(item.type) else { return nil }
+        return PlayPress(play: { self.title(item, false) }, sources: { self.title(item, true) })
+    }
+
+    func forProgress(_ entry: WatchProgress) -> PlayPress {
+        PlayPress(play: { self.progress(entry, false) }, sources: { self.progress(entry, true) })
     }
 }
 

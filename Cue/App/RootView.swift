@@ -107,6 +107,8 @@ struct RootView: View {
                 AppWiring.configureServices(stores, play: { meta, video, entry, all, fromStart in
                     play(meta, video, entry, all, fromStart: fromStart)
                 }, openDiscover: { discoverLike($0) })
+                PlayButton.shared.title = { playTitle($0, sources: $1) }
+                PlayButton.shared.progress = { $1 ? playManuallyFromProgress($0) : resume($0) }
                 if let request = DevLaunch.playerRequest() { startPlayback(request) }
                 if let route = DevLaunch.detailRoute, homePath.isEmpty { homePath.append(route) }
             }

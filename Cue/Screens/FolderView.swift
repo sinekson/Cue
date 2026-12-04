@@ -69,7 +69,7 @@ struct FolderPosterGrid: UIViewControllerRepresentable {
 }
 
 final class FolderGridController: UIViewController, UICollectionViewDataSource, UICollectionViewDelegate,
-                                  HoldMenuProviding {
+                                  HoldMenuProviding, PlayPressProviding {
     var onSelect: (MetaItem) -> Void = { _ in }
     var onOpenDetails: ((MetaItem) -> Void)?
     var onDisplay: ((MetaItem) -> Void)?
@@ -426,6 +426,13 @@ final class FolderGridController: UIViewController, UICollectionViewDataSource, 
         guard !entries.isEmpty else { return nil }
         if let card = cell as? FixedFocusDestinationCell { return card.holdMenu(entries) }
         return HoldMenuRequest(entries: entries, anchor: cell.convert(cell.bounds, to: nil))
+    }
+
+    /// Play/Pause on a title (`PlayButton`).
+    func playPress(for focused: UIView) -> PlayPress? {
+        guard let cell = focused as? UICollectionViewCell, let path = collectionView.indexPath(for: cell),
+              items.indices.contains(path.item) else { return nil }
+        return PlayButton.shared.forTitle(items[path.item])
     }
 
     override func viewDidAppear(_ animated: Bool) {

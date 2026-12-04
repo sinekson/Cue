@@ -59,6 +59,10 @@ struct FixedFocusRows: UIViewControllerRepresentable {
     /// Select held on a title's card (not a billboard, not a folder): its
     /// menu's items (`TitleMenu`), given the title and its row's id. nil: no menu.
     var titleMenu: ((MetaItem, String) -> [MenuEntry])? = nil
+    /// Play/Pause on a card (`PlayButton`) the page plays itself (Details'
+    /// episodes), given the title and its row's id; nil: the usual
+    /// (Continue Watching resumes, a title plays).
+    var playPress: ((MetaItem, String) -> PlayPress?)? = nil
     /// How far below the billboard the focused row is (0: on it or no
     /// billboard; 1: the first row below).
     var onDepth: (Int) -> Void = { _ in }
@@ -174,6 +178,7 @@ struct FixedFocusRows: UIViewControllerRepresentable {
         controller.onOpenDetails = onOpenDetails
         controller.onContinueMenu = onContinueMenu
         controller.titleMenu = titleMenu
+        controller.playPress = playPress
         // SwiftUI inside the cells (the banner's chips) gets the app's stores.
         controller.environment = { [mdblist] in
             AnyView($0.environmentObject(mdblist))
@@ -1287,6 +1292,7 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
     var onOpenDetails: ((MetaItem) -> Void)?
     var onContinueMenu: ((ContinueMenuAction, WatchProgress) -> Void)?
     var titleMenu: ((MetaItem, String) -> [MenuEntry])?
+    var playPress: ((MetaItem, String) -> PlayPress?)?
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
@@ -2517,9 +2523,9 @@ final class FixedFocusRedirectGuide: UIFocusGuide {
 @MainActor
 /// Holding Select on a card (see `HoldMenu`): Continue Watching's menu, or
 /// the title's, beside the card itself.
-extension FixedFocusRowsController: HoldMenuProviding {
-    func holdMenu(for focused: UIView) -> HoldMenuRequest? {
-        let rowIndex: Int, itemIndex: Int
+extension FixedFocusRowsController: HoldMenuProviding, PlayPressProviding {
+    /// The row and title a focused card shows (the billboard: the page up).
+    private func shown(by focused: UIView) -> (row: Int, item: Int)? {
         if let poster = focused as? FixedFocusPosterCell, let rowCell = poster.rowCell {
             let row = rowCell.rowIndex
             var index = poster.itemIndex
@@ -2527,12 +2533,28 @@ extension FixedFocusRowsController: HoldMenuProviding {
                let shown = selected[rows[row].id], rows[row].items.indices.contains(shown) {
                 index = shown
             }
-            (rowIndex, itemIndex) = (row, index)
-        } else if let tile = focused as? FixedFocusDestinationItem, let rowCell = tile.rowCell {
-            (rowIndex, itemIndex) = (rowCell.rowIndex, tile.itemIndex)
-        } else {
-            return nil
+            return (row, index)
         }
+        if let tile = focused as? FixedFocusDestinationItem, let rowCell = tile.rowCell {
+            return (rowCell.rowIndex, tile.itemIndex)
+        }
+        return nil
+    }
+
+    /// Play/Pause on a card (`PlayButton`): what Select would play, or open.
+    func playPress(for focused: UIView) -> PlayPress? {
+        guard let (rowIndex, itemIndex) = shown(by: focused), rows.indices.contains(rowIndex),
+              rows[rowIndex].items.indices.contains(itemIndex) else { return nil }
+        let row = rows[rowIndex], item = row.items[itemIndex]
+        if isContinue(rowIndex) { return row.progress[item.id].map(PlayButton.shared.forProgress) }
+        if let own = playPress?(item, row.id) { return own }
+        // Not the billboards without a card (Search's Top Result) or folders.
+        guard !isFeatured(rowIndex) || pinnedStage?.cardFrame != nil, !isBanner(rowIndex) else { return nil }
+        return PlayButton.shared.forTitle(item)
+    }
+
+    func holdMenu(for focused: UIView) -> HoldMenuRequest? {
+        guard let (rowIndex, itemIndex) = shown(by: focused) else { return nil }
         guard let (_, entries) = menuEntries(rowIndex: rowIndex, itemIndex: itemIndex), !entries.isEmpty
         else { return nil }
         if isDestination(rowIndex), let cell = focused as? FixedFocusDestinationCell {

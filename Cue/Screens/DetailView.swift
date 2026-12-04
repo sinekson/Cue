@@ -786,6 +786,12 @@ struct DetailView: View {
                                    : [Self.castRowID, Self.studiosRowID].contains(rowID) ? []
                                    : TitleMenu.shared.entries(for: item)
                            },
+                           // An episode: played as its Select, held its sources.
+                           playPress: { item, rowID in
+                               guard rowID.hasPrefix(Self.seasonRowPrefix),
+                                     let episode = rowEpisodes.first(where: { $0.id == item.id }) else { return nil }
+                               return PlayPress(play: { play(episode) }, sources: { openSources(episode) })
+                           },
                            onDepth: { rowsDepth.depth = $0 },
                            externalBillboard: true,
                            onSelectInRow: { item, rowID in

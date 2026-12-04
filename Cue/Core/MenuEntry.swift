@@ -96,6 +96,7 @@ final class HoldMenu: NSObject, UIGestureRecognizerDelegate, ObservableObject {
                 .flatMap(\.windows).first(where: { $0.isKeyWindow })
         else { return }
         self.window = window
+        PlayButton.shared.install(on: window)
         let hold = UILongPressGestureRecognizer(target: self, action: #selector(held(_:)))
         hold.minimumPressDuration = Self.holdDuration
         hold.allowedPressTypes = [NSNumber(value: UIPress.PressType.select.rawValue)]

@@ -728,7 +728,7 @@ private struct SearchResultsRow: UIViewControllerRepresentable {
 }
 
 final class SearchRowController: UIViewController, UICollectionViewDataSource,
-                                 UICollectionViewDelegateFlowLayout, HoldMenuProviding {
+                                 UICollectionViewDelegateFlowLayout, HoldMenuProviding, PlayPressProviding {
     var onSelect: (MetaItem) -> Void = { _ in }
 
     private var items: [MetaItem] = []
@@ -877,6 +877,13 @@ final class SearchRowController: UIViewController, UICollectionViewDataSource,
         let entries = TitleMenu.shared.entries(for: items[path.item])
         guard !entries.isEmpty else { return nil }
         return cell.holdMenu(entries)
+    }
+
+    /// Play/Pause on a title (`PlayButton`).
+    func playPress(for focused: UIView) -> PlayPress? {
+        guard let cell = focused as? UICollectionViewCell, let path = collectionView.indexPath(for: cell),
+              items.indices.contains(path.item) else { return nil }
+        return PlayButton.shared.forTitle(items[path.item])
     }
 
     override func viewDidAppear(_ animated: Bool) {
