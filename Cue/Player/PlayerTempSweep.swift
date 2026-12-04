@@ -1231,7 +1231,7 @@ enum AppProbe {
     /// Where you are: the tab, and the page over it if one is (every tab's
     /// root stays mounted once built, so the breadcrumb lists them all).
     @MainActor static var place: String {
-        let roots: Set<String> = ["Home", "Search", "Library", "Settings", "Discover", "Upcoming"]
+        let roots: Set<String> = ["Home", "Search", "Library", "Settings", "Discover", "Tonight"]
         guard let top = mounted.last, !roots.contains(top) else { return tab }
         return tab + " › " + top
     }

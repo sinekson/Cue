@@ -1522,9 +1522,7 @@ final class FixedFocusDestinationCell: UICollectionViewCell, FixedFocusDestinati
         // grows slowly at first, most of it as it slows into the spot.
         if rowCell?.isAnchored == true, !PageFade.shared.busy,
            context.focusHeading.contains(.left) || context.focusHeading.contains(.right) {
-            UIView.animate(withDuration: focused ? Self.anchoredGrow : Self.anchoredShrink, delay: 0,
-                           options: [focused ? .curveEaseInOut : .curveEaseOut,
-                                     .beginFromCurrentState, .allowUserInteraction]) {
+            FixedFocusMotion.handOver(focused: focused) {
                 self.applyFocus(focused)
                 self.layoutIfNeeded()
             }
@@ -1539,12 +1537,6 @@ final class FixedFocusDestinationCell: UICollectionViewCell, FixedFocusDestinati
         // (Its own timing: outside the move's spring.)
         setOnCardFull(focused, animated: animated)
     }
-    /// An anchored row's hand-over (above): the shrink before the slide
-    /// has carried the card off the spot (the spring's first 0.08 s moves
-    /// it about a third of the way), the growth over the slide's length.
-    private static let anchoredShrink = 0.08
-    private static let anchoredGrow = Motion.moveDuration
-
     /// Select pressed / held: the card sinks a little (back on release, or
     /// when the menu closes).
     private var pressed = false
@@ -1762,6 +1754,19 @@ enum FixedFocusMotion {
         }
         run(duration: Motion.moveDuration, animations: animations) { _ in }
         return true
+    }
+
+    /// Focus kept at one spot while the cards slide under it (Details'
+    /// episodes, Tonight): the shrink before the slide has carried the card
+    /// off the spot (the spring's first 0.08 s moves it about a third of
+    /// the way), the growth eased over the slide's length, most of it as it
+    /// slows into the spot. Outside the move's spring (on it, the grow and
+    /// shrink were lost in the slide).
+    static func handOver(focused: Bool, _ changes: @escaping () -> Void) {
+        UIView.animate(withDuration: focused ? Motion.moveDuration : 0.08, delay: 0,
+                       options: [focused ? .curveEaseInOut : .curveEaseOut,
+                                 .beginFromCurrentState, .allowUserInteraction],
+                       animations: changes)
     }
 
     static func run(duration: Double,

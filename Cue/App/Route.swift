@@ -13,6 +13,8 @@ enum Route: Hashable {
     /// Discover filled in from a title (a card's hold menu): its sentence's
     /// words by slot, `name` the title's.
     case discover(name: String, picks: [String: String], backdrop: String? = nil)
+    /// Tonight's full-canvas card deck.
+    case tonightDeck
 
     /// What a pushed page draws behind itself, shown at the press
     /// (`PageFade.push`).
@@ -54,6 +56,7 @@ extension Route {
         case .genre: return "Genre"
         case .keyword: return "Tag"
         case .discover: return "Discover"
+        case .tonightDeck: return "TonightDeck"
         }
     }
 

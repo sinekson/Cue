@@ -76,7 +76,7 @@ enum TMDBService {
     }
 
     /// Emptied on memory warning — each entry is one cheap request away.
-    private static let cachePurgeObserver: NSObjectProtocol = NotificationCenter.default.addObserver(
+    static let cachePurgeObserver: NSObjectProtocol = NotificationCenter.default.addObserver(
         forName: UIApplication.didReceiveMemoryWarningNotification,
         object: nil, queue: .main
     ) { _ in
@@ -84,6 +84,8 @@ enum TMDBService {
         seasonEpisodeCache.removeAll()
         episodeCastCache.removeAll()
         trailerKeyCache.removeAll()
+        brandWorkCache.removeAll()
+        relatedEntityCache.removeAll()
         // The id maps stay: a few bytes per row, and they save the paired
         // find/rating round trips that make collection loads cheap.
     }

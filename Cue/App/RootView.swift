@@ -21,7 +21,7 @@ struct RootView: View {
     @State var homePath: [Route] = []
     @State var searchPath: [Route] = []
     @State var discoverPath: [Route] = []
-    @State var upcomingPath: [Route] = []
+    @State var tonightPath: [Route] = []
     @State var settingsPath: [Route] = []
     /// Details over Home (by tab): a layer over the tab's
     /// stack, not a page in it — the page under it never leaves the window,
@@ -36,6 +36,7 @@ struct RootView: View {
     // Persisted here (not inside SearchView) so leaving the Search tab and
     // coming back keeps the query and results instead of clearing them.
     @StateObject var searchViewModel = SearchViewModel()
+    @StateObject var tonightModel = TonightModel()
     @State var playback: PlaybackRequest?
     /// A deep-link add-on install waiting for a yes (`AddonInstallPrompt`).
     @StateObject var addonPrompt = AddonInstallPrompt()
@@ -220,7 +221,7 @@ struct RootView: View {
         case .home: return homePath.isEmpty && detailLayers[AppTab.home.rawValue]?.leaving != false
         case .search: return searchPath.isEmpty
         case .discover: return discoverPath.isEmpty
-        case .upcoming: return upcomingPath.isEmpty
+        case .tonight: return tonightPath.isEmpty
         case .settings: return settingsPath.isEmpty
         case nil: return true
         }
@@ -263,7 +264,7 @@ struct RootView: View {
                        blocked: stage.scene != nil || launch.curtain || launch.gate != nil
                            || showWelcome || playback != nil,
                        follows: AppTab(rawValue: selectedTab).flatMap {
-                           $0 == .home ? "home" : $0 == .discover ? "discover" : $0 == .upcoming ? "upcoming" : nil
+                           $0 == .home ? "home" : $0 == .discover ? "discover" : nil
                        },
                        onSwitch: { switchTab(to: $0) },
                        onProfile: { launch.showGate(.topBar) })
@@ -433,20 +434,27 @@ struct RootView: View {
                 .probeScreen("Discover")
                 .navigationDestination(for: Route.self) { destination(for: $0, path: trail($discoverPath)) }
             }
-        case .upcoming:
-            NavigationStack(path: $upcomingPath) {
-                MadeOnce {
-                    UpcomingView(onOpen: { item in
+        case .tonight:
+            NavigationStack(path: $tonightPath) {
+                TonightView(
+                    model: tonightModel,
+                    active: active && tonightPath.isEmpty,
+                    onShowDeck: {
+                        if tonightPath.last != .tonightDeck {
+                            tonightPath.append(.tonightDeck)
+                        }
+                    },
+                    onOpen: { item in
                         DetailTransition.shared.open(item) {
                             var transaction = Transaction()
                             transaction.disablesAnimations = true
-                            withTransaction(transaction) { upcomingPath.append(Route.detail(item)) }
+                            withTransaction(transaction) { tonightPath.append(Route.detail(item)) }
                         }
-                    }, onBack: { focusTopBar(tab.rawValue) })
-                }
-                .equatable()
-                .probeScreen("Upcoming")
-                .navigationDestination(for: Route.self) { destination(for: $0, path: trail($upcomingPath)) }
+                    },
+                    onBack: { focusTopBar(tab.rawValue) }
+                )
+                .probeScreen("Tonight")
+                .navigationDestination(for: Route.self) { destination(for: $0, path: trail($tonightPath)) }
             }
         }
     }

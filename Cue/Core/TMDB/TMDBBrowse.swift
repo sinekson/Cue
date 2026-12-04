@@ -45,6 +45,7 @@ extension TMDBService {
             let poster_path: String?; let backdrop_path: String?
             let overview: String?; let release_date: String?; let first_air_date: String?
             let vote_average: Double?; let vote_count: Int?
+            let genre_ids: [Int]?
         }
         guard let body: DiscoverResponse = try? await get(path, query: query) else { return ([], 0, 0) }
         let items: [TMDBRawItem] = (body.results ?? []).compactMap { r in
@@ -56,6 +57,7 @@ extension TMDBService {
                 description: r.overview,
                 releaseInfo: (r.release_date ?? r.first_air_date).map { String($0.prefix(4)) },
                 rating: r.vote_average,
+                genres: genreNames(r.genre_ids, isMovie: isMovie),
                 votes: r.vote_count ?? 0
             )
         }
@@ -213,9 +215,38 @@ extension TMDBService {
         }
     }
 
+    struct RelatedEntry: Sendable { let id: Int; let name: String }
+    static var brandWorkCache: [String: [WorkTitle]] = [:]
+    static var relatedEntityCache: [String: [RelatedEntry]] = [:]
+    private static let browseMetaCacheLimit = 64
+
+    private static func cachedBrandWork(_ key: String) -> [WorkTitle]? {
+        cacheLock.lock(); defer { cacheLock.unlock() }
+        return brandWorkCache[key]
+    }
+    private static func storeBrandWork(_ value: [WorkTitle], for key: String) {
+        cacheLock.lock(); defer { cacheLock.unlock() }
+        _ = cachePurgeObserver
+        capped(&brandWorkCache, limit: browseMetaCacheLimit)
+        brandWorkCache[key] = value
+    }
+    private static func cachedRelatedEntities(_ key: String) -> [RelatedEntry]? {
+        cacheLock.lock(); defer { cacheLock.unlock() }
+        return relatedEntityCache[key]
+    }
+    private static func storeRelatedEntities(_ value: [RelatedEntry], for key: String) {
+        cacheLock.lock(); defer { cacheLock.unlock() }
+        _ = cachePurgeObserver
+        capped(&relatedEntityCache, limit: browseMetaCacheLimit)
+        relatedEntityCache[key] = value
+    }
+
     /// A studio's or network's best-known titles (two pages a side, a
     /// network's shows only), by votes.
     static func work(brand id: Int, isNetwork: Bool) async -> [WorkTitle] {
+        let cacheKey = "\(isNetwork ? "n" : "c"):\(id)"
+        if let cached = cachedBrandWork(cacheKey) { return cached }
+
         struct Response: Decodable { let results: [Result]? }
         struct Result: Decodable {
             let id: Int; let genre_ids: [Int]?; let original_language: String?
@@ -244,13 +275,18 @@ extension TMDBService {
             for await titles in group { all += titles }
             return all
         }
-        return pages.sorted { $0.votes > $1.votes }
+        let sorted = pages.sorted { $0.votes > $1.votes }
+        if !sorted.isEmpty { storeBrandWork(sorted, for: cacheKey) }
+        return sorted
     }
 
     /// Who a person works with most: the top cast and directors (a
     /// show's creators) of their ten best-known titles, twice at least,
     /// the most often first. Names from the titles' records.
     static func collaborators(of person: Int, in titles: [WorkTitle], limit: Int = 5) async -> [(id: Int, name: String)] {
+        let cacheKey = "p:\(person):\(limit)"
+        if let cached = cachedRelatedEntities(cacheKey) { return cached.map { ($0.id, $0.name) } }
+
         let traits = await boundedConcurrentMap(Array(titles.prefix(10)), limit: 6) { title in
             await TMDBService.traits(tmdbID: title.tmdbID, isMovie: title.isMovie, bulk: true)
         }
@@ -262,27 +298,36 @@ extension TMDBService {
                 if let name = found.labels["p:\(id)"] { names[id] = name }
             }
         }
-        return counts.filter { $0.value >= 2 && names[$0.key] != nil }
+        let result = counts.filter { $0.value >= 2 && names[$0.key] != nil }
             .sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }
-            .prefix(limit).map { ($0.key, names[$0.key]!) }
+            .prefix(limit).map { RelatedEntry(id: $0.key, name: names[$0.key]!) }
+        if !result.isEmpty { storeRelatedEntities(result, for: cacheKey) }
+        return result.map { ($0.id, $0.name) }
     }
 
     /// Studios (or networks) like this one: whose titles TMDB recommends
-    /// beside its six best known, three times at least, the most often
+    /// beside its five best known, three times at least, the most often
     /// first.
     static func kindred(brand id: Int, isNetwork: Bool, in titles: [WorkTitle],
                         limit: Int = 5) async -> [(id: Int, name: String)] {
+        let cacheKey = "k:\(isNetwork ? "n" : "c"):\(id):\(limit)"
+        if let cached = cachedRelatedEntities(cacheKey) { return cached.map { ($0.id, $0.name) } }
+
         struct Response: Decodable { let results: [Result]? }
         struct Result: Decodable { let id: Int }
-        let lists = await boundedConcurrentMap(Array(titles.prefix(6)), limit: 6) { title -> [WorkTitle] in
+        let lists = await boundedConcurrentMap(Array(titles.prefix(5)), limit: 5) { title -> [WorkTitle] in
             let path = title.isMovie ? "/movie/\(title.tmdbID)/recommendations" : "/tv/\(title.tmdbID)/recommendations"
             guard let body: Response = try? await get(path) else { return [] }
-            return (body.results ?? []).prefix(8).map {
+            return (body.results ?? []).prefix(6).map {
                 WorkTitle(tmdbID: $0.id, isMovie: title.isMovie, genres: [], language: "", year: nil, votes: 0, average: 0)
             }
         }
         var seen = Set<String>()
-        let recommended = lists.flatMap { $0 }.filter { seen.insert("\($0.isMovie)\($0.tmdbID)").inserted }
+        let recommended = Array(
+            lists.flatMap { $0 }
+                .filter { seen.insert("\($0.isMovie)\($0.tmdbID)").inserted }
+                .prefix(24)
+        )
         let traits = await boundedConcurrentMap(recommended, limit: 8) { title in
             await TMDBService.traits(tmdbID: title.tmdbID, isMovie: title.isMovie, bulk: true)
         }
@@ -295,8 +340,10 @@ extension TMDBService {
                 if let name = found.labels["\(prefix):\(other)"] { names[other] = name }
             }
         }
-        return counts.filter { $0.value >= 3 && names[$0.key] != nil }
+        let result = counts.filter { $0.value >= 3 && names[$0.key] != nil }
             .sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }
-            .prefix(limit).map { ($0.key, names[$0.key]!) }
+            .prefix(limit).map { RelatedEntry(id: $0.key, name: names[$0.key]!) }
+        if !result.isEmpty { storeRelatedEntities(result, for: cacheKey) }
+        return result.map { ($0.id, $0.name) }
     }
 }

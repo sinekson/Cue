@@ -42,8 +42,7 @@ extension TMDBService {
                 case "tv": isMovie = false
                 default: continue
                 }
-                let genres = (result.genre_ids ?? []).compactMap { isMovie ? movieGenres[$0] : tvGenres[$0] }
-                kinds.append(TrendingKind(isMovie: isMovie, genres: genres, language: result.original_language))
+                kinds.append(TrendingKind(isMovie: isMovie, genres: genreNames(result.genre_ids, isMovie: isMovie) ?? [], language: result.original_language))
             }
         }
         return kinds
@@ -204,7 +203,6 @@ extension TMDBService {
                 }
                 guard let name = isMovie ? result.title : result.name, !name.isEmpty else { return nil }
                 let date = isMovie ? result.release_date : result.first_air_date
-                let genres = (result.genre_ids ?? []).compactMap { isMovie ? movieGenres[$0] : tvGenres[$0] }
                 return TMDBRawItem(
                     tmdbID: result.id, isMovie: isMovie, name: name,
                     poster: imageURL(result.poster_path, size: "w500"),
@@ -212,7 +210,7 @@ extension TMDBService {
                     description: result.overview,
                     releaseInfo: date.map { String($0.prefix(4)) },
                     rating: result.vote_average,
-                    genres: genres.isEmpty ? nil : genres
+                    genres: genreNames(result.genre_ids, isMovie: isMovie)
                 )
             }
             .prefix(limit)

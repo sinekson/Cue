@@ -262,7 +262,7 @@ extension RootView {
                     ? detailLayerPath(.home) : trail($homePath)
             case .search: path = trail($searchPath)
             case .discover: path = trail($discoverPath)
-            case .upcoming: path = trail($upcomingPath)
+            case .tonight: path = trail($tonightPath)
             default: return
             }
             pushPage(Route.discover(name: item.name,
@@ -335,6 +335,20 @@ extension RootView {
             DiscoverView(DiscoverModel(picks: Dictionary(uniqueKeysWithValues: picks.compactMap { key, value in
                 DiscoverModel.Slot(rawValue: key).map { ($0, value) }
             }), extras: [:]), backdrop: backdrop, onOpenInPlace: openInPlace(path))
+        case .tonightDeck:
+            TonightDeckView(
+                model: tonightModel,
+                active: AppTab(rawValue: selectedTab) == .tonight && tonightPath.last == .tonightDeck,
+                pushDetails: { item in
+                    var transaction = Transaction()
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) { tonightPath.append(Route.detail(item)) }
+                },
+                onDismiss: {
+                    if !tonightPath.isEmpty { tonightPath.removeLast() }
+                }
+            )
+            .probeScreen("TonightDeck")
         }
     }
 

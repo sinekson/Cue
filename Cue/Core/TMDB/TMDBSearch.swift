@@ -111,6 +111,12 @@ extension TMDBService {
         10767: "Talk", 10768: "War & Politics", 37: "Western",
     ]
 
+    /// TMDB's genre ids as names, on its side's list (nil for none).
+    static func genreNames(_ ids: [Int]?, isMovie: Bool) -> [String]? {
+        let names = (ids ?? []).compactMap { isMovie ? movieGenres[$0] : tvGenres[$0] }
+        return names.isEmpty ? nil : names
+    }
+
     /// Concurrency window for the `/external_ids` resolves in `mapToMetaItems`.
     /// Higher than the addon sweep limits on purpose: these are tiny JSON
     /// responses (and, after the first pass over a folder, mostly cache hits),

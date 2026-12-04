@@ -10,8 +10,8 @@ import SwiftUI
 final class DiscoverModel: ObservableObject, PreparedPage {
     /// What a browse page is about (Details' cast, studios and networks,
     /// Search's people and studios): Discover's sentence round it.
-    struct Subject: Hashable, Codable {
-        enum Kind: String, Codable { case person, company, network }
+    struct Subject: Hashable, Codable, Sendable {
+        enum Kind: String, Codable, Sendable { case person, company, network }
         let kind: Kind
         let id: Int
         let name: String
@@ -96,9 +96,18 @@ final class DiscoverModel: ObservableObject, PreparedPage {
         subject = nil
     }
 
+    /// Drops slots set to their default value (and ignores language when style
+    /// is Anime, which forces Japanese) so equivalent sentences share the same
+    /// normalized representation.
+    nonisolated static func normalized(_ picks: [Slot: String]) -> [Slot: String] {
+        var out = picks.filter { $0.value != $0.key.defaultID }
+        if out[.style] == "anime" { out.removeValue(forKey: .origin) }
+        return out
+    }
+
     /// Filled in: `extras` added to their words' choices.
     init(picks: [Slot: String], extras: [Slot: [Option]], subject: Subject? = nil) {
-        self.picks = picks
+        self.picks = Self.normalized(picks)
         self.extras = extras
         self.subject = subject
         persists = false
@@ -314,7 +323,7 @@ final class DiscoverModel: ObservableObject, PreparedPage {
         let raw = UserDefaults.standard.dictionary(forKey: savedKey) as? [String: String] ?? [:]
         return Dictionary(uniqueKeysWithValues: raw.compactMap { key, value in
             Slot(rawValue: key).flatMap { slot in
-                options(slot).contains { $0.id == value } ? (slot, value) : nil
+                value != slot.defaultID && options(slot).contains { $0.id == value } ? (slot, value) : nil
             }
         })
     }
@@ -325,16 +334,58 @@ final class DiscoverModel: ObservableObject, PreparedPage {
     }
     @Published private(set) var items: [MetaItem] = []
     @Published private(set) var total = 0
+    @Published private(set) var hasMore = false
+    @Published private(set) var isLoadingMore = false
     @Published private(set) var loadedOnce = false
     @Published private(set) var isLoading = false
 
     /// The next TMDB page to read (a chunk can read several).
     private var nextPage = 1
-    private var hasMore = false
-    private var isLoadingMore = false
     private var generation = 0
+    private var reloadTask: Task<Void, Never>?
+    private var loadMoreTask: Task<(page: TMDBService.BrowsePage, next: Int), Never>?
     private var started = false
     var hideWatched: (MetaItem) -> Bool = { _ in false }
+
+    private struct CachedChunk {
+        let items: [MetaItem]
+        let total: Int
+        let hasMore: Bool
+        let nextPage: Int
+        let storedAt: Date
+    }
+    private static let chunkCacheLimit = 16
+    private static let chunkCacheTTL: TimeInterval = 300
+    private static var chunkCache: [String: CachedChunk] = [:]
+    private static let cachePurgeObserver: NSObjectProtocol = NotificationCenter.default.addObserver(
+        forName: UIApplication.didReceiveMemoryWarningNotification,
+        object: nil, queue: .main
+    ) { _ in
+        Task { @MainActor in DiscoverModel.chunkCache.removeAll() }
+    }
+
+    private var cacheKey: String? {
+        guard pick(.watched) != "hidden", TMDBService.hasAPIKey else { return nil }
+        return "\(ProfileScopedDefaults.activeProfileID)|\(TMDBService.preferredLanguage)|\(DiscoverPins.Pin.id(of: picks, subject: subject))"
+    }
+
+    private static func cachedChunk(for key: String) -> CachedChunk? {
+        guard let entry = chunkCache[key] else { return nil }
+        if Date().timeIntervalSince(entry.storedAt) > chunkCacheTTL {
+            chunkCache.removeValue(forKey: key)
+            return nil
+        }
+        return entry
+    }
+
+    private static func storeChunk(_ entry: CachedChunk, for key: String) {
+        _ = cachePurgeObserver
+        chunkCache[key] = entry
+        while chunkCache.count > chunkCacheLimit,
+              let oldest = chunkCache.min(by: { $0.value.storedAt < $1.value.storedAt })?.key {
+            chunkCache.removeValue(forKey: oldest)
+        }
+    }
 
     /// The sides asked: films, shows, or both.
     var sides: [Bool] {
@@ -353,6 +404,22 @@ final class DiscoverModel: ObservableObject, PreparedPage {
         }
     }
 
+    func countLabel(for count: Int) -> String {
+        switch pick(.type) {
+        case "shows": count == 1 ? "show" : "shows"
+        case "both": count == 1 ? "title" : "titles"
+        default: count == 1 ? "movie" : "movies"
+        }
+    }
+
+    var defaultPicks: [Slot: String] { subject.map(Self.opening) ?? [:] }
+
+    var isFiltered: Bool {
+        Slot.allCases.contains { slot in
+            pick(slot) != (defaultPicks[slot] ?? slot.defaultID)
+        }
+    }
+
     func pick(_ slot: Slot) -> String { picks[slot] ?? Self.options(slot)[0].id }
     func option(_ slot: Slot) -> Option {
         let id = pick(slot)
@@ -360,22 +427,42 @@ final class DiscoverModel: ObservableObject, PreparedPage {
     }
     func isSet(_ slot: Slot) -> Bool { pick(slot) != Self.options(slot)[0].id }
 
+    @discardableResult
+    private func triggerReload() -> Task<Void, Never> {
+        reloadTask?.cancel()
+        loadMoreTask?.cancel()
+        loadMoreTask = nil
+        isLoadingMore = false
+        let task = Task { await reload() }
+        reloadTask = task
+        return task
+    }
+
     func set(_ slot: Slot, _ id: String) {
         guard pick(slot) != id else { return }
-        picks[slot] = id
-        Task { await reload() }
+        if id == slot.defaultID { picks.removeValue(forKey: slot) }
+        else { picks[slot] = id }
+        if slot == .style, id == "anime" { picks.removeValue(forKey: .origin) }
+        triggerReload()
     }
 
     func apply(preset: [Slot: String]) {
-        picks = preset
-        Task { await reload() }
+        picks = Self.normalized(preset)
+        triggerReload()
+    }
+
+    func reset() {
+        guard isFiltered else { return }
+        picks = Self.normalized(defaultPicks)
+        triggerReload()
     }
 
     func start() async {
         guard !started else { return }
         started = true
         async let tasteful: Void = loadPresets()
-        await reload()
+        let task = triggerReload()
+        await task.value
         await tasteful
     }
 
@@ -385,9 +472,10 @@ final class DiscoverModel: ObservableObject, PreparedPage {
         picks = Self.saved()
         suppressSave = false
         guard started else { return }
+        let task = triggerReload()
         Task {
             async let tasteful: Void = loadPresets()
-            await reload()
+            await task.value
             await tasteful
         }
     }
@@ -572,13 +660,31 @@ final class DiscoverModel: ObservableObject, PreparedPage {
     private func reload() async {
         generation += 1
         let mine = generation
+        let key = cacheKey
+        if let key, let cached = Self.cachedChunk(for: key) {
+            guard !Task.isCancelled, mine == generation else { return }
+            nextPage = cached.nextPage
+            items = cached.items
+            total = cached.total
+            hasMore = cached.hasMore
+            isLoading = false
+            loadedOnce = true
+            return
+        }
         isLoading = true
         let (result, next) = await chunk(from: 1)
-        guard mine == generation else { return }
-        await FixedFocusImages.prefetch(result.items.prefix(12).map {
-            (url: $0.poster ?? $0.background, maxDimension: PictureSize.poster)
-        }, within: .milliseconds(700))
-        guard mine == generation else { return }
+        guard !Task.isCancelled, mine == generation else { return }
+        if let key, !result.items.isEmpty {
+            Self.storeChunk(CachedChunk(items: result.items, total: result.total, hasMore: result.hasMore,
+                                        nextPage: next, storedAt: Date()),
+                            for: key)
+        }
+        if !forRow {
+            await FixedFocusImages.prefetch(result.items.prefix(12).map {
+                (url: $0.poster ?? $0.background, maxDimension: PictureSize.poster)
+            }, within: .milliseconds(700))
+        }
+        guard !Task.isCancelled, mine == generation else { return }
         nextPage = next
         items = result.items
         total = result.total
@@ -588,17 +694,46 @@ final class DiscoverModel: ObservableObject, PreparedPage {
     }
 
     func loadMore(after item: MetaItem) async {
-        guard hasMore, !isLoadingMore, let index = items.firstIndex(where: { $0.id == item.id }),
+        guard let index = items.firstIndex(where: { $0.id == item.id }),
               index >= items.count - 10 else { return }
+        await fetchNextChunk()
+    }
+
+    func searchDeeper() async {
+        await fetchNextChunk()
+    }
+
+    private func fetchNextChunk() async {
+        guard hasMore, !isLoading, !isLoadingMore else { return }
         isLoadingMore = true
-        defer { isLoadingMore = false }
         let mine = generation
-        let (result, next) = await chunk(from: nextPage)
-        guard mine == generation else { return }
+        let startPage = nextPage
+        let task = Task { await chunk(from: startPage) }
+        loadMoreTask = task
+        let (result, next) = await task.value
+        if mine == generation {
+            loadMoreTask = nil
+            isLoadingMore = false
+        }
+        guard !Task.isCancelled, mine == generation else { return }
         nextPage = next
         hasMore = result.hasMore
         let known = Set(items.map(\.id))
         items += result.items.filter { !known.contains($0.id) }
+    }
+
+    /// Re-filters loaded items when watched state changes while "watched hidden"
+    /// is active, topping up or reloading if the visible grid thins out.
+    func watchedChanged() {
+        guard loadedOnce, !isLoading, pick(.watched) == "hidden" else { return }
+        let filtered = items.filter { !hideWatched($0) }
+        guard filtered.count != items.count else { return }
+        items = filtered
+        if items.isEmpty && hasMore {
+            triggerReload()
+        } else if items.count < 12 && hasMore && !isLoadingMore {
+            Task { await fetchNextChunk() }
+        }
     }
 
     /// TMDB's total is the count only while Cue drops nothing itself.
@@ -609,10 +744,13 @@ final class DiscoverModel: ObservableObject, PreparedPage {
     /// The next titles from `start`: TMDB's pages until a screenful is
     /// kept (IMDb's ratings, watched titles and a season's long runners are
     /// Cue's to drop), at most five (a season's ten: it drops many);
-    /// "best for you" ranks three pages of the best known at a time.
+    /// "best for you" ranks three pages of the best known at a time, fetched
+    /// concurrently on the initial burst.
     private func chunk(from start: Int) async -> (page: TMDBService.BrowsePage, next: Int) {
         await IMDbRatings.ready()
+        guard !Task.isCancelled else { return (TMDBService.BrowsePage(items: [], total: 0, hasMore: false), start) }
         let model = pick(.order) == "foryou" ? await CueRows.tasteModel() : nil
+        guard !Task.isCancelled else { return (TMDBService.BrowsePage(items: [], total: 0, hasMore: false), start) }
         let least = model == nil ? 1 : 3
         let rating = pick(.rating)
         let hideSeen = pick(.watched) == "hidden"
@@ -623,17 +761,51 @@ final class DiscoverModel: ObservableObject, PreparedPage {
         var total = 0
         var more = true
         var page = start
-        while more, page < start + pages, page - start < least || items.count < 18 {
+        if least > 1 {
+            let results = await withTaskGroup(of: (Int, TMDBService.BrowsePage).self) { group in
+                for p in start ..< (start + least) {
+                    group.addTask { await (p, self.fetch(page: p)) }
+                }
+                var all: [Int: TMDBService.BrowsePage] = [:]
+                for await (p, result) in group { all[p] = result }
+                return all
+            }
+            guard !Task.isCancelled else { return (TMDBService.BrowsePage(items: [], total: 0, hasMore: false), start) }
+            var batch: [MetaItem] = []
+            for p in start ..< (start + least) {
+                guard let result = results[p] else { continue }
+                if p == start { total = result.total }
+                for item in result.items where
+                    !known.contains(item.id) && Self.passes(item, rating: rating) && !(hideSeen && hideWatched(item)) {
+                    known.insert(item.id)
+                    batch.append(item)
+                }
+                more = result.hasMore
+                page = p + 1
+                if !more { break }
+            }
+            if let quarter, !batch.isEmpty {
+                batch = await Self.begun(batch, in: quarter)
+                guard !Task.isCancelled else { return (TMDBService.BrowsePage(items: [], total: 0, hasMore: false), start) }
+            }
+            items = batch
+        }
+        while more, !Task.isCancelled, page < start + pages, page - start < least || items.count < 18 {
             let result = await fetch(page: page)
+            guard !Task.isCancelled else { return (TMDBService.BrowsePage(items: [], total: 0, hasMore: false), start) }
             if page == start { total = result.total }
             var kept = result.items.filter {
                 !known.contains($0.id) && Self.passes($0, rating: rating) && !(hideSeen && hideWatched($0))
             }
-            if let quarter { kept = await Self.begun(kept, in: quarter) }
+            if let quarter {
+                kept = await Self.begun(kept, in: quarter)
+                guard !Task.isCancelled else { return (TMDBService.BrowsePage(items: [], total: 0, hasMore: false), start) }
+            }
             for item in kept where known.insert(item.id).inserted { items.append(item) }
             more = result.hasMore
             page += 1
         }
+        guard !Task.isCancelled else { return (TMDBService.BrowsePage(items: [], total: 0, hasMore: false), start) }
         if let model { items = await Self.rank(items, by: model) }
         return (TMDBService.BrowsePage(items: items, total: total, hasMore: more), page)
     }
@@ -1066,21 +1238,49 @@ struct DiscoverView: View {
                 .padding(.top, barRoom)
                 .ignoresSafeArea()
             if model.loadedOnce, !model.isLoading, model.items.isEmpty {
-                Text("Nothing matches all of that. Try changing a word.")
-                    .font(.system(size: 28, weight: .medium))
-                    .foregroundStyle(CueInk.secondary)
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, headerTop + DiscoverSentence.height + 120)
+                VStack(spacing: 24) {
+                    Text(model.hasMore
+                         ? (model.isLoadingMore ? "Searching deeper…" : "Nothing matched in the first few pages.")
+                         : "Nothing matches all of that. Try changing a word.")
+                        .font(.system(size: 28, weight: .medium))
+                        .foregroundStyle(CueInk.secondary)
+                    if model.hasMore {
+                        Button {
+                            guard !model.isLoadingMore else { return }
+                            Task { await model.searchDeeper() }
+                        } label: {
+                            LineChip(name: model.isLoadingMore ? "Searching…" : "Search deeper",
+                                     icon: "magnifyingglass")
+                        }
+                        .buttonStyle(PlainCardButtonStyle())
+                    } else if model.isFiltered {
+                        Button { model.reset() } label: {
+                            LineChip(name: "Reset", icon: "arrow.counterclockwise")
+                        }
+                        .buttonStyle(PlainCardButtonStyle())
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.top, headerTop + DiscoverSentence.height + 100)
             }
         }
         .task {
-            model.hideWatched = { [weak watched] item in
-                guard let watched else { return false }
-                return watched.items.values.contains { $0.contentID == item.id }
+            let watchedStore = watched
+            var cachedRevision = -1
+            var cachedIDs = Set<String>()
+            model.hideWatched = { item in
+                if watchedStore.revision != cachedRevision {
+                    cachedRevision = watchedStore.revision
+                    cachedIDs = Set(watchedStore.items.values.map(\.contentID))
+                }
+                return cachedIDs.contains(item.id)
             }
             if !opened { await LaunchPreloader.shared.lifted() }
             guard !Task.isCancelled else { return }
             await model.start()
+        }
+        .onChange(of: watched.revision) { _, _ in
+            model.watchedChanged()
         }
         // The tab: one of your rows opened from Settings (Your Rows).
         .onReceive(DiscoverPins.shared.$opening) { pin in
@@ -1148,7 +1348,7 @@ private struct DiscoverSentence: View {
                         let pinned = pins.pin(for: model.picks, subject: model.subject) != nil
                         if pinned || !pins.full {
                             Button { model.togglePin() } label: {
-                                LineChip(name: pinned ? "On Home" : "＋ Add to Home", checked: pinned)
+                                LineChip(name: pinned ? "On Home" : "＋ Add to Home", checked: pinned, active: pinned)
                             }
                             .buttonStyle(PlainCardButtonStyle())
                         } else {
@@ -1159,11 +1359,22 @@ private struct DiscoverSentence: View {
                                 .padding(.horizontal, 8)
                         }
                     }
+                    if model.isFiltered {
+                        Button {
+                            model.reset()
+                            onFirst = true
+                        } label: {
+                            LineChip(name: "Reset", icon: "arrow.counterclockwise")
+                        }
+                        .buttonStyle(PlainCardButtonStyle())
+                    }
+                    let currentID = DiscoverPins.Pin.id(of: model.picks, subject: model.subject)
                     ForEach(model.line, id: \.self) { pill in
                         switch pill {
                         case let .sentence(picks):
                             Button { model.apply(preset: picks) } label: {
-                                LineChip(name: DiscoverModel.name(of: picks, subject: model.subject))
+                                LineChip(name: DiscoverModel.name(of: picks, subject: model.subject),
+                                         active: DiscoverPins.Pin.id(of: picks, subject: model.subject) == currentID)
                             }
                             .buttonStyle(PlainCardButtonStyle())
                         case let .page(other):
@@ -1200,9 +1411,13 @@ private struct DiscoverSentence: View {
         return parts
     }
 
-    /// The rest (a browse page's without a language).
+    /// The rest (browse pages and anime hide language, since anime forces Japanese).
+    private var showsOrigin: Bool {
+        model.subject == nil && model.pick(.style) != "anime"
+    }
+
     private var secondLine: [Part] {
-        (model.subject == nil ? [.word("in"), .slot(.origin)] : [])
+        (showsOrigin ? [.word("in"), .slot(.origin)] : [])
             + [.word(DiscoverModel.eraWord(model.subject)), .slot(.era), .word("·"), .slot(.rating), .word("·"), .slot(.order),
                .word("·"), .slot(.watched)]
     }
@@ -1219,8 +1434,17 @@ private struct DiscoverSentence: View {
     private var count: String {
         guard model.loadedOnce else { return " " }
         if model.isLoading { return "Looking…" }
-        guard model.countIsExact else { return " " }
-        return "\(model.total.formatted(.number)) \(model.countLabel)"
+        let base: String
+        if model.countIsExact {
+            base = "\(model.total.formatted(.number)) \(model.countLabel(for: model.total))"
+        } else if model.items.isEmpty {
+            base = model.hasMore ? "Filtered" : "0 \(model.countLabel)"
+        } else if model.hasMore {
+            base = "\(model.items.count.formatted(.number))+ \(model.countLabel)"
+        } else {
+            base = "\(model.items.count.formatted(.number)) \(model.countLabel(for: model.items.count))"
+        }
+        return model.isLoadingMore ? "\(base) · Loading…" : base
     }
 
     /// The word's choices in the menus' glass panel, under it; a pick
@@ -1346,6 +1570,7 @@ private struct LineChip: View {
     @Environment(\.isFocused) private var isFocused
     let name: String
     var checked = false
+    var active = false
     /// A symbol before the name (a related page's kind).
     var icon: String? = nil
 
@@ -1358,7 +1583,7 @@ private struct LineChip: View {
     private static let grow: CGFloat = 8
 
     var body: some View {
-        let ink = isFocused ? FlatControl.contentOnFocus : FlatControl.content
+        let ink = isFocused ? FlatControl.contentOnFocus : active ? CueInk.primary : FlatControl.content
         let width = (name as NSString).size(withAttributes: [.font: Self.font]).width
         let long = width > Self.room
         let pill = min(width, Self.room) + 44 + (checked || icon != nil ? 32 : 0)
@@ -1380,7 +1605,7 @@ private struct LineChip: View {
         .padding(.horizontal, 22)
         .frame(height: 52)
         .foregroundStyle(ink)
-        .background(Capsule().fill(isFocused ? FlatControl.focus : FlatControl.rest))
+        .background(Capsule().fill(isFocused ? FlatControl.focus : active ? FlatControl.selected : FlatControl.rest))
         .scaleEffect(isFocused ? scale : 1)
         .animation(FlatControl.focusChange, value: isFocused)
     }
@@ -1418,7 +1643,7 @@ final class DiscoverPins: ObservableObject {
     static let limit = 8
     static let rowPrefix = "discover.pin."
 
-    struct Pin: Codable, Equatable {
+    struct Pin: Codable, Equatable, Sendable {
         let picks: [String: String]
         /// A name of your own (nil: the sentence).
         var title: String? = nil
@@ -1427,8 +1652,7 @@ final class DiscoverPins: ObservableObject {
 
         var id: String { Self.id(of: slots, subject: subject) }
         static func id(of picks: [DiscoverModel.Slot: String], subject: DiscoverModel.Subject? = nil) -> String {
-            let words = picks
-                .filter { $0.value != $0.key.defaultID }
+            let words = DiscoverModel.normalized(picks)
                 .sorted { $0.key.rawValue < $1.key.rawValue }
                 .map { "\($0.key.rawValue)=\($0.value)" }
             return ((subject.map { ["\($0.kind.rawValue)=\($0.id)"] } ?? []) + words).joined(separator: "&")
@@ -1463,6 +1687,7 @@ final class DiscoverPins: ObservableObject {
     /// worked out from Discover's lists (~15 ms each time in Debug).
     private var madeRows: (day: String, rows: [HomeRow])?
     private var loadedFor: Int?
+    private var inFlight = Set<String>()
 
     private init() { load() }
 
@@ -1474,22 +1699,47 @@ final class DiscoverPins: ObservableObject {
         key(for: loadedFor ?? ProfileScopedDefaults.activeProfileID)
     }
 
+    private static func decodePins(from data: Data?) -> (pins: [Pin], changed: Bool) {
+        guard let decoded = data.flatMap({ try? JSONDecoder().decode([Pin].self, from: $0) }) else {
+            return ([], false)
+        }
+        var changed = false
+        var seen = Set<String>()
+        var out: [Pin] = []
+        for pin in decoded {
+            let normalizedSlots = DiscoverModel.normalized(pin.slots)
+            let normalizedPicks = Dictionary(uniqueKeysWithValues: normalizedSlots.map { ($0.key.rawValue, $0.value) })
+            if normalizedPicks != pin.picks { changed = true }
+            let clean = Pin(picks: normalizedPicks, title: pin.title, subject: pin.subject)
+            if seen.insert(clean.id).inserted {
+                out.append(clean)
+            } else {
+                changed = true
+            }
+        }
+        return (out, changed)
+    }
+
     /// The profile's pins (read again when the profile changed).
     private func load() {
         let profile = ProfileScopedDefaults.activeProfileID
         guard loadedFor != profile else { return }
         loadedFor = profile
-        pins = (UserDefaults.standard.data(forKey: key(for: profile)))
-            .flatMap { try? JSONDecoder().decode([Pin].self, from: $0) } ?? []
+        let decoded = Self.decodePins(from: UserDefaults.standard.data(forKey: key(for: profile)))
+        pins = decoded.pins
         titles = [:]
+        inFlight = []
+        if decoded.changed { save() }
     }
 
     func setProfile(_ id: Int) {
         guard loadedFor != id else { return }
         loadedFor = id
-        pins = (UserDefaults.standard.data(forKey: key(for: id)))
-            .flatMap { try? JSONDecoder().decode([Pin].self, from: $0) } ?? []
+        let decoded = Self.decodePins(from: UserDefaults.standard.data(forKey: key(for: id)))
+        pins = decoded.pins
         titles = [:]
+        inFlight = []
+        if decoded.changed { save() }
         guard !pins.isEmpty else { return }
         Task { await refresh() }
     }
@@ -1506,13 +1756,15 @@ final class DiscoverPins: ObservableObject {
     /// On Home, last of your rows; never past the limit.
     func add(_ picks: [DiscoverModel.Slot: String], subject: DiscoverModel.Subject? = nil) {
         load()
-        let normalized = picks.filter { $0.value != $0.key.defaultID }
+        let normalized = DiscoverModel.normalized(picks)
         let pin = Pin(picks: Dictionary(uniqueKeysWithValues: normalized.map { ($0.key.rawValue, $0.value) }),
                       subject: subject)
         guard !pins.contains(where: { $0.id == pin.id }), pins.count < Self.limit else { return }
         pins.append(pin)
         save()
-        Task { await fetch(pin) }
+        let targetProfile = loadedFor
+        inFlight.insert(pin.id)
+        Task { await fetch(pin, for: targetProfile) }
     }
 
     var full: Bool { pins.count >= Self.limit }
@@ -1546,16 +1798,37 @@ final class DiscoverPins: ObservableObject {
         save()
     }
 
-    /// Every pin's titles (Home's load).
+    /// Every pin's titles (Home's load), fetched concurrently with a small window.
     func refresh() async {
         load()
-        for pin in pins where titles[pin.id] == nil { await fetch(pin) }
+        let profile = loadedFor
+        let missing = pins.filter { titles[$0.id] == nil && !inFlight.contains($0.id) }
+        guard !missing.isEmpty else { return }
+        missing.forEach { inFlight.insert($0.id) }
+        let limit = PerformanceProfile.isLowPower ? 2 : 3
+        await withTaskGroup(of: Void.self) { group in
+            var next = 0
+            let window = min(limit, missing.count)
+            while next < window {
+                let pin = missing[next]
+                next += 1
+                group.addTask { await self.fetch(pin, for: profile) }
+            }
+            for await _ in group {
+                if next < missing.count {
+                    let pin = missing[next]
+                    next += 1
+                    group.addTask { await self.fetch(pin, for: profile) }
+                }
+            }
+        }
     }
 
-    private func fetch(_ pin: Pin) async {
-        let profile = loadedFor
+    private func fetch(_ pin: Pin, for profile: Int? = nil) async {
+        let target = profile ?? loadedFor
+        defer { if loadedFor == target { inFlight.remove(pin.id) } }
         let fetched = Array(await DiscoverModel.titles(for: pin.slots, subject: pin.subject).prefix(25))
-        guard loadedFor == profile else { return }
+        guard loadedFor == target else { return }
         titles[pin.id] = fetched
     }
 
@@ -1582,1234 +1855,6 @@ final class DiscoverPins: ObservableObject {
             return word.split(separator: "-", omittingEmptySubsequences: false)
                 .map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: "-")
         }.joined(separator: " ")
-    }
-}
-
-// MARK: - Upcoming (prototype, 2026-11-19)
-
-/// UPCOMING: what's on, as a calendar — the days as columns along a
-/// strip, today held at the second spot (yesterday beside it), the days
-/// sliding under it. Each day a square tile (its headline: the day's first
-/// line) with its date, the day's lines under it; the tile follows focus
-/// down the list; a day with more than fits takes another column. Your
-/// shows' episodes first, then TMDB's popular shows airing, films opening
-/// in your country and the season's popular anime (AniList), a week back
-/// to two ahead; days with nothing left out.
-@MainActor
-final class UpcomingModel: ObservableObject {
-    struct EpisodeRef: Codable, Equatable {
-        let season: Int
-        let number: Int
-    }
-
-    struct Entry: Identifiable, Codable {
-        let id: String
-        /// nil: an anime with no IMDb id known (it can't open).
-        let item: MetaItem?
-        let name: String
-        let date: Date
-        let picture: String?
-        /// "S2:E7", "S1:E1 · Premiere", "In cinemas", "E8", a studio…
-        let info: String
-        /// One of your shows (first in its day).
-        let mine: Bool
-        /// An episode's season and (last) number: its watched mark.
-        let episode: EpisodeRef?
-
-        init(id: String, item: MetaItem?, name: String? = nil, date: Date, picture: String?, info: String,
-             mine: Bool, episode: EpisodeRef?) {
-            self.id = id
-            self.item = item
-            self.name = name ?? item?.name ?? ""
-            self.date = date
-            self.picture = picture
-            self.info = info
-            self.mine = mine
-            self.episode = episode
-        }
-    }
-
-    struct Column: Identifiable, Codable {
-        let id: String
-        let day: Date
-        let entries: [Entry]
-    }
-
-    struct Built: Codable {
-        var columns: [Column]
-        /// The column focus starts in: today's (or the first after it).
-        var start: Int
-    }
-
-    private struct SavedCalendar: Codable {
-        let day: String
-        let followingKey: String
-        let built: Built
-    }
-
-    @Published private(set) var calendar: Built?
-    private var loading = false
-    private var generation = 0
-    private(set) var loadedDay: String?
-    private(set) var loadedProfile: Int?
-    var following: [MetaItem] = []
-    var addonManager: AddonManager?
-
-    private static func cacheURL(profile: Int) -> URL {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("CueCache/cue-rows/upcoming-p\(profile).json")
-    }
-
-    private static func followingKey(_ following: [MetaItem]) -> String {
-        following.prefix(20).map(\.id).joined(separator: ",")
-    }
-
-    private static func loadSaved(profile: Int) async -> SavedCalendar? {
-        let url = cacheURL(profile: profile)
-        return await Task.detached(priority: .userInitiated) {
-            guard let data = try? Data(contentsOf: url) else { return nil }
-            return try? JSONDecoder().decode(SavedCalendar.self, from: data)
-        }.value
-    }
-
-    private static func save(_ built: Built, day: String, followingKey: String, profile: Int) {
-        let url = cacheURL(profile: profile)
-        let snapshot = SavedCalendar(day: day, followingKey: followingKey, built: built)
-        Task.detached(priority: .utility) {
-            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
-                                                     withIntermediateDirectories: true)
-            if let data = try? JSONEncoder().encode(snapshot) { try? data.write(to: url, options: .atomic) }
-        }
-    }
-
-    func load(profile: Int = ProfileScopedDefaults.activeProfileID, waitForLaunch: Bool = false) async {
-        let today = CueRows.dayKey(Date())
-        if calendar != nil, loadedDay == today, loadedProfile == profile { return }
-        if loading, loadedProfile == profile, loadedDay == today { return }
-        generation += 1
-        let mine = generation
-        loadedDay = today
-        loadedProfile = profile
-        loading = true
-        let fKey = Self.followingKey(following)
-        if let saved = await Self.loadSaved(profile: profile),
-           saved.day == today, saved.followingKey == fKey, !saved.built.columns.isEmpty {
-            guard mine == generation else { return }
-            loading = false
-            calendar = saved.built
-            return
-        }
-        if waitForLaunch {
-            await LaunchPreloader.shared.lifted()
-            guard mine == generation, !Task.isCancelled else { return }
-        }
-        let built = await week()
-        guard mine == generation else { return }
-        loading = false
-        calendar = built
-        if !built.columns.isEmpty {
-            Self.save(built, day: today, followingKey: fKey, profile: profile)
-        }
-    }
-
-    func reload(following: [MetaItem], profile: Int, waitForLaunch: Bool = false) async {
-        self.following = following
-        calendar = nil
-        loadedDay = nil
-        loadedProfile = nil
-        await load(profile: profile, waitForLaunch: waitForLaunch)
-    }
-
-    static let daysBack = 7
-    static let daysAhead = 14
-    /// A day's lines at most: yours always, the rest by popularity.
-    static let perDay = 15
-    static let shows = 60
-    /// A show not yours on more days than this in the window is a daily.
-    static let dailyLimit = 6
-
-    private typealias Dated = (order: Int, entry: Entry)
-
-    /// A column a day, its lines by their order; every day of the window,
-    /// an empty one too (a calendar).
-    private static func build(_ days: [Date: [Dated]], from first: Date, to end: Date,
-                              cap: ([Entry]) -> [Entry] = { $0 }) -> Built {
-        let calendar = Calendar.current
-        let today = calendar.startOfDay(for: Date())
-        guard !days.isEmpty else { return Built(columns: [], start: 0) }
-        var columns: [Column] = []
-        var start: Int?
-        var day = first
-        while day < end {
-            defer { day = calendar.date(byAdding: .day, value: 1, to: day) ?? end }
-            let entries = cap(days[day, default: []].sorted { $0.order < $1.order }.map(\.entry))
-            if start == nil, day >= today { start = columns.count }
-            columns.append(Column(id: "\(Int(day.timeIntervalSince1970))", day: day, entries: entries))
-        }
-        return Built(columns: columns, start: start ?? max(0, columns.count - 1))
-    }
-
-    private func week() async -> Built {
-        let calendar = Calendar.current
-        let today = calendar.startOfDay(for: Date())
-        guard let addonManager,
-              let start = calendar.date(byAdding: .day, value: -Self.daysBack, to: today),
-              let end = calendar.date(byAdding: .day, value: Self.daysAhead + 1, to: today)
-        else { return Built(columns: [], start: 0) }
-        async let mine = Self.mine(following, addonManager: addonManager, start: start, end: end)
-        async let shows = Self.popularShows(start: start, end: end, skip: Set(following.map(\.id)),
-                                            addonManager: addonManager)
-        async let films = Self.films(start: start, end: end)
-        async let anime = Self.anime(start: start, end: end)
-        var days: [Date: [Dated]] = [:]
-        var placed = Set<String>()
-        for dated in await mine + shows + films + anime {
-            let day = calendar.startOfDay(for: dated.entry.date)
-            // An anime TMDB lists too, or one of yours: once a day.
-            if let id = dated.entry.item?.id, !placed.insert("\(id)-\(day)").inserted { continue }
-            days[day, default: []].append(dated)
-        }
-        return Self.build(days, from: start, to: end) { sorted in
-            Array(sorted.prefix(max(sorted.filter(\.mine).count, Self.perDay)))
-        }
-    }
-
-    // MARK: Anime
-
-    /// Anime as titles, by IMDb id: the community's AniList → IMDb / TMDB
-    /// list (`AnimeIDs`), else TMDB's search by name (only a name that
-    /// matches); TMDB's pictures where it has them. Those found nowhere
-    /// are left out (an id of AniList's own would reach the library).
-    private static func items(for shows: [AniList.Show]) async -> [Int: MetaItem] {
-        let ids = await AnimeIDs.map()
-        let found = await boundedConcurrentMap(shows, limit: 8) { show -> MetaItem? in
-            let type = show.isFilm && show.format == "MOVIE" ? "movie" : "series"
-            var imdb: String?
-            if let ref = ids[show.id] {
-                imdb = ref.imdb
-                if imdb == nil, let tmdb = ref.tmdb { imdb = await TMDBService.imdbID(tmdbID: tmdb, isMovie: ref.isMovie) }
-            }
-            if imdb == nil { imdb = await searched(show) }
-            guard let imdb else { return nil }
-            if let title = await TMDBService.cueTitle(imdbID: imdb, type: type) { return title.item }
-            return MetaItem(id: imdb, type: type, name: show.name, poster: show.cover, background: show.banner)
-        }
-        var out: [Int: MetaItem] = [:]
-        for (index, show) in shows.enumerated() { if let item = found[index] { out[show.id] = item } }
-        return out
-    }
-
-    /// A show the list doesn't have yet, by TMDB's search: the first title
-    /// whose name matches AniList's (a season's suffix aside).
-    private static func searched(_ show: AniList.Show) async -> String? {
-        let plain = AniList.plain
-        for name in [show.english, show.romaji].compactMap({ $0 }) {
-            let wanted = plain(name)
-            guard wanted.count >= 4 else { continue }
-            let hits = await TMDBService.searchMulti(name).filter { $0.type != "person" }
-            if let hit = hits.prefix(3).first(where: { plain($0.name) == wanted }) { return hit.id }
-        }
-        return nil
-    }
-
-    /// The season's popular anime in the calendar: each airing weekly
-    /// round its next episode (AniList gives only the next).
-    private static func anime(start: Date, end: Date) async -> [Dated] {
-        let season = AniList.season(of: Date())
-        async let fresh = AniList.shows(season)
-        async let carried = AniList.continuing(season)
-        let shows = Array(await fresh.filter { !$0.isFilm && $0.next != nil }.prefix(20))
-            + Array(await carried.prefix(8))
-        let items = await items(for: shows)
-        let calendar = Calendar.current
-        var out: [Dated] = []
-        for (index, show) in shows.enumerated() {
-            guard let item = items[show.id], let next = show.next, let number = show.nextEpisode else { continue }
-            for week in -3...3 {
-                let episode = number + week
-                guard episode >= 1, show.episodes.map({ episode <= $0 }) ?? true,
-                      let date = calendar.date(byAdding: .day, value: 7 * week, to: next),
-                      date >= start, date < end else { continue }
-                let day = calendar.startOfDay(for: date)
-                // AniList knows the minute: the time it airs, here.
-                let time = date.formatted(date: .omitted, time: .shortened)
-                out.append((1002 + 3 * index, Entry(
-                    id: "anime-\(show.id)-\(episode)", item: item, name: show.name, date: day,
-                    picture: item.background ?? show.banner ?? show.cover,
-                    info: (episode == 1 ? "E1 · Premiere" : "E\(episode)") + " · " + time,
-                    mine: false, episode: nil)))
-            }
-        }
-        return out
-    }
-
-    /// A day's episodes of one show as a line (a season dropped at once is one).
-    private static func episodeEntry(item: MetaItem, day: Date, season: Int, numbers: [Int],
-                                     mine: Bool) -> Entry? {
-        let numbers = numbers.sorted()
-        guard let low = numbers.first, let high = numbers.last else { return nil }
-        var info = low == high ? "S\(season):E\(low)" : "S\(season):E\(low)–\(high)"
-        if low == 1 { info += season == 1 ? " · Premiere" : " · New season" }
-        return Entry(id: "\(item.id)-\(Int(day.timeIntervalSince1970))", item: item, date: day,
-                     picture: item.background ?? item.poster, info: info, mine: mine,
-                     episode: .init(season: season, number: high))
-    }
-
-    /// Your shows (watched, started or saved, the latest first): their
-    /// episode lists, the add-ons'.
-    private static func mine(_ following: [MetaItem], addonManager: AddonManager,
-                             start: Date, end: Date) async -> [Dated] {
-        let shows = Array(following.prefix(Self.shows))
-        let metas: [Int: MetaItem] = await withTaskGroup(of: (Int, MetaItem).self) { group in
-            for (rank, show) in shows.enumerated() {
-                group.addTask { @MainActor in
-                    (rank, await SeriesEpisodes.fullMeta(for: show, addonManager: addonManager))
-                }
-            }
-            var out: [Int: MetaItem] = [:]
-            for await (rank, meta) in group { out[rank] = meta }
-            return out
-        }
-        let calendar = Calendar.current
-        var out: [Dated] = []
-        for (rank, meta) in metas {
-            let show = shows[rank]
-            let item = MetaItem(id: meta.id, type: meta.type, name: meta.name.isEmpty ? show.name : meta.name,
-                                poster: meta.poster ?? show.poster, background: meta.background ?? show.background,
-                                logo: meta.logo ?? show.logo)
-            var byDay: [Date: [MetaVideo]] = [:]
-            for video in meta.videos ?? [] {
-                guard let season = video.season, season > 0, video.episode != nil,
-                      let date = video.airedDate, date >= start, date < end else { continue }
-                byDay[calendar.startOfDay(for: date), default: []].append(video)
-            }
-            for (day, videos) in byDay {
-                let season = videos.compactMap(\.season).max() ?? 0
-                let numbers = videos.filter { $0.season == season }.compactMap(\.episode)
-                if let entry = episodeEntry(item: item, day: day, season: season, numbers: numbers, mine: true) {
-                    out.append((rank, entry))
-                }
-            }
-        }
-        return out
-    }
-
-    private static func ymd(_ date: Date) -> String {
-        let parts = Calendar.current.dateComponents([.year, .month, .day], from: date)
-        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
-    }
-
-    /// TMDB's most popular shows airing each day of the window (a page a
-    /// day: one list for the whole window left quiet days near empty),
-    /// their current season's dates. News, reality, soap and talk left
-    /// out, and any show on most days (a daily one filled every day).
-    private static func popularShows(start: Date, end: Date, skip: Set<String>,
-                                     addonManager: AddonManager) async -> [Dated] {
-        let calendar = Calendar.current
-        var days: [Date] = []
-        var day = start
-        while day < end {
-            days.append(day)
-            day = calendar.date(byAdding: .day, value: 1, to: day) ?? end
-        }
-        let lists = await boundedConcurrentMap(days, limit: 8) { day in
-            await TMDBService.cueList("/discover/tv", query: [
-                "air_date.gte": ymd(day), "air_date.lte": ymd(day), "sort_by": "popularity.desc",
-                "without_genres": "10763,10764,10766,10767", "vote_count.gte": "20", "include_adult": "false"],
-                isMovie: false).titles
-        }
-        // Each show's place in each day's list, and its best anywhere.
-        var titles: [TMDBService.CueTitle] = []
-        var rank: [String: [Date: Int]] = [:]
-        var best: [String: Int] = [:]
-        for (index, day) in days.enumerated() {
-            for (place, title) in lists[index].enumerated() where !skip.contains(title.item.id) {
-                let id = title.item.id
-                if rank[id] == nil { titles.append(title) }
-                rank[id, default: [:]][day] = place
-                best[id] = min(best[id] ?? place, place)
-            }
-        }
-        let dates = await boundedConcurrentMap(titles, limit: 8) { await TMDBService.airDates(tmdbID: $0.tmdbID) }
-        // Each show's days in the window, TMDB's numbers (a daily left out).
-        var kept: [(index: Int, byDay: [Date: [(season: Int, episode: Int)]])] = []
-        for index in titles.indices {
-            var byDay: [Date: [(season: Int, episode: Int)]] = [:]
-            for found in dates[index] {
-                guard let day = TMDBService.localDay(found.date), day >= start, day < end else { continue }
-                byDay[day, default: []].append((found.season, found.episode))
-            }
-            if !byDay.isEmpty, byDay.count <= Self.dailyLimit { kept.append((index, byDay)) }
-        }
-        let shownLists = await Self.episodeLists(kept.map { titles[$0.index].item }, addonManager: addonManager)
-        var out: [Dated] = []
-        for (at, show) in kept.enumerated() {
-            let title = titles[show.index]
-            let numbers = numbering(dates[show.index], list: shownLists[at])
-            let id = title.item.id
-            for (day, found) in show.byDay {
-                let episodes: [(season: Int, episode: Int)] = found.map { numbers["\($0.season)-\($0.episode)"] ?? $0 }
-                let season = episodes.map(\.season).max() ?? 0
-                if let entry = episodeEntry(item: title.item, day: day, season: season,
-                                            numbers: episodes.filter { $0.season == season }.map(\.episode),
-                                            mine: false) {
-                    let place = rank[id]?[day] ?? best[id] ?? 0
-                    out.append((1000 + 3 * place, entry))
-                }
-            }
-        }
-        return out
-    }
-
-    /// The shows' episode lists (IMDb's numbering: what Details, Continue
-    /// Watching and the watched marks use; TMDB numbers many shows its own
-    /// way: Tokyo Revengers' S1:E59 is S4:E8 everywhere else, Doraemon one
-    /// season of 1,551). Eight at a time; from disk after the first time.
-    private static func episodeLists(_ items: [MetaItem], addonManager: AddonManager) async -> [[MetaVideo]] {
-        var out = [[MetaVideo]](repeating: [], count: items.count)
-        for chunk in stride(from: 0, to: items.count, by: 8) {
-            await withTaskGroup(of: (Int, [MetaVideo]).self) { group in
-                for index in chunk..<min(chunk + 8, items.count) {
-                    let item = items[index]
-                    group.addTask { @MainActor in
-                        (index, await SeriesEpisodes.fullMeta(for: item, addonManager: addonManager).videos ?? [])
-                    }
-                }
-                for await (index, videos) in group { out[index] = videos }
-            }
-        }
-        return out
-    }
-
-    /// TMDB's episodes as the episode list numbers them, by "season-episode".
-    /// By air date: the list's episodes aired that day, else a day either
-    /// side (its times are UTC, TMDB's dates the country's), paired in
-    /// order (a season dropped at once: all of them). Past the list's last
-    /// date (it lags: Doraemon's stops weeks back), counted on from the
-    /// latest episode both have in that TMDB season. Neither: TMDB's own.
-    private static func numbering(_ tmdb: [(season: Int, episode: Int, date: String)],
-                                  list videos: [MetaVideo]) -> [String: (season: Int, episode: Int)] {
-        guard !videos.isEmpty else { return [:] }
-        let calendar = Calendar.current
-        var listed: [Date: [(season: Int, episode: Int)]] = [:]
-        for video in videos {
-            guard let season = video.season, season > 0, let episode = video.episode,
-                  let aired = video.airedDate else { continue }
-            listed[calendar.startOfDay(for: aired), default: []].append((season, episode))
-        }
-        var theirs: [Date: [(season: Int, episode: Int)]] = [:]
-        for found in tmdb {
-            guard let day = TMDBService.localDay(found.date) else { continue }
-            theirs[day, default: []].append((found.season, found.episode))
-        }
-        func order(_ a: (season: Int, episode: Int), _ b: (season: Int, episode: Int)) -> Bool {
-            (a.season, a.episode) < (b.season, b.episode)
-        }
-        var out: [String: (season: Int, episode: Int)] = [:]
-        // Matched by date, and the anchors: each TMDB season's matched episodes.
-        var anchors: [Int: [(tmdb: Int, list: (season: Int, episode: Int))]] = [:]
-        for (day, ours) in theirs {
-            let near = [0, -1, 1].lazy.compactMap { offset in
-                calendar.date(byAdding: .day, value: offset, to: day).flatMap { listed[$0] }
-            }.first
-            guard let near else { continue }
-            let list = near.sorted(by: order)
-            for (at, episode) in ours.sorted(by: order).enumerated() {
-                let match = list[min(at, list.count - 1)]
-                out["\(episode.season)-\(episode.episode)"] = match
-                anchors[episode.season, default: []].append((episode.episode, match))
-            }
-        }
-        for found in tmdb where out["\(found.season)-\(found.episode)"] == nil {
-            guard let anchor = anchors[found.season]?.filter({ $0.tmdb < found.episode }).max(by: { $0.tmdb < $1.tmdb })
-            else { continue }
-            out["\(found.season)-\(found.episode)"] = (anchor.list.season, anchor.list.episode + found.episode - anchor.tmdb)
-        }
-        return out
-    }
-
-    /// Films opening in the window in your country: in cinemas, or
-    /// streaming (TMDB's digital release).
-    private static func films(start: Date, end: Date) async -> [Dated] {
-        let region = CueRows.region
-        let titles = await TMDBService.cueList("/discover/movie", query: [
-            "region": region, "release_date.gte": ymd(start), "release_date.lte": ymd(end),
-            "with_release_type": "2|3|4", "sort_by": "popularity.desc", "include_adult": "false"],
-            isMovie: true).titles
-        let releases = await boundedConcurrentMap(titles, limit: 8) {
-            await TMDBService.releases(tmdbID: $0.tmdbID, region: region)
-        }
-        var out: [Dated] = []
-        for (index, title) in titles.enumerated() {
-            let found = releases[index]
-            for (date, info) in [(found.cinemas, "In cinemas"), (found.streaming, "Streaming")] {
-                guard let date, date >= start, date < end else { continue }
-                out.append((1001 + 3 * index, Entry(
-                    id: "\(title.item.id)-\(info)", item: title.item, date: date,
-                    picture: title.item.background ?? title.item.poster, info: info, mine: false, episode: nil)))
-            }
-        }
-        return out
-    }
-}
-
-struct UpcomingView: View {
-    @StateObject private var model = UpcomingModel()
-    @EnvironmentObject private var addonManager: AddonManager
-    @EnvironmentObject private var progressStore: ProgressStore
-    @EnvironmentObject private var watched: WatchedStore
-    @EnvironmentObject private var library: LibraryStore
-    @EnvironmentObject private var profiles: ProfileStore
-    @Environment(\.scenePhase) private var scenePhase
-    let onOpen: (MetaItem) -> Void
-    let onBack: () -> Void
-
-    var body: some View {
-        ZStack(alignment: .topLeading) {
-            ATVBackground()
-            if let built = model.calendar {
-                if built.columns.isEmpty {
-                    ZStack {
-                        FocusAnchor()
-                        Text("Nothing on this week or the next two.")
-                            .font(.system(size: 28, weight: .medium))
-                            .foregroundStyle(CueInk.secondary)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    UpcomingStrip(columns: built.columns, start: built.start, watched: watched,
-                                  watchedRevision: watched.revision, onOpen: onOpen)
-                        .frame(width: 1920, height: 1080)
-                }
-            } else {
-                ZStack {
-                    FocusAnchor()
-                    LoadingSpinner()
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }
-        .ignoresSafeArea()
-        .task {
-            if model.addonManager == nil {
-                model.addonManager = addonManager
-                model.following = BillboardPicks.History(progress: progressStore, watched: watched,
-                                                         library: library).following
-            }
-            await model.load(profile: profiles.activeProfileID, waitForLaunch: true)
-        }
-        .onChange(of: profiles.activeProfileID) { _, id in
-            guard model.addonManager != nil else { return }
-            let following = BillboardPicks.History(progress: progressStore, watched: watched,
-                                                   library: library).following
-            let wait = LaunchPreloader.shared.curtain
-            Task { await model.reload(following: following, profile: id, waitForLaunch: wait) }
-        }
-        .onChange(of: scenePhase) { _, phase in
-            guard phase == .active, model.addonManager != nil,
-                  model.loadedDay != CueRows.dayKey(Date()) else { return }
-            let following = BillboardPicks.History(progress: progressStore, watched: watched,
-                                                   library: library).following
-            Task { await model.reload(following: following, profile: profiles.activeProfileID) }
-        }
-        .onExitCommand(perform: onBack)
-    }
-}
-
-/// The calendar's strip, UIKit (`UpcomingStripController`): every day a
-/// tall card, focus, the strip's slide and each day's scroll on Core
-/// Animation (in SwiftUI every press re-rendered the days, their masks and
-/// a large shadow frame by frame).
-private struct UpcomingStrip: UIViewControllerRepresentable {
-    let columns: [UpcomingModel.Column]
-    let start: Int
-    let watched: WatchedStore
-    let watchedRevision: Int
-    let onOpen: (MetaItem) -> Void
-
-    func makeUIViewController(context: Context) -> UpcomingStripController {
-        let controller = UpcomingStripController()
-        TopBar.shared.entries[AppTab.upcoming.rawValue] = { [weak controller] in controller?.barEntry }
-        return controller
-    }
-
-    func updateUIViewController(_ controller: UpcomingStripController, context: Context) {
-        controller.onOpen = onOpen
-        let watched = watched
-        controller.seen = { entry in
-            guard let id = entry.item?.id else { return false }
-            guard let episode = entry.episode else {
-                return entry.item?.type == "movie" && watched.isWatched(contentID: id)
-            }
-            return watched.isWatched(contentID: id, season: episode.season, episode: episode.number)
-        }
-        controller.show(columns, start: start, revision: watchedRevision)
-    }
-}
-
-/// The calendar (Upcoming): every day (an empty one too) a tall card along
-/// a strip, four across between the rows' edges, the days either side
-/// peeking alike; opening with today second; moving focus: the strip moves
-/// a card only when focus goes past the four in view. Above, the first day
-/// in view's month as Home's row names, up by the card's growth while the
-/// day under it has focus.
-final class UpcomingStripController: UIViewController {
-    var onOpen: (MetaItem) -> Void = { _ in }
-    var seen: (UpcomingModel.Entry) -> Bool = { _ in false }
-
-    static let across = 4
-    /// A day's card: four across between the rows' edges, the cards' gap
-    /// between, so the days either side peek alike (Home's rows).
-    static var card: CGFloat {
-        ((1920 - 2 * FixedFocusMetrics.inset - CGFloat(across - 1) * FixedFocusMetrics.gap) / CGFloat(across)).rounded(.down)
-    }
-    static var pitch: CGFloat { card + FixedFocusMetrics.gap }
-    static var stripTop: CGFloat { StagePictureView.homeCard.minY + FixedFocusMetrics.titleHeight }
-
-    private let strip = UIView()
-    private let month = UILabel()
-    private var days: [UpcomingDayView] = []
-    private var ids: [String] = []
-    private var revision = -1
-    /// The day focus is in (or last was).
-    private var spot = 0
-    /// The first day in full view.
-    private var shown = 0
-    /// The day with focus now (nil: focus elsewhere).
-    private var lit: Int?
-    /// The days whose guides are on (`UpcomingDayView.aim`).
-    private var aimed: Set<Int> = []
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        view.backgroundColor = .clear
-        view.addSubview(strip)
-        month.font = FixedFocusRowCell.titleFont
-        // Home's row names' level.
-        month.textColor = CueInk.ui(TextLevel.secondary)
-        month.frame = CGRect(x: FixedFocusMetrics.titleInset,
-                             y: StagePictureView.homeCard.minY + FixedFocusMetrics.titleDrop,
-                             width: 1200, height: FixedFocusMetrics.titleLine)
-        view.addSubview(month)
-        NotificationCenter.default.addObserver(self, selector: #selector(releaseForPlayer),
-                                               name: PictureRelease.release, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(restoreAfterPlayer),
-                                               name: PictureRelease.restore, object: nil)
-    }
-
-    /// The days' pictures let go while the player is up (`PictureRelease`).
-    private var releasedForPlayer = false
-    @objc private func releaseForPlayer() {
-        guard isViewLoaded, PictureRelease.outOfSight(view) else { return }
-        releasedForPlayer = true
-        days.forEach { $0.releasePicture() }
-    }
-    @objc private func restoreAfterPlayer() {
-        guard releasedForPlayer, !days.isEmpty else { return }
-        releasedForPlayer = false
-        for index in max(0, shown - 2)...min(days.count - 1, shown + Self.across + 1) { days[index].loadPicture() }
-    }
-
-    /// Down from the tab's bar: the day the strip holds, its first title
-    /// (the engine's way went to the day nearest the tab).
-    var barEntry: UIView? { days.indices.contains(spot) ? days[spot].firstFocusable : nil }
-
-    override var preferredFocusEnvironments: [UIFocusEnvironment] {
-        barEntry.map { [$0] } ?? []
-    }
-
-    func show(_ columns: [UpcomingModel.Column], start: Int, revision: Int) {
-        loadViewIfNeeded()
-        let newIDs = columns.map { $0.id + ":" + $0.entries.map(\.id).joined(separator: ",") }
-        if newIDs != ids {
-            ids = newIDs
-            build(columns, start: start)
-        } else if revision != self.revision {
-            days.forEach { $0.refreshSeen(seen) }
-        }
-        self.revision = revision
-    }
-
-    private func build(_ columns: [UpcomingModel.Column], start: Int) {
-        days.forEach { $0.removeFromSuperview() }
-        let calendar = Calendar.current
-        let today = calendar.startOfDay(for: Date())
-        days = columns.enumerated().map { index, column in
-            let day = UpcomingDayView(column: column, past: column.day < today, today: column.day == today,
-                                      showsMonth: calendar.component(.day, from: column.day) == 1,
-                                      seen: seen, onOpen: { [weak self] in self?.onOpen($0) })
-            day.frame = CGRect(x: CGFloat(index) * Self.pitch, y: 0, width: Self.card, height: UpcomingDayView.height)
-            strip.addSubview(day)
-            return day
-        }
-        strip.frame = CGRect(x: 0, y: Self.stripTop, width: CGFloat(columns.count) * Self.pitch,
-                             height: UpcomingDayView.height)
-        spot = min(max(0, start), max(0, columns.count - 1))
-        shown = max(0, spot - 1)
-        lit = nil
-        place(animated: false)
-    }
-
-    /// The strip at `shown`, the month of its first day, pictures near it.
-    private func place(animated: Bool) {
-        let moves = { self.strip.transform = CGAffineTransform(translationX: FixedFocusMetrics.inset - CGFloat(self.shown) * Self.pitch, y: 0) }
-        if animated { FixedFocusMotion.run(duration: Motion.moveDuration, animations: moves) { _ in } } else { moves() }
-        if days.indices.contains(shown) {
-            let name = days[shown].column.day.formatted(.dateTime.month(.wide).year())
-            if month.text != name {
-                if animated, month.text != nil {
-                    UIView.transition(with: month, duration: Motion.fadeDuration, options: .transitionCrossDissolve) {
-                        self.month.text = name
-                    }
-                } else {
-                    month.text = name
-                }
-            }
-        }
-        for index in max(0, shown - 2)...min(days.count - 1, shown + Self.across + 1) where days.indices.contains(index) {
-            days[index].loadPicture()
-        }
-    }
-
-    override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
-        super.didUpdateFocus(in: context, with: coordinator)
-        let line = context.nextFocusedView as? UpcomingLineView
-        let index = line.flatMap { line in days.firstIndex { line.isDescendant(of: $0) } }
-        if let index, let line {
-            spot = index
-            if index < shown { shown = index; place(animated: true) }
-            if index >= shown + Self.across { shown = index - Self.across + 1; place(animated: true) }
-            days[index].focus(line)
-        }
-        // Left/Right reach the next day even with nothing level there (a
-        // shorter day): each other day's guide aims at its title nearest
-        // the focused one's height, the last if it's shorter.
-        // Only the days either side: re-aiming every guide each press made
-        // the engine rebuild its map.
-        let height = line.map { $0.convert($0.bounds, to: nil).midY }
-        let near = index.map { Set([$0 - 1, $0 + 1]) } ?? []
-        for i in aimed.union(near) where days.indices.contains(i) { days[i].aim(near.contains(i) ? height : nil) }
-        aimed = near
-        guard index != lit else { return }
-        let old = lit
-        lit = index
-        if let index { strip.bringSubviewToFront(days[index]) }
-        FixedFocusMotion.run(duration: Motion.focusDuration, animations: {
-            if let old, self.days.indices.contains(old) { self.days[old].setOn(false) }
-            if let index { self.days[index].setOn(true) }
-            // As a row's name over a grown card: up by the card's growth at
-            // its top while the day under it (the first in view) has focus.
-            self.month.transform = index == self.shown
-                ? CGAffineTransform(translationX: 0, y: -UpcomingDayView.height * (UpcomingDayView.lift - 1) / 2)
-                : .identity
-        }) { _ in }
-    }
-}
-
-/// A day as a tall card: the cards' corners, the cards' edge by Card
-/// Outlines (bright on the day with focus), on the page's flat grey. At its
-/// top the day's first title's picture (16:9), still, the date over the
-/// weekday low on it over a shade; under it its titles, scrolling as focus
-/// moves, each day on its own, fading out under the picture and at the
-/// card's foot only where titles go on out of sight. The day with focus
-/// grows 2 %, the cards' shadow under it (outside the card only); past
-/// days dimmed.
-final class UpcomingDayView: UIView, UIScrollViewDelegate {
-    let column: UpcomingModel.Column
-    private let past: Bool
-    private let onOpen: (MetaItem) -> Void
-
-    /// The picture, the card's width at 16:9.
-    static var header: CGFloat { (UpcomingStripController.card * 9 / 16).rounded() }
-    /// From the picture to the first line, the lines fading out over it.
-    static let edge: CGFloat = 20
-    /// The lines' fade at the card's foot (the focused line kept above it).
-    static let foot: CGFloat = 80
-    /// The line between titles and the room either side of it.
-    static let rule: CGFloat = 1
-    static let ruleGap: CGFloat = 5
-    static var ruleRoom: CGFloat { rule + 2 * ruleGap }
-    /// The titles' plates inside the card, each side.
-    static let inset: CGFloat = 14
-    /// Whole, its foot 60 pt above the screen's.
-    static var height: CGFloat { 1080 - UpcomingStripController.stripTop - 60 }
-    /// Grown a little: 2 % (6 % was far too strong on a card this tall).
-    static let lift: CGFloat = 1.02
-    /// The lines' room under the picture, to the card's foot.
-    static var room: CGFloat { height - header }
-    /// Below the last title, at the list's end: the card's inner margin
-    /// with the focused shadow.
-    static var endPad: CGFloat { UpcomingLineView.shadowBelow + 8 }
-
-    private let shadow = UIImageView(image: FixedFocusCardEdge.shadowImage)
-    private let content = UIView()
-    private let picture = UIImageView()
-    private let rim = UIImageView()
-    private let edgeLine = UIView()
-    private let linesClip = UIView()
-    /// A scroll view, though scrolled only by us (`scrollTarget`): titles
-    /// out of a plain clip's view were "not visible" to the focus engine,
-    /// so Down to them and Right into them failed.
-    private let linesContent = UIScrollView()
-    private let fades = CALayer()
-    private let topSolid = CALayer()
-    private let footSolid = CALayer()
-    private var lines: [UpcomingLineView] = []
-    private var rules: [UIView] = []
-    private var scroll: CGFloat = 0
-    private var pictureAsked = false
-    /// The whole card, for Left/Right from a neighbouring day (`aim`).
-    private let guide = UIFocusGuide()
-
-    init(column: UpcomingModel.Column, past: Bool, today: Bool, showsMonth: Bool,
-         seen: (UpcomingModel.Entry) -> Bool, onOpen: @escaping (MetaItem) -> Void) {
-        self.column = column
-        self.past = past
-        self.onOpen = onOpen
-        let width = UpcomingStripController.card
-        super.init(frame: CGRect(x: 0, y: 0, width: width, height: Self.height))
-        let bounds = self.bounds
-        let pad = FixedFocusCardEdge.shadowPad
-        shadow.frame = bounds.insetBy(dx: -pad, dy: -pad)
-        shadow.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        shadow.alpha = 0
-        addSubview(shadow)
-
-        content.frame = bounds
-        content.clipsToBounds = true
-        content.layer.cornerRadius = Spotlight.cornerRadius
-        content.layer.cornerCurve = .continuous
-        content.backgroundColor = CueInk.uiFill(dark: 0.13, light: 0.32)
-        addSubview(content)
-
-        // The picture with the cards' shade, no colour in it: a hard edge
-        // on the card's grey.
-        let onPicture = column.entries.first?.picture != nil
-        if onPicture {
-            picture.frame = CGRect(x: 0, y: 0, width: width, height: Self.header)
-            picture.contentMode = .scaleAspectFill
-            picture.clipsToBounds = true
-            content.addSubview(picture)
-            let shade = UpcomingShade(frame: picture.frame)
-            content.addSubview(shade)
-        }
-        let header = Self.headerView(day: column.day, today: today, showsMonth: showsMonth, onPicture: onPicture)
-        header.frame.origin = CGPoint(x: 24, y: Self.header - 16 - header.frame.height)
-        content.addSubview(header)
-
-        linesClip.frame = CGRect(x: 0, y: Self.header, width: width, height: Self.room)
-        linesClip.clipsToBounds = true
-        content.addSubview(linesClip)
-        linesContent.frame = linesClip.bounds
-        linesContent.showsVerticalScrollIndicator = false
-        linesContent.delegate = self
-        linesClip.addSubview(linesContent)
-        let lineWidth = width - 2 * Self.inset
-        for (index, entry) in column.entries.enumerated() {
-            let top = Self.place(index).lowerBound
-            if index > 0 {
-                let rule = UIView(frame: CGRect(x: 24, y: top - Self.ruleGap - Self.rule,
-                                                width: width - 48, height: Self.rule))
-                rule.backgroundColor = CueInk.ui(0.1)
-                linesContent.addSubview(rule)
-                rules.append(rule)
-            }
-            let line = UpcomingLineView(entry: entry, seen: seen(entry), width: lineWidth)
-            line.frame.origin = CGPoint(x: Self.inset, y: top)
-            line.onSelect = { [weak self] in if let item = entry.item { self?.onOpen(item) } }
-            linesContent.addSubview(line)
-            lines.append(line)
-        }
-        linesContent.contentSize = CGSize(width: width, height: Self.room + maxScroll)
-        buildFades()
-        updateFades(animated: false)
-
-        // The cards' edge (Card Outlines): the thin rim, bright on focus.
-        rim.image = FixedFocusCardEdge.rim
-        rim.frame = bounds
-        rim.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        addSubview(rim)
-        edgeLine.frame = bounds
-        edgeLine.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        edgeLine.layer.cornerRadius = Spotlight.cornerRadius
-        edgeLine.layer.cornerCurve = .continuous
-        edgeLine.layer.borderWidth = 2
-        edgeLine.layer.borderColor = FixedFocusRing.color.cgColor
-        edgeLine.alpha = 0
-        edgeLine.isUserInteractionEnabled = false
-        addSubview(edgeLine)
-        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (day: UpcomingDayView, _) in
-            day.rim.image = FixedFocusCardEdge.rim
-            day.edgeLine.layer.borderColor = FixedFocusRing.color.cgColor
-        }
-        alpha = past ? FixedFocusMetrics.peekAlpha : 1
-        addLayoutGuide(guide)
-        NSLayoutConstraint.activate([
-            guide.leadingAnchor.constraint(equalTo: leadingAnchor),
-            guide.trailingAnchor.constraint(equalTo: trailingAnchor),
-            guide.topAnchor.constraint(equalTo: topAnchor),
-            guide.bottomAnchor.constraint(equalTo: bottomAnchor),
-        ])
-        guide.isEnabled = false
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
-
-    /// Focus in another day at `height` (on screen): the guide sends a move
-    /// here to the title nearest it; nil (focus here, or out of the strip):
-    /// off.
-    func aim(_ height: CGFloat?) {
-        let focusable = lines.filter(\.canBecomeFocused)
-        guard let height, !focusable.isEmpty else {
-            if guide.isEnabled { guide.isEnabled = false }
-            return
-        }
-        let nearest = focusable.map { ($0, abs($0.convert($0.bounds, to: nil).midY - height)) }
-            .min { $0.1 < $1.1 }!.0
-        if guide.preferredFocusEnvironments.first !== nearest { guide.preferredFocusEnvironments = [nearest] }
-        if !guide.isEnabled { guide.isEnabled = true }
-    }
-
-    var firstFocusable: UIView? { lines.first { $0.canBecomeFocused } }
-
-    /// Line `index`'s top and foot in its day's list, unscrolled: every
-    /// line one height, so the scroll, its end and the fades follow from
-    /// its place (measured, they fell out of step).
-    private static func place(_ index: Int) -> ClosedRange<CGFloat> {
-        let top = edge + CGFloat(index) * (UpcomingLineView.height + ruleRoom)
-        return top...top + UpcomingLineView.height
-    }
-
-    /// As far as the list scrolls: its last title at the card's foot.
-    private var maxScroll: CGFloat {
-        guard !column.entries.isEmpty else { return 0 }
-        return max(0, Self.place(column.entries.count - 1).upperBound + Self.endPad - Self.room)
-    }
-
-    /// The fades: under the picture and at the foot, each only where titles
-    /// go on out of sight (a solid over it otherwise).
-    private func buildFades() {
-        let w = linesClip.bounds.width, h = linesClip.bounds.height
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        fades.frame = linesClip.bounds
-        let top = CAGradientLayer()
-        top.colors = [UIColor.clear.cgColor, UIColor.black.cgColor]
-        top.frame = CGRect(x: 0, y: 0, width: w, height: Self.edge)
-        let middle = CALayer()
-        middle.backgroundColor = UIColor.black.cgColor
-        middle.frame = CGRect(x: 0, y: Self.edge, width: w, height: h - Self.edge - Self.foot)
-        let bottom = CAGradientLayer()
-        bottom.colors = [UIColor.black.cgColor, UIColor.clear.cgColor]
-        bottom.frame = CGRect(x: 0, y: h - Self.foot, width: w, height: Self.foot)
-        topSolid.backgroundColor = UIColor.black.cgColor
-        topSolid.frame = top.frame
-        footSolid.backgroundColor = UIColor.black.cgColor
-        footSolid.frame = bottom.frame
-        [top, middle, bottom, topSolid, footSolid].forEach(fades.addSublayer)
-        linesClip.layer.mask = fades
-        CATransaction.commit()
-    }
-
-    private func updateFades(animated: Bool) {
-        CATransaction.begin()
-        CATransaction.setDisableActions(!animated)
-        CATransaction.setAnimationDuration(Motion.moveDuration)
-        topSolid.opacity = scroll > 0 ? 0 : 1
-        footSolid.opacity = scroll < maxScroll ? 0 : 1
-        CATransaction.commit()
-    }
-
-    /// The day with focus: grown, the cards' shadow under it, its edge
-    /// bright (Card Outlines high); past days at full brightness then.
-    func setOn(_ on: Bool) {
-        transform = on ? CGAffineTransform(scaleX: Self.lift, y: Self.lift) : .identity
-        shadow.alpha = on ? 1 : 0
-        edgeLine.alpha = on && FixedFocusRing.outlines == .high ? 1 : 0
-        alpha = past && !on ? FixedFocusMetrics.peekAlpha : 1
-    }
-
-    /// Focus on one of its lines: scrolled just enough to show it, clear of
-    /// the fades (its shadow too: cut by them as lines moved, it flickered);
-    /// the rules beside it gone.
-    func focus(_ line: UpcomingLineView) {
-        guard let index = lines.firstIndex(of: line) else { return }
-        for (i, rule) in rules.enumerated() {
-            let hidden = i == index - 1 || i == index
-            UIView.animate(withDuration: UpcomingLineView.time, delay: 0, options: [.curveLinear, .beginFromCurrentState]) {
-                rule.alpha = hidden ? 0 : 1
-            }
-        }
-        let target = scrollTarget(index)
-        guard target != scroll else { return }
-        scroll = target
-        FixedFocusMotion.run(duration: Motion.moveDuration, animations: {
-            self.linesContent.contentOffset = CGPoint(x: 0, y: target)
-        }) { _ in }
-        updateFades(animated: true)
-    }
-
-    /// Where the list goes for line `index`: just enough to show it.
-    private func scrollTarget(_ index: Int) -> CGFloat {
-        let place = Self.place(index)
-        var target = scroll
-        let footLimit = Self.room - Self.foot - UpcomingLineView.shadowBelow
-        let topLimit = Self.edge + UpcomingLineView.shadowAbove
-        if place.upperBound - target > footLimit { target = place.upperBound - footLimit }
-        if place.lowerBound - target < topLimit { target = max(0, place.lowerBound - topLimit) }
-        return min(target, maxScroll)
-    }
-
-    /// The engine's own scroll to a title, stopped where the list is: its
-    /// animation runs on the main thread; ours (`focus`) on Core Animation.
-    func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint,
-                                   targetContentOffset: UnsafeMutablePointer<CGPoint>) {
-        targetContentOffset.pointee = scrollView.contentOffset
-    }
-
-    /// The rules come back when focus leaves the day.
-    override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
-        super.didUpdateFocus(in: context, with: coordinator)
-        guard let next = context.nextFocusedView, !next.isDescendant(of: self) else { return }
-        UIView.animate(withDuration: UpcomingLineView.time, delay: 0, options: [.curveLinear, .beginFromCurrentState]) {
-            self.rules.forEach { $0.alpha = 1 }
-        }
-    }
-
-    func refreshSeen(_ seen: (UpcomingModel.Entry) -> Bool) {
-        for line in lines { line.setSeen(seen(line.entry)) }
-    }
-
-    func releasePicture() {
-        picture.image = nil
-        pictureAsked = false
-    }
-
-    /// The day's first title's picture, once near the strip's view.
-    func loadPicture() {
-        guard !pictureAsked, let url = column.entries.first?.picture else { return }
-        pictureAsked = true
-        let maxDimension = UpcomingStripController.card * 2
-        let key = RemoteImage.memoryKey(url, maxDimension: maxDimension, maxPixels: nil)
-        if let cached = ImageCache.shared.image(for: key) { picture.image = cached; return }
-        Task { [weak self] in
-            guard let image = await Self.load(url, key: key, maxDimension: maxDimension), let self else { return }
-            UIView.transition(with: self.picture, duration: 0.28, options: .transitionCrossDissolve) {
-                self.picture.image = image
-            }
-        }
-    }
-
-    /// As `RemoteImage` loads: disk, else the network, decoded off the
-    /// main thread at the card's size.
-    private static func load(_ url: String, key: String, maxDimension: CGFloat) async -> UIImage? {
-        let budget = RemoteImage.pixelBudget(maxDimension: maxDimension, maxPixels: nil)
-        if let disk = await ImageCache.shared.diskImage(for: url, budget: budget, memoryKey: key) { return disk }
-        guard let parsed = URL(string: url), let data = try? await ImageCache.shared.download(parsed),
-              let image = await DecodeGate.shared.run(.now, { ImageCache.decodeDownsampled(data, budget: budget) })
-        else { return nil }
-        ImageCache.shared.insert(image, for: url, data: data, memoryKey: key)
-        return image
-    }
-
-    /// The date over the weekday, the weekday lowest (nearest the shade's
-    /// darkest); on the picture white (dark always), else the page's ink.
-    /// Today: the number dark on the selected tab's pill as light mode
-    /// draws it (white 55 %) on the picture, else on the selected grey.
-    private static func headerView(day: Date, today: Bool, showsMonth: Bool, onPicture: Bool) -> UIView {
-        let ink: (CGFloat) -> UIColor = { onPicture ? UIColor.white.withAlphaComponent($0) : CueInk.ui($0) }
-        let box = UIView()
-        let number = UILabel()
-        number.text = day.formatted(.dateTime.day())
-        number.font = .monospacedDigitSystemFont(ofSize: 48, weight: .bold)
-        number.textColor = today && onPicture ? .black : ink(TextLevel.primary)
-        number.sizeToFit()
-        var x: CGFloat = 0
-        if today {
-            let pill = UIView(frame: CGRect(x: -14, y: 0, width: number.frame.width + 28, height: number.frame.height))
-            pill.layer.cornerRadius = 10
-            pill.layer.cornerCurve = .continuous
-            pill.backgroundColor = onPicture ? UIColor.white.withAlphaComponent(0.55)
-                : CueInk.uiFill(dark: 0.28, light: 0.55)
-            box.addSubview(pill)
-        }
-        number.frame.origin = CGPoint(x: x, y: 0)
-        box.addSubview(number)
-        x += number.frame.width + (today ? 14 : 0) + 10
-        if showsMonth {
-            let monthName = UILabel()
-            monthName.text = day.formatted(.dateTime.month(.abbreviated)).uppercased()
-            monthName.font = .systemFont(ofSize: 24, weight: .semibold)
-            monthName.textColor = ink(TextLevel.body)
-            monthName.sizeToFit()
-            // On the number's baseline.
-            monthName.frame.origin = CGPoint(x: x, y: number.font.ascender - monthName.font.ascender
-                                             + (number.frame.height - number.font.lineHeight) / 2)
-            box.addSubview(monthName)
-        }
-        let weekday = UILabel()
-        weekday.attributedText = NSAttributedString(
-            string: today ? "TODAY" : day.formatted(.dateTime.weekday(.wide)).uppercased(),
-            attributes: [.font: UIFont.systemFont(ofSize: 23, weight: .semibold), .kern: 1,
-                         .foregroundColor: ink(today ? TextLevel.primary : TextLevel.body)])
-        weekday.sizeToFit()
-        weekday.frame.origin = CGPoint(x: 0, y: number.frame.maxY + 2)
-        box.addSubview(weekday)
-        box.frame.size = CGSize(width: 600, height: weekday.frame.maxY)
-        return box
-    }
-}
-
-/// The cards' shade under a day's date: clear, then to 85 % black.
-private final class UpcomingShade: UIView {
-    override class var layerClass: AnyClass { CAGradientLayer.self }
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        isUserInteractionEnabled = false
-        let gradient = layer as! CAGradientLayer
-        gradient.colors = [UIColor.clear, UIColor.black.withAlphaComponent(0.5), UIColor.black.withAlphaComponent(0.85)]
-            .map(\.cgColor)
-        gradient.locations = [0.25, 0.6, 1]
-    }
-    required init?(coder: NSCoder) { fatalError() }
-}
-
-/// One title in a day's card: nothing behind it at rest; focused, shaped
-/// as Settings' tall rows with the top bar's focus: its white, its shadow
-/// (35 %, 12 pt, 6 down), dark words, the platter 4.5 pt larger each side;
-/// the same quick move both ways (0.12 s), growing while fading in,
-/// shrinking while fading out. A press takes it back to its resting size,
-/// then up again.
-final class UpcomingLineView: UIView {
-    let entry: UpcomingModel.Entry
-    var onSelect: () -> Void = {}
-    private var seen: Bool
-    private let plate = UIView()
-    private let name = UILabel()
-    private let info = UILabel()
-    private var lit = false
-
-    static let radius: CGFloat = 20
-    static let shadowRadius: CGFloat = 12
-    static let shadowDrop: CGFloat = 6
-    static var shadowAbove: CGFloat { shadowRadius - shadowDrop + SettingsMetrics.focusGrowth }
-    static var shadowBelow: CGFloat { shadowRadius + shadowDrop + SettingsMetrics.focusGrowth }
-    static let time = 0.12
-    /// Every line one height: the name and the info a line each, 14 pt
-    /// above and below (the day's scroll is reckoned from it).
-    static let pad: CGFloat = 14
-    static let gap: CGFloat = 2
-    static let height: CGFloat = 2 * pad + gap
-        + UIFont.systemFont(ofSize: 24, weight: .medium).lineHeight.rounded(.up)
-        + UIFont.systemFont(ofSize: 24, weight: .regular).lineHeight.rounded(.up)
-
-    init(entry: UpcomingModel.Entry, seen: Bool, width: CGFloat) {
-        self.entry = entry
-        self.seen = seen
-        super.init(frame: CGRect(x: 0, y: 0, width: width, height: Self.height))
-        plate.frame = bounds
-        plate.backgroundColor = .white
-        plate.layer.cornerRadius = Self.radius
-        plate.layer.cornerCurve = .continuous
-        plate.layer.shadowColor = UIColor.black.cgColor
-        plate.layer.shadowOpacity = 0.35
-        plate.layer.shadowRadius = Self.shadowRadius
-        plate.layer.shadowOffset = CGSize(width: 0, height: Self.shadowDrop)
-        plate.layer.shadowPath = UIBezierPath(roundedRect: bounds, cornerRadius: Self.radius).cgPath
-        plate.alpha = 0
-        addSubview(plate)
-        let textX = 24 - UpcomingDayView.inset
-        let nameFont = UIFont.systemFont(ofSize: 24, weight: .medium)
-        name.font = nameFont
-        name.text = entry.name
-        name.frame = CGRect(x: textX, y: Self.pad, width: width - 2 * textX, height: nameFont.lineHeight.rounded(.up))
-        addSubview(name)
-        info.font = .systemFont(ofSize: 24, weight: .regular)
-        info.frame = CGRect(x: textX, y: name.frame.maxY + Self.gap, width: width - 2 * textX,
-                            height: info.font.lineHeight.rounded(.up))
-        addSubview(info)
-        paint()
-        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (line: UpcomingLineView, _) in
-            line.paint()
-        }
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
-
-    /// An anime with no IMDb id known can't open: not focusable.
-    override var canBecomeFocused: Bool { entry.item != nil }
-
-    func setSeen(_ seen: Bool) {
-        guard seen != self.seen else { return }
-        self.seen = seen
-        paint()
-    }
-
-    private func paint() {
-        name.textColor = lit ? .black : CueInk.ui(seen ? TextLevel.secondary : TextLevel.primary)
-        let infoColor = lit ? UIColor.black.withAlphaComponent(0.6)
-            : CueInk.ui(seen ? TextLevel.tertiary : TextLevel.body)
-        let text = NSMutableAttributedString()
-        if seen, let check = UIImage(systemName: "checkmark", withConfiguration: UIImage.SymbolConfiguration(font: info.font)) {
-            text.append(NSAttributedString(attachment: NSTextAttachment(image: check.withTintColor(infoColor, renderingMode: .alwaysOriginal))))
-            text.append(NSAttributedString(string: "  "))
-        }
-        text.append(NSAttributedString(string: entry.info))
-        text.addAttributes([.foregroundColor: infoColor, .font: info.font!], range: NSRange(location: 0, length: text.length))
-        info.attributedText = text
-    }
-
-    private var grownPlate: CGAffineTransform {
-        let g = SettingsMetrics.focusGrowth
-        return CGAffineTransform(scaleX: (bounds.width + 2 * g) / bounds.width, y: (bounds.height + 2 * g) / bounds.height)
-    }
-    private var grownLine: CGAffineTransform {
-        CGAffineTransform(scaleX: SettingsMetrics.focusScale, y: SettingsMetrics.focusScale)
-    }
-
-    override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
-        super.didUpdateFocus(in: context, with: coordinator)
-        let focused = context.nextFocusedView === self
-        guard focused != lit, focused || context.previouslyFocusedView === self else { return }
-        lit = focused
-        // The words' colour crossfades with the plate (labels' colours don't animate).
-        for label in [name, info] {
-            UIView.transition(with: label, duration: Self.time, options: [.transitionCrossDissolve, .beginFromCurrentState]) {}
-        }
-        paint()
-        UIView.animate(withDuration: Self.time, delay: 0, options: [.curveLinear, .beginFromCurrentState]) {
-            self.plate.alpha = focused ? 1 : 0
-        }
-        UIView.animate(withDuration: Self.time, delay: 0, options: [.curveEaseOut, .beginFromCurrentState]) {
-            self.plate.transform = focused ? self.grownPlate : .identity
-            self.transform = focused ? self.grownLine : .identity
-        }
-    }
-
-    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        guard presses.contains(where: { $0.type == .select }), isFocused else { return super.pressesBegan(presses, with: event) }
-        UIView.animate(withDuration: 0.1, delay: 0, options: [.curveEaseOut, .beginFromCurrentState]) {
-            self.transform = .identity
-            self.plate.transform = .identity
-        }
-    }
-
-    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        guard presses.contains(where: { $0.type == .select }), isFocused else { return super.pressesEnded(presses, with: event) }
-        lift()
-        onSelect()
-    }
-
-    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        guard presses.contains(where: { $0.type == .select }) else { return super.pressesCancelled(presses, with: event) }
-        lift()
-    }
-
-    private func lift() {
-        FixedFocusMotion.run(duration: Motion.focusDuration, animations: {
-            self.transform = self.isFocused ? self.grownLine : .identity
-            self.plate.transform = self.isFocused ? self.grownPlate : .identity
-        }) { _ in }
     }
 }
 
@@ -2887,7 +1932,7 @@ enum AniList {
         var isFilm: Bool { ["MOVIE", "SPECIAL", "OVA"].contains(format ?? "") }
     }
 
-    fileprivate static let names = ["WINTER", "SPRING", "SUMMER", "FALL"]
+    fileprivate nonisolated static let names = ["WINTER", "SPRING", "SUMMER", "FALL"]
 
     /// AniList's: winter January–March, then spring, summer, fall.
     static func season(of date: Date) -> Season {

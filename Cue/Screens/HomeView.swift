@@ -1702,7 +1702,12 @@ extension HomeUIKitView {
     func openBillboardTitle(_ item: MetaItem) {
         guard let onSelectFeatured else { onSelect(item); return }
         DetailTransition.shared.open(item, keepsPicture: true, trailer: trailer.handOver(),
-                                     from: StagePictureView.homeCardShown?.openingWindow()) { onSelectFeatured(item) }
+                                     from: StagePictureView.homeCardShown?.openingWindow(),
+                                     back: {
+                                         guard let home = StagePictureView.homeCardShown,
+                                               home.shownItemID == item.id else { return nil }
+                                         return home.openingWindow()
+                                     }) { onSelectFeatured(item) }
     }
 
     /// The billboard's titles changed (its picks arrived): show the title now

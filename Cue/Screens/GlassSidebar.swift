@@ -6,12 +6,18 @@ enum AppTab: Int, CaseIterable, Identifiable {
     case home, search
     // (2 was Library; 4 and 5 were Movies and Series.)
     case settings = 3
-    case discover = 6, upcoming
+    case discover = 6, tonight
     var id: Int { rawValue }
 
-    /// The top navigation: Search first, left of Home; Upcoming the
-    /// calendar of your shows.
-    static let topBarOrder: [AppTab] = [.search, .home, .discover, .upcoming, .settings]
+    /// Feature gate for the frozen Tonight tab. Flip to `true` to re-enable it
+    /// in the top bar and background tab prebuilding.
+    static let tonightEnabled = false
+
+    /// The top navigation: Search first, left of Home; Tonight the
+    /// decision helper (included when `tonightEnabled` is true).
+    static let topBarOrder: [AppTab] = tonightEnabled
+        ? [.search, .home, .discover, .tonight, .settings]
+        : [.search, .home, .discover, .settings]
 
 
     var label: String {
@@ -20,7 +26,7 @@ enum AppTab: Int, CaseIterable, Identifiable {
         case .search: return "Search"
         case .settings: return "Settings"
         case .discover: return "Discover"
-        case .upcoming: return "Upcoming"
+        case .tonight: return "Tonight"
         }
     }
 
@@ -30,7 +36,7 @@ enum AppTab: Int, CaseIterable, Identifiable {
         case .search: return "magnifyingglass"
         case .settings: return "gearshape.fill"
         case .discover: return "safari.fill"
-        case .upcoming: return "calendar"
+        case .tonight: return "sparkles"
         }
     }
 }

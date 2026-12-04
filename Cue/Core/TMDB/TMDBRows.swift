@@ -285,13 +285,12 @@ extension TMDBService {
                 guard credit.media_type == "movie" || credit.media_type == "tv",
                       let name = isMovie ? credit.title : credit.name, !name.isEmpty else { return nil }
                 let date = isMovie ? credit.release_date : credit.first_air_date
-                let genres = (credit.genre_ids ?? []).compactMap { isMovie ? movieGenres[$0] : tvGenres[$0] }
                 return TMDBRawItem(
                     tmdbID: credit.id, isMovie: isMovie, name: name,
                     poster: imageURL(credit.poster_path, size: "w500"),
                     background: imageURL(credit.backdrop_path, size: "original"),
                     description: credit.overview, releaseInfo: date.map { String($0.prefix(4)) },
-                    rating: credit.vote_average, genres: genres.isEmpty ? nil : genres)
+                    rating: credit.vote_average, genres: genreNames(credit.genre_ids, isMovie: isMovie))
             }
         return await cueTitles(Array(raw.prefix(limit * 2)), limit: limit).titles
     }

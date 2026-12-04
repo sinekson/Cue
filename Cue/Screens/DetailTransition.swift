@@ -106,11 +106,10 @@ final class DetailTransition {
     private var pictures: [String: String] = [:]
     /// Details pages whose card plays a trailer now.
     private var playing = Set<String>()
-    /// Details pages opened from Home's billboard card (Back shrinks into it).
-    private var fromBillboard = Set<String>()
-    /// Details pages opened from Today's Pick: Back shrinks into it too,
-    /// wherever it is then.
-    private var fromSpotlight: [String: () -> Window?] = [:]
+    /// Details pages Back shrinks into the card they opened from (Home's
+    /// billboard card, Today's Pick), wherever it is then: its window then,
+    /// nil when it no longer shows the title.
+    private var backInto: [String: () -> Window?] = [:]
     func cardPlays(_ itemID: String, _ shown: Bool) {
         if shown { playing.insert(itemID) } else { playing.remove(itemID) }
     }
@@ -147,10 +146,11 @@ final class DetailTransition {
     /// `StageTrailer.carried`) — it plays on over the picture, never
     /// zooming, into Details' (which takes it, `StageTrailer.adopt`).
     /// `from`: a window grown out of a card showing Details' own picture
-    /// (Home's billboard card).
+    /// (Home's billboard card, Tonight's cards). `back`: the card's window
+    /// at Back, for Details as a layer to shrink into.
     func open(_ item: MetaItem, keepsPicture: Bool = false, trailer: AVPlayer? = nil,
-              from grown: Window? = nil, push: @escaping () -> Void) {
-        open(item, keepsPicture: keepsPicture, trailer: trailer, from: grown, push: push, stage: nil)
+              from grown: Window? = nil, back: (() -> Window?)? = nil, push: @escaping () -> Void) {
+        open(item, keepsPicture: keepsPicture, trailer: trailer, from: grown, back: back, push: push, stage: nil)
     }
 
     /// Into the stage (Continue Watching's Select, Start Over and Choose
@@ -162,11 +162,11 @@ final class DetailTransition {
     func openStage(_ item: MetaItem, show: @escaping (_ picture: String?) async -> Void) {
         // The row focus is in, at the press: the cover takes focus from it.
         FixedFocusRowsController.keepReturnRows()
-        open(item, keepsPicture: false, trailer: nil, from: nil, push: {}, stage: show)
+        open(item, keepsPicture: false, trailer: nil, from: nil, back: nil, push: {}, stage: show)
     }
 
     private func open(_ item: MetaItem, keepsPicture: Bool, trailer: AVPlayer?, from grown: Window?,
-                      push: @escaping () -> Void, stage: ((String?) async -> Void)?) {
+                      back: (() -> Window?)?, push: @escaping () -> Void, stage: ((String?) async -> Void)?) {
         guard !busy, !PageFade.shared.busy, let window = Self.window else { return }
         let trailer = trailer ?? StageTrailer.carried(for: item.id)
         // Details' picture is a card (`StagePictureView.detailsCard`): every
@@ -182,10 +182,11 @@ final class DetailTransition {
         let card = grown?.card ?? StageTrailer.carriedFrame(for: item.id) ?? Self.focusedCard(in: window) ?? small
         let carriedFrame = grown == nil ? StageTrailer.carriedFrame(for: item.id) : nil
         if stage == nil { CueRows.Memory.shared.opened(item.id) }
-        if grown != nil { fromBillboard.insert(item.id) }
-        if grown == nil, stage == nil, let cell = UIFocusSystem.focusSystem(for: window)?.focusedItem as? FixedFocusShowcaseCell,
-           cell.spotlight, cell.item?.id == item.id {
-            fromSpotlight[item.id] = { [weak cell] in cell?.backWindow() }
+        if let back {
+            backInto[item.id] = back
+        } else if stage == nil, let cell = UIFocusSystem.focusSystem(for: window)?.focusedItem as? FixedFocusShowcaseCell,
+                  cell.spotlight, cell.item?.id == item.id {
+            backInto[item.id] = { [weak cell] in cell?.backWindow() }
         }
         busy = true
         if stage == nil { ModeSwap.shared.handingOver = true }
@@ -367,12 +368,14 @@ final class DetailTransition {
             pop()
             return
         }
-        // THE EXIT (from anywhere, the billboard too): every page's Back
-        // (`PageFade`), into the still of the page below at the opening.
-        // (No picture brought back into its card.)
+        // THE EXIT (from anywhere): every page's Back (`PageFade`), into the
+        // still of the page below at the opening; opened from a card that
+        // gave its window (Tonight's), Details' card shrinks back into it.
         let card = cardCover(itemID)
+        let shrink = shrinkBack(card, itemID)
         forget(itemID)
-        PageFade.shared.back(key: itemID, under: card, time: Self.detailsBack, pop)
+        PageFade.shared.back(key: itemID, under: card, time: shrink == nil ? Self.detailsBack : Self.shrinkTime,
+                             underMove: shrink, pop)
         DetailsOpen.shared.depth = max(0, DetailsOpen.shared.depth - 1)
     }
 
@@ -389,20 +392,22 @@ final class DetailTransition {
             return
         }
         let card = cardCover(itemID)
-        // Opened from Home's billboard card, the card still on its title
-        // (it never pages while Details is up): back into it.
-        var shrink: (() -> Void)?
-        if let card, fromBillboard.contains(itemID), let home = StagePictureView.homeCardShown,
-           home.shownItemID == itemID, let into = home.openingWindow() {
-            shrink = { Self.shrink(card, into: into) }
-        } else if let card, let into = fromSpotlight[itemID]?() {
-            shrink = { Self.shrink(card, into: into) }
-        }
+        let shrink = shrinkBack(card, itemID)
         forget(itemID)
         PageFade.shared.drop(itemID)
         PageFade.shared.fadeOff(under: card, time: shrink == nil ? Self.detailsBack : Self.shrinkTime,
                                 underMove: shrink, close, gone: gone)
         DetailsOpen.shared.depth = max(0, DetailsOpen.shared.depth - 1)
+    }
+
+    /// Back into the card Details opened from, if it gave its window and
+    /// still shows the title (Home's billboard card never pages while
+    /// Details is up): `cover` shrinking into it.
+    private func shrinkBack(_ cover: UIView?, _ itemID: String?) -> (() -> Void)? {
+        guard let cover, let itemID, let into = backInto[itemID]?() else { return nil }
+        return {
+            Self.shrink(cover, into: into)
+        }
     }
 
     /// A Details taken off the trail under the page on screen
@@ -417,8 +422,7 @@ final class DetailTransition {
         guard let itemID else { return }
         pictures[itemID] = nil
         playing.remove(itemID)
-        fromBillboard.remove(itemID)
-        fromSpotlight[itemID] = nil
+        backInto[itemID] = nil
     }
 
     /// Back into Home's billboard card: `cover` (`cardCover`: Details'
@@ -652,6 +656,9 @@ final class PageFade {
         while order.count > Self.kept { stills[order.removeFirst()] = nil }
     }
 
+    /// The still kept for `key`, left kept.
+    func still(for key: AnyHashable) -> UIView? { stills[key] }
+
     private func take(_ key: AnyHashable?) -> UIView? {
         guard let key else { return nil }
         order.removeAll { $0 == key }
@@ -778,8 +785,10 @@ final class PageFade {
     /// `under`: a view between the two (Details' card on its background,
     /// `DetailTransition.cardCover`) fading over `time`, the page's still
     /// quicker (`DetailTransition.partsBack`).
+    /// `underMove`: `under` moved instead of faded (Details' card shrinking
+    /// into the card it opened from).
     func back(key: AnyHashable?, under: UIView? = nil, time: Double = DetailTransition.backTime,
-              _ pop: @escaping () -> Void) {
+              underMove: (() -> Void)? = nil, _ pop: @escaping () -> Void) {
         let instant: () -> Void = {
             var transaction = Transaction()
             transaction.disablesAnimations = true
@@ -802,7 +811,9 @@ final class PageFade {
             DetailTransition.animate(shot.layer, "opacity", from: 1, to: 0,
                                      (under == nil ? time : DetailTransition.partsBack) * k, DetailTransition.inOut,
                                      delay: delay)
-            if let under {
+            if let underMove {
+                underMove()
+            } else if let under {
                 DetailTransition.animate(under.layer, "opacity", from: 1, to: 0, time * k, DetailTransition.inOut,
                                          delay: delay)
             }
@@ -958,7 +969,7 @@ final class DetailTransitionOverlay {
         if root.superview !== window { window.addSubview(root) }
         window.bringSubviewToFront(root)
         if let snapshot {
-            page?.removeFromSuperview()
+            dropPage()
             snapshot.frame = root.bounds
             snapshot.isUserInteractionEnabled = false
             root.insertSubview(snapshot, at: 0)

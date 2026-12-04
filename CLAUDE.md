@@ -118,6 +118,10 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
 - `Cue/Screens/DetailTransition.swift` (~1k lines): the way into Details.
 - `Cue/Screens/DetailView.swift`: Details; `DetailPreparer` (data from disk at
   the press) at the end.
+- `Cue/Screens/Tonight/`: the Tonight tab: `TonightModel` (the session's
+  votes, taste, the pool and its bands), `TonightView` (start screen, the
+  session's hub with the shortlist), `TonightDeck` (the deck: UIKit row,
+  stamps, undo, its trailer).
 - `Cue/Screens/StagePicture.swift`: billboard/Details picture (`StagePictureView`),
   `StageArt.shade(for:)`.
 - `Cue/Screens/EpisodeRow.swift`: Details' episode model (the row itself is
@@ -360,8 +364,8 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   grown picture were tried.)
 - **Top bar** (`TopBar`, `TopBarStrip`, measures in `GlassSidebar`): part of the page, not floating: the tabs,
   each its icon and name (`AppTab.topBarOrder`: Search, Home, Discover,
-  Upcoming, Settings; Movies and Series retired 2026-11-19, Discover
-  replaces them) from the rows' text edge, where their names
+  Tonight, Settings; Movies and Series retired 2026-11-19, Discover
+  replaces them; Tonight replaced Upcoming 2026-12) from the rows' text edge, where their names
   start (from the cards' edge it read 4 pt left; centred on the screen
   was tried, liked as much: `GlassSidebar.centred`, off) (25 pt medium,
   22 pt icons, 46 pt tall, 15 pt in each pill, 10 pt between pills;
@@ -951,8 +955,9 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   and out: the opening's quick-start curve read as a snap), the
   background fading round it, the card fading off over its last 45 %
   onto the billboard's own text (`shrink`, `fromBillboard`); back into
-  Today's Pick the same, wherever it is then (`fromSpotlight`,
-  `backWindow`). (Opening in place, Home's billboard becoming Details' in two
+  Today's Pick the same, wherever it is then (`backWindow`), and Tonight's
+  card (pushed: `PageFade.back`'s `underMove`); one record per page of
+  where Back shrinks to (`backInto`). (Opening in place, Home's billboard becoming Details' in two
   phases, `openInPlace`, was before: with the card it only jumped.) From
   Home it's a layer over the page
   (`detailLayers`), so Home stays laid out; elsewhere it's pushed. Other pages
@@ -1396,98 +1401,42 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   and "Replace which?" were before. An Edit Home at the foot of Home was
   talked over: no, Settings is enough (2026-11-19). It replaces the Movies
   and Series tabs (retired 2026-11-19).
-- **Upcoming** (prototype, 2026-11-19; `UpcomingModel`/`UpcomingView`
-  at the end of `TMDBBrowseView.swift`): a calendar (the user rejected
-  rows here: a calendar look, after an anime release chart). Every day
-  (an empty one too) a tall card along a strip (trying 2026-11-20): the
-  cards' corners, the cards' edge by Card Outlines (bright on the day with focus; no rim was before), the cards' 40 pt gap, four across between the rows' edges, the days
-  either side peeking alike (Home's rows; four and a half from the left
-  edge was before), whole, its foot 60 pt above the screen's (trying;
-  running past the screen's foot, its end never seen, was before); opening with today second, moving focus: the strip moves a
-  card only when focus goes past the four in view. At the card's top
-  the day's first title's picture (16:9), still whatever focus does, the
-  date over the weekday low on it (the weekday lowest) over a shade to
-  85 % black (white: on a picture), "TODAY" and its date dark on the
-  selected tab's pill as light mode draws it (white 55 %, 10 pt
-  corners; a faint white and the badges' dark plate were hard to read,
-  solid white too loud), the month beside the 1st; the picture's foot a hard edge; the
-  card's fill the page's flat grey (`FlatControl.rest`; the picture's
-  colour, `SourceTint` sampled, as an opaque shade at several strengths
-  and as a thin wash over the grey, was tried 2026-11-20: calmer
-  without); the picture fading into the colour was not
-  liked: no colour on the picture); under it its titles, the name over "S2:E7" (anime with
-  AniList's time: "E8 · 17:30"), nothing behind them at rest (Settings'
-  faint plates were not meant), 11 pt apart (12 before), a gentle line
-  between (ink 10 %, 1 pt, on the words' edges, not the card's width;
-  gone beside the focused one); focused shaped as Settings'
-  tall rows (trying; 20 pt corners, 14 pt in from the card's sides):
-  the top bar's focus: its solid white
-  (`DetailActionButton.focusFill`), its shadow (35 %, 12 pt, 6 down),
-  dark words (Settings' glass highlight and 16 pt shadow were before),
-  the platter 4.5 pt larger each side; the same quick move both ways, 0.12 s: growing from the
-  row's size while fading in, shrinking back while fading out, the
-  highlight always there, size and opacity animated (Settings' 0.18 s
-  swap blinked; the top bar's slow fade out, 0.28 s, was tiring in a
-  list); the scroll keeps the shadow clear of the
-  lines' fades (cut by them as lines moved: a flicker) (every line one height, the name and info a line each:
-  the scroll, its end and the fades reckoned from a line's place in the
-  list, never measured; measured, the list's end and the scroll fell out
-  of step, the fade left over the last title) (tried: the white
-  plate with dark words; a white barely of the card's hue; the card's
-  colour lit with a shadow, grown 4 pt a side), scrolling as focus moves, each day on its own, a day left
-  stays as it was, fading out under the picture (20 pt) and over the
-  last 80 pt inside the card's foot only where titles go on out of
-  sight (at the list's end its last title sits clear at the card's foot,
-  no fade; scrolling it to the fade's edge left an empty band under it) (the focused line kept above it).
-  The day with focus grows 2 % (the cards' 6 % was far too strong on a
-  card this tall), the cards' shadow under it, outside the card only
-  (`FixedFocusCardEdge.shadowImage`; a SwiftUI shadow behind the whole
-  card was before), the grey the same (a lighter grey on focus looked
-  ugly);
-  past days dimmed (`peekAlpha`). Above, the first day in view's month
-  as Home's row names (their font, ink, line and
-  indent) ("November 2026"): up by the card's
-  growth while the day under it (the first in view) has focus, as on
-  Home. (Before, committed 6ecd486: a
-  table — columns with hairline separators, a stronger one at a week's
-  start, the pictures as a header band edge to edge, a rule under them,
-  a faint fill on today's column: read as a spreadsheet beside the rest
-  of Cue. Tried in it: under text headers each title a card the
-  column's width, its name over the cards' fade; four columns with a
-  small poster or square beside each caption (posters took too much
-  height); a picture per line beside the name (cramped) and over it; a
-  square tile per day following focus; fixed focus; six columns, a day
-  taking a second column, all days scrolling together.)
-  UIKit (2026-11-21, `UpcomingStripController`, `UpcomingDayView`,
-  `UpcomingLineView`): focus native, the strip's slide, each day's scroll
-  and growth on Core Animation, the lines' fades a static mask, each day's
-  list a scroll view scrolled only by us, on Core Animation (its own
-  focus scroll is stopped: it runs on the main thread) (in a plain clip, titles out of
-  view were "not visible" to the focus engine: Down to a day's last title
-  and Right into it failed), the days either side a focus guide over
-  their card (only those: re-aiming every day's each press cost frames)
-  aimed at the title nearest the focused one's height (the engine looks
-  only level: Right from a fourth title found nothing in a day of three);
-  no frames
-  dropped on the sim where SwiftUI's strip was the slowest page (every
-  press re-rendered days, masks and a large shadow; equatable days and
-  building only those near view helped only a little). Down from the bar
-  lands on the day the strip holds (`TopBar.entries`, its first title).
-  Yours first (followed: watched, started, saved), then TMDB's popular
-  shows airing, a page asked per day (one list for the three weeks
-  left quiet days near empty) (no news, reality, soap, talk, nor
-  dailies; numbered as the episode list, the app's numbering, by air
-  date, past its last date counted on from the latest both share:
-  TMDB's own made Tokyo Revengers S1:E59, Doraemon one season of
-  1,551), up to 15 lines a day with all of yours, films
-  opening in your country, the season's popular anime (AniList, no key;
-  titles by IMDb id through Fribb's anime-lists, `AnimeIDs`, else TMDB's
-  search by matching name; found nowhere: left out); a week back to two
-  ahead. (Season pages, tried 2026-11-19 and removed: Calendar plus
-  quarters as pills, a season's anime lineup as a sectioned grid — New,
-  Sequels, Continuing, Films — and before that Fall/Winter anime pages
-  as weekday and premiere strips: not how the user likes it, and it
-  crashed on the TV.)
+- **Tonight** (2026-12, replaced Upcoming; its calendar strip, the
+  `UpcomingStripController`, is gone): a session that recommends one title
+  after another. Start screen: Movies or Shows, a length; then the deck,
+  and back from it the session's hub (Continue, New Session, the
+  shortlist: Select into Details, Down removes; Back from Details returns
+  to the card it opened). Recommending (`TonightModel`): the votes are the
+  only record, kept for the session only; taste worked out from them each
+  time (recent ones weigh more); cards from three bands, close, near and
+  wide (the lanes); never three of a kind in a row, at most three of a
+  kind in ten; each card says its real reason. The deck
+  (`TonightDeckController`): a row of Home's billboard cards (1664 × 936,
+  centred, 68 pt apart), the next peeking at the right only; every card
+  one size, the focused one too (its edge and shadow say it). Focus rests
+  on one still view (`TonightFocusSpot`); the arrows come as failed focus
+  moves. Up a heart, Down a cross: the mark (210 pt glass circle) on at its
+  size in a 0.08 s fade, printed (it only changes size with the card);
+  the heart grows the card 84 pt across, the cross shrinks it 64 and dims
+  it 30 % (0.16 s, ease-out); then the row on (0.35 s), the card leaving
+  carried past the edge with its size. Right a skip: no mark, on at once.
+  Left undoes the last press only (mid-stamp the mark goes in place;
+  after, the card slides back unmarked); a second Left does nothing. The
+  old and new card handed over as Details' episodes
+  (`FixedFocusMotion.handOver`). Select opens Details (as Home's billboard card: its own window and trailer, `DetailTransition.open(from:)`;
+  a card sticking out of Details' card is lifted out of the page's
+  still (`LiftedStill`), carried by the window and by Back's shrink into
+  it, else its foot stayed behind; Details' bands and faces of the card's
+  picture warmed for the cards near the front, else the page stayed on
+  the app's background, only covered by the card), held: Watch Trailer, full screen as
+  Details' (the card opening to the screen, a clear `TrailerFullScreen`
+  cover, the other cards faded); the card's trailer after the rest under
+  the trailers' settings and gate. Pool gone: back to the hub. (Tried: a
+  left peek and scrolling back through every card; peeks smaller than
+  the focused card; a swipe off the screen, an arc, a bounce up and home
+  (100 pt, overlapped or before the slide); the mark landing first, then
+  the card; the mark shrinking in from 140 %; a heart brightening the
+  card; heart growth 100 pt.)
 - **Search**: `.searchable` with TMDB behind it, not the add-ons' catalogs;
   Cue's own order (`SearchViewModel.ranked`); titles play by their IMDb ids.
   Only completions in the suggestions: a Button froze Search.
