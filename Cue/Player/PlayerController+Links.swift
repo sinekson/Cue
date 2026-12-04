@@ -116,7 +116,7 @@ extension PlayerController {
         }
         let links = (linksOwn ? nil : PlayLauncher.shared.links(meta, video)) ?? links
         let next = links.first {
-            !$0.stream.isTorrent && !tried.contains($0.rejectionKey)
+            $0.stream.playsByItself && !tried.contains($0.rejectionKey)
         }
         guard tried.count <= Self.maxRetries, let next else {
             note("no link played (\(tried.count) tried): the source list")

@@ -56,6 +56,7 @@ struct PlayStageView<Sources: View>: View {
             return stage.note == .swapping ? PlayStage.swappingLine : scene.startingLine
         }
         if case .allFailed(let tried) = stage.note { return PlayStage.allFailedLine(tried: tried) }
+        if stage.note == .noneCached { return PlayStage.noneCachedLine }
         if picker.noAddons { return PlayStage.noAddonsLine }
         if picker.empty { return PlayStage.nothingFoundLine }
         return nil

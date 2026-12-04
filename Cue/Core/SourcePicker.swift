@@ -41,6 +41,8 @@ final class PlayStage: ObservableObject {
         case swapping
         /// Every link tried failed (this many): the list is up to pick another.
         case allFailed(tried: Int)
+        /// Only Cached Links: every link found says it isn't cached.
+        case noneCached
     }
 
     static let searchingLines = ["Finding a print", "Finding a good copy", "Checking under the couch"]
@@ -54,6 +56,7 @@ final class PlayStage: ObservableObject {
         default: "These wouldn't play. Pick another."
         }
     }
+    static let noneCachedLine = "None of these are cached. Pick one to play anyway."
     static let nothingFoundLine = "No prints anywhere. Try Refresh in a bit."
     static let noAddonsLine = "No add-ons with sources. Add one in Settings."
 

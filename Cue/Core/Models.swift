@@ -802,6 +802,15 @@ struct Stream: Codable, Hashable {
 
     var isTorrent: Bool { infoHash != nil && url == nil }
 
+    /// What Play, failover and the next episode may take by themselves: never
+    /// a bare torrent; with Only Cached Links (`CachedOnly`) never one its add-on
+    /// says isn't cached. A link that says nothing (plain HTTP, a template
+    /// without the mark) is allowed. Picking by hand takes any.
+    var playsByItself: Bool {
+        guard !isTorrent else { return false }
+        return !CachedOnly.isOn || statedCached(in: "\(name ?? "") \(title ?? "") \(description ?? "")") != false
+    }
+
     /// Debrid-cached marker, e.g. "[RD+]", "[TB+]", "PM+" — the convention
     /// Torrentio/Comet/MediaFusion use for torrents the provider already has
     /// (instant play, no download wait).

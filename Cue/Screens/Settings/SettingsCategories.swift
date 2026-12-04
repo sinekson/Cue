@@ -545,6 +545,12 @@ final class PlaybackSettingsPage: UISettingsPage {
                     UserDefaults.standard.set($0, forKey: SourceCardStyle.key)
                     self?.changed()
                 }),
+            .onOff(id: "p.cachedOnly", title: "Only Cached Links",
+                   description: "Play skips links the add-on marks as not cached. Pick one by hand to play it anyway.",
+                   isOn: CachedOnly.isOn) { [weak self] in
+                UserDefaults.standard.set($0, forKey: CachedOnly.key)
+                self?.changed()
+            },
         ]), subtitlesSection(settings, store)]
     }
 

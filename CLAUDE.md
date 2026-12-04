@@ -1193,7 +1193,7 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   writes a new URL each time its config is saved): a new URL replaces it
   in place, two URLs of one collapse to the one the account lists first,
   and the list goes up (`AddonManager.collapseDuplicates`, `takeOrder`).
-- **Sources**: no sorting or filtering of the links themselves, the add-ons' order; only what can play is a link (a donation entry or other `externalUrl` isn't) (the source list's add-on pills and refresh stay: they choose whose links show); Play, Resume and Start Over
+- **Sources**: no sorting or filtering of the links themselves, the add-ons' order; only what can play is a link (a donation entry or other `externalUrl` isn't) (the source list's add-on pills and refresh stay: they choose whose links show); the one exception, the user's own (2026-12-04): Settings → Playback → Only Cached Links (`CachedOnly`, off by default, on the device): what Cue picks by itself (Play, Resume, Start Over, the failover, the next episode) skips a link its add-on marks as not cached (`Stream.playsByItself`, from `statedCached`: AIOStreams' ⏳, "[RD download]"); a link with no mark plays (plain HTTP, usenet, a template without the mark: the stream object can't tell them from debrid, all are `https` urls; bare torrents, `infoHash` with no url, never play anyway); the source list still shows them all, a pick by hand plays any; all skipped: the list comes up, "None of these are cached. Pick one to play anyway." (`noneCached`); Play, Resume and Start Over
   take the first link (`PlayLauncher`); a link that fails or shows
   no frame in 20 s: the next, silently, once (3 was the fork's: two failing usually share a cause), then the source list; 5-min cache; none remembered; each add-on gets 20 s to answer (Play waits on them in order). Hold Play: the source list
   (`SourcePanel`), Play held as a card is: back to its resting size at
@@ -1760,7 +1760,7 @@ as its show info was read (45 s of dropped frames after a launch).
 - Ask before touching the Nuvio sync.
 - Rejected mechanisms: tvOS's own sidebar, the system's context menus, SwiftUI
   scrolling for the rows, the add-ons' catalogs for Search, sorting or
-  filtering links by content (the add-on pills and refresh are fine), a remembered source.
+  filtering links by content (the add-on pills and refresh are fine; Only Cached Links is the one exception), a remembered source.
 - Rejected looks: a floating glass top bar, glows, underlines, dimming the screen for the top bar, bouncy springs, "through colour" / cascade /
   wipe transitions, billboard strip above the rows; on the billboard's
   Left/Right: a full page scroll (too much movement), the text's parts

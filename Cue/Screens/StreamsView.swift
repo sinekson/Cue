@@ -118,7 +118,7 @@ final class StreamsViewModel: ObservableObject {
         guard let onFirstLink, !firstLinkFired else { return }
         for name in queriedAddonNames {
             guard finishedAddonNames.contains(name) else { return }   // an earlier add-on comes first
-            if let first = pool.first(where: { $0.addonName == name && !$0.stream.isTorrent }) {
+            if let first = pool.first(where: { $0.addonName == name && $0.stream.playsByItself }) {
                 firstLinkFired = true
                 onFirstLink(first)
                 return

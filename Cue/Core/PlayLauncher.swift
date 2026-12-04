@@ -1,6 +1,13 @@
 import Combine
 import Foundation
 
+/// Settings → Playback → Only Cached Links: Play never lands on a debrid link
+/// that would start a download (`Stream.playsByItself`). On this device.
+enum CachedOnly {
+    static let key = "cue.playback.cachedOnly"
+    static var isOn: Bool { UserDefaults.standard.bool(forKey: key) }
+}
+
 /// Play, seamless: a source is found on the stage (`PlayStage`) and the player
 /// opens as soon as the first link is in (the first add-on in order that has
 /// one; an aggregator like AIOStreams has already sorted and filtered them).
@@ -80,7 +87,7 @@ final class PlayLauncher: ObservableObject {
         guard let context else { return nil }
         let model = StreamsViewModel(meta: full, video: video)
         await sweep(model, context)
-        let links = model.entries.filter { !$0.stream.isTorrent }
+        let links = model.entries.filter(\.stream.playsByItself)
         let group = current.stream.behaviorHints?.bingeGroup
         guard let entry = links.first(where: { group != nil && $0.stream.behaviorHints?.bingeGroup == group })
                 ?? links.first else { return nil }
@@ -134,5 +141,7 @@ final class PlayLauncher: ObservableObject {
         // Nothing playable came in: the list shows what there is.
         searching = nil
         SourcePicker.shared.open(meta, video, fromStart: fromStart)
+        // Links there, all of them skipped as not cached: the line says why.
+        if model.entries.contains(where: { !$0.stream.isTorrent }) { PlayStage.shared.note = .noneCached }
     }
 }
