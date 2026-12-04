@@ -172,7 +172,7 @@ final class StreamsViewModel: ObservableObject {
         let addons = addonManager.streamAddons.filter { $0.handles(id: fetchID) }
         var seenNames = Set<String>()
         queriedAddonNames = addons.compactMap {
-            seenNames.insert($0.manifest.name).inserted ? $0.manifest.name : nil
+            seenNames.insert($0.displayName).inserted ? $0.displayName : nil
         }
         // Every add-on asked, listed from the start (the picker's filter).
         addonNames = queriedAddonNames
@@ -251,16 +251,16 @@ final class StreamsViewModel: ObservableObject {
                         let streams = try await StremioAPI.streams(addon: addon, type: meta.type, id: fetchID, timeout: Self.streamTimeout)
                         let entries = streams
                             .filter(\.isPlayable)
-                            .map { StreamEntry(addonName: addon.manifest.name, stream: $0) }
-                        return (addon.manifest.name, entries, nil)
+                            .map { StreamEntry(addonName: addon.displayName, stream: $0) }
+                        return (addon.displayName, entries, nil)
                     } catch {
                         // Request failed (timeout / HTTP error / unreachable) —
                         // record the SPECIFIC reason so the UI can say what's
                         // wrong instead of a generic "didn't respond".
                         NSLog("[CueSources] %@ stream request failed: %@",
-                              addon.manifest.name, String(describing: error))
-                        AppProbe.warn("sources", "\(addon.manifest.name) — \(error)")
-                        return (addon.manifest.name, [], (addon.manifest.name, Self.shortReason(for: error)))
+                              addon.displayName, String(describing: error))
+                        AppProbe.warn("sources", "\(addon.displayName) — \(error)")
+                        return (addon.displayName, [], (addon.displayName, Self.shortReason(for: error)))
                     }
                 }
             }

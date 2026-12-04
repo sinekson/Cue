@@ -1275,6 +1275,9 @@ final class NuvioSyncManager: ObservableObject {
         setSeeded("addons", profile: profile)
     }
 
+    /// Each add-on pull's number: only the latest started applies.
+    private var addonPullSeq = 0
+
     private func pullAddons(profile: Int) async throws {
         guard let userID = account.currentUserID else {
             // Signed in far enough to hold a token but the JWT never yielded a
@@ -1284,13 +1287,30 @@ final class NuvioSyncManager: ObservableObject {
         }
         // PostgREST select, filtered to our rows for THIS profile — via
         // `addonPID`, so a "use primary add-ons" profile reads profile 1's rows.
-        let path = "/rest/v1/addons?user_id=eq.\(userID)&profile_id=eq.\(addonPID(for: profile))&select=url,sort_order,enabled,name"
+        // Ordered by the server, so rows sharing a sort_order (the website
+        // may leave ties after an add or remove) come back the same way each
+        // time instead of in whatever order the table holds them.
+        let path = "/rest/v1/addons?user_id=eq.\(userID)&profile_id=eq.\(addonPID(for: profile))&select=url,sort_order,enabled,name&order=sort_order.asc"
+        addonPullSeq += 1
+        let seq = addonPullSeq
         let data = try await authedGet(path)
         let rows = try JSONDecoder().decode([SupabaseAddon].self, from: data)
         // The response is for `profile`; refuse to apply it under another one.
         try ensureProfile(profile)
+        // A later pull started while this one was in flight (Settings'
+        // refresh beside a full sync): its snapshot is newer. Applied after
+        // it, this one put back the order (or an add-on) the website had just
+        // changed, and the next push sent that up.
+        guard seq == addonPullSeq else {
+            NSLog("[NuvioAddonSync] pullAddons: dropped an older snapshot, a newer pull is in flight")
+            return
+        }
         let localEditPending = isDirty("addons", profile: profile)
-        let orderedAddons = rows.sorted { $0.sortOrder < $1.sortOrder }.map {
+        // Ties keep the server's order (a stable sort).
+        let orderedAddons = rows.enumerated().sorted {
+            $0.element.sortOrder == $1.element.sortOrder ? $0.offset < $1.offset
+                : $0.element.sortOrder < $1.element.sortOrder
+        }.map(\.element).map {
             AddonManager.RemoteAddonState(
                 manifestURL: $0.url,
                 enabled: $0.enabled,

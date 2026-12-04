@@ -345,8 +345,11 @@ final class AddonManager: ObservableObject {
             // Same rule as the refresh: an empty manifest is not a resolution.
             guard let manifest = entry.manifest, !manifest.isPlaceholder,
                   let index = addons.firstIndex(where: { $0.manifestURL == entry.url }) else { continue }
+            // The live entry's enabled state and name: a pull may have
+            // changed either while the manifests were fetched.
             addons[index] = InstalledAddon(
-                manifestURL: entry.url, manifest: manifest, enabled: entry.enabled
+                manifestURL: entry.url, manifest: manifest, enabled: addons[index].enabled,
+                customName: addons[index].customName
             )
             resolvedAny = true
         }
@@ -565,13 +568,21 @@ final class AddonManager: ObservableObject {
                 return (addon, false)
             }
             // Preserve the user's enable/disable choice across a refresh.
-            return (InstalledAddon(manifestURL: addon.manifestURL, manifest: manifest, enabled: addon.enabled), true)
+            return (InstalledAddon(manifestURL: addon.manifestURL, manifest: manifest, enabled: addon.enabled,
+                                   customName: addon.customName), true)
         }
         // Bail if the installed set changed while we were fetching (e.g. the
         // user added/removed an addon), so we don't clobber their edit.
         let failed = refreshed.filter { !$0.1 }.count
         guard addons.map(\.manifestURL) == current.map(\.manifestURL) else { return failed }
-        addons = refreshed.map { $0.0 }
+        // The live entries' enabled state and name (a pull may have renamed
+        // one while the manifests were fetched); only the manifest is new.
+        // Rebuilt without the name, the account's name was lost here and the
+        // next push sent the manifest's back up.
+        addons = zip(addons, refreshed).map { live, fresh in
+            InstalledAddon(manifestURL: live.manifestURL, manifest: fresh.0.manifest,
+                           enabled: live.enabled, customName: live.customName)
+        }
         save()
         // Only a sweep that actually reached an add-on counts as "done for the
         // hour". Stamping it after a sweep where every fetch failed burned the
