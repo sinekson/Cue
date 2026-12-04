@@ -1420,17 +1420,26 @@ final class ContinueWatching: ObservableObject {
         let wanted = missing.filter { !asked.contains($0.id) }
         guard !wanted.isEmpty, let addons else { return }
         asked.formUnion(wanted.map(\.id))
+        // Every one asked for, 40 at a time (only the first 40 were, the
+        // rest marked asked and left until the hourly pass), the list made
+        // again after each batch so cards come as their lists do.
         Task { [weak self] in
-            await withTaskGroup(of: Void.self) { group in
-                for show in wanted.prefix(40) {
-                    group.addTask { @MainActor in
-                        _ = await SeriesEpisodes.fullMeta(for: MetaItem(id: show.id, type: show.type, name: ""),
-                                                          addonManager: addons,
-                                                          revalidateAfter: revalidate ? 3600 : nil)
+            var start = 0
+            while start < wanted.count {
+                let batch = wanted[start..<min(start + 40, wanted.count)]
+                start += batch.count
+                await withTaskGroup(of: Void.self) { group in
+                    for show in batch {
+                        group.addTask { @MainActor in
+                            _ = await SeriesEpisodes.fullMeta(for: MetaItem(id: show.id, type: show.type, name: ""),
+                                                              addonManager: addons,
+                                                              revalidateAfter: revalidate ? 3600 : nil)
+                        }
                     }
                 }
+                guard let self else { return }
+                self.refresh(revalidate ? "hourly" : "lists")
             }
-            self?.refresh(revalidate ? "hourly" : "lists")
         }
     }
 
