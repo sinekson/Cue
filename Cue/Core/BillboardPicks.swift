@@ -88,7 +88,8 @@ enum BillboardPicks {
         /// Series you follow: in Continue Watching, watched or saved — most
         /// recent first.
         let following: [MetaItem]
-        /// Your last few titles, for "Because you watched".
+        /// Your last titles, for "Because you watched" (the day draws its
+        /// seeds from them, `becausePicks`).
         let recent: [MetaItem]
         /// Everything you've watched or started (by title id).
         let seen: Set<String>
@@ -170,7 +171,18 @@ enum BillboardPicks {
     static let count = 10
     static let newCap = 4
     static let becauseCap = 4
-    static let seedCount = 3
+    /// "Because you watched": the latest title and two more of the last
+    /// eight, the day choosing; each seed's TMDB's first ten, two of them
+    /// by your taste and the day's chance (the rows' 65 / 35).
+    static let seedCount = 8
+    static let seedsUsed = 3
+    static let recommendationsRead = 10
+    /// Trending: the day draws from TMDB's first twenty.
+    static let trendingRead = 20
+    /// A title on the billboard's first pages rests this many days after;
+    /// news (a new episode or season) never rests.
+    static let restDays = 4
+    static let restedPages = 5
     /// "New" means aired within this long.
     static let newWindow: TimeInterval = 10 * 24 * 60 * 60
     /// Shows checked for a new episode (a request each).
@@ -229,20 +241,33 @@ enum BillboardPicks {
             return cached
         }
 
+        var shown = await loadShown()
+        let restSince = CueRows.dayKey(Date().addingTimeInterval(-Double(restDays) * 86_400))
+        let resting = Set(shown.filter { $0.value < today && $0.value >= restSince }.keys)
+
         var picks: [BillboardPick] = []
         // Not for Me: never on the billboard.
         var used = notForMe
-        func add(_ pick: BillboardPick) {
-            guard pick.item.background != nil, used.insert(pick.id).inserted else { return }
+        func add(_ pick: BillboardPick, rests: Bool = true) {
+            guard pick.item.background != nil, !(rests && resting.contains(pick.id)),
+                  used.insert(pick.id).inserted else { return }
             picks.append(BillboardPick(item: withLogo(pick.item), reason: pick.reason))
         }
 
+        // The rows build's taste, when it has made one (never built here:
+        // the launch waits on the picks).
+        let model: CueRows.Model? = tmdb ? await MainActor.run { CueRows.latestModel } : nil
+        // Passed over (rows' and the billboard's own): a little further back.
+        let passes = await MainActor.run { CueRows.Memory.shared.snapshot() }
         async let newItems = newForYou(history, addonManager: addonManager)
-        async let becauseItems: [BillboardPick] = tmdb ? becausePicks(history) : []
-        async let trendingItems: [BillboardPick] = tmdb ? trendingPicks(seen: history.seen) : []
+        async let becauseItems: [BillboardPick] = tmdb
+            ? becausePicks(history, model: model, passes: passes, day: today, resting: resting.union(notForMe)) : []
+        async let trendingItems: [BillboardPick] = tmdb
+            ? trendingPicks(seen: history.seen, passes: passes, day: today) : []
         let (newPicks, because, trending) = await (newItems, becauseItems, trendingItems)
 
-        for pick in newPicks { add(pick) }
+        let news = Set(newPicks.map(\.id))
+        for pick in newPicks { add(pick, rests: false) }
         // Alternating, so paging through varies.
         for index in 0..<max(because.count, trending.count) {
             if index < because.count { add(because[index]) }
@@ -267,11 +292,51 @@ enum BillboardPicks {
                                  reason: pick.reason)
         }
         savePicks(result, day: today, fingerprint: fingerprint)
+        // The first pages rest from tomorrow (the tabs and Today's Pick
+        // filter a few out: a page or two over).
+        for pick in result.prefix(restedPages) where !news.contains(pick.id) { shown[pick.id] = today }
+        saveShown(shown.filter { $0.value >= restSince })
         return result
     }
 
-    private static func becausePicks(_ history: History) async -> [BillboardPick] {
-        let seeds = history.recent
+    // MARK: Rest
+
+    private static var shownURL: URL {
+        cacheURL.deletingLastPathComponent()
+            .appendingPathComponent(cacheURL.lastPathComponent.replacingOccurrences(of: "billboard-", with: "billboard-shown-"))
+    }
+
+    /// Title id: the last day it was on the billboard's first pages.
+    private static func loadShown() async -> [String: String] {
+        let url = shownURL
+        return await Task.detached(priority: .userInitiated) {
+            (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:]
+        }.value
+    }
+
+    private static func saveShown(_ shown: [String: String]) {
+        let url = shownURL
+        Task.detached(priority: .utility) {
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
+                                                     withIntermediateDirectories: true)
+            if let data = try? JSONEncoder().encode(shown) { try? data.write(to: url, options: .atomic) }
+        }
+    }
+
+    // MARK: Sources
+
+    /// The latest title always, then the day's draw of the rest.
+    private static func becauseSeeds(_ recent: [MetaItem], day: String) -> [MetaItem] {
+        guard let latest = recent.first else { return [] }
+        let others = recent.dropFirst().sorted {
+            CueRows.jitter(day, "billboard.seed", $0.id) < CueRows.jitter(day, "billboard.seed", $1.id)
+        }
+        return [latest] + others.prefix(seedsUsed - 1)
+    }
+
+    private static func becausePicks(_ history: History, model: CueRows.Model?, passes: CueRows.Passes, day: String,
+                                     resting: Set<String>) async -> [BillboardPick] {
+        let seeds = becauseSeeds(history.recent, day: day)
         let seen = history.seen
         let perSeed = await withTaskGroup(of: (Int, [BillboardPick]).self) { group in
             for (index, seed) in seeds.enumerated() {
@@ -279,10 +344,42 @@ enum BillboardPicks {
                     // Watched rows synced from elsewhere can carry only the id
                     // as their name: ask TMDB, or leave this seed out.
                     guard let name = await displayName(of: seed) else { return (index, []) }
-                    let recommended = await TMDBService.recommendations(imdbID: seed.id, type: seed.type)
-                    let items = recommended.filter { !seen.contains($0.id) && $0.background != nil }
+                    let recommended = await TMDBService.recommendations(imdbID: seed.id, type: seed.type,
+                                                                        limit: recommendationsRead)
+                    let candidates = recommended.filter {
+                        !seen.contains($0.id) && !resting.contains($0.id) && $0.background != nil
+                    }
+                    // Fit by the rows' taste (TMDB's traits, 30 days on
+                    // disk), against the best here; TMDB's order without one.
+                    var fits: [String: Double] = [:]
+                    if let model {
+                        fits = await withTaskGroup(of: (String, Double).self) { traits in
+                            for item in candidates {
+                                traits.addTask {
+                                    guard let found = await TMDBService.cueTraits(imdbID: item.id, type: item.type)
+                                    else { return (item.id, 0) }
+                                    let title = CueRows.Title(item: item, tmdbID: found.tmdbID,
+                                                              isMovie: found.isMovie, traits: found.traits)
+                                    return (item.id, model.affinity(title))
+                                }
+                            }
+                            var all: [String: Double] = [:]
+                            for await (id, fit) in traits { all[id] = fit }
+                            return all
+                        }
+                    }
+                    let best = max(fits.values.max() ?? 0, 0.0001)
+                    func score(_ index: Int, _ item: MetaItem) -> Double {
+                        let fit = model == nil
+                            ? 1 - Double(index) / Double(max(candidates.count, 1))
+                            : (fits[item.id] ?? 0) / best
+                        return 0.65 * fit + 0.35 * CueRows.jitter(day, "billboard.because", item.id)
+                            - passes.rotation(item.id)
+                    }
+                    let items = candidates.enumerated()
+                        .sorted { score($0.offset, $0.element) > score($1.offset, $1.element) }
                         .prefix(2)
-                        .map { BillboardPick(item: $0, reason: .because(title: name)) }
+                        .map { BillboardPick(item: $0.element, reason: .because(title: name)) }
                     return (index, Array(items))
                 }
             }
@@ -299,11 +396,18 @@ enum BillboardPicks {
         return out
     }
 
-    private static func trendingPicks(seen: Set<String>) async -> [BillboardPick] {
-        await TMDBService.trending().enumerated().compactMap { index, item in
+    /// TMDB's first twenty, in the day's order: the higher a little more
+    /// often first.
+    private static func trendingPicks(seen: Set<String>, passes: CueRows.Passes, day: String) async -> [BillboardPick] {
+        let ranked = await TMDBService.trending(limit: trendingRead).enumerated().compactMap { index, item in
             seen.contains(item.id) ? nil
-                : BillboardPick(item: item, reason: .trending(rank: index + 1))
+                : (index, BillboardPick(item: item, reason: .trending(rank: index + 1)))
         }
+        func score(_ entry: (Int, BillboardPick)) -> Double {
+            CueRows.jitter(day, "billboard.trending", entry.1.id) * (1 - Double(entry.0) / Double(trendingRead * 2))
+                - passes.rotation(entry.1.id)
+        }
+        return ranked.sorted { score($0) > score($1) }.map(\.1)
     }
 
     /// Cue's own rows: each pick's logo TMDB's, as the rows' (MetaHub's
@@ -2773,6 +2877,20 @@ extension CueRows {
             } else if let furthest = current?.furthest, index > furthest {
                 current?.furthest = index
             }
+            dwellTask?.cancel()
+            let id = item.id
+            dwellTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(Self.dwell))
+                guard !Task.isCancelled, let self else { return }
+                self.mark(id)
+            }
+        }
+
+        /// The billboard card focused on a title by you (Left/Right, coming
+        /// in), not its own paging: a rest there is a pass as in a row.
+        func billboardFocused(_ item: MetaItem) {
+            load()
+            finishRow()
             dwellTask?.cancel()
             let id = item.id
             dwellTask = Task { [weak self] in

@@ -781,6 +781,17 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   peeking above it the same gap away (~265 pt; Details' card above the
   episodes less, their season buttons and map above the cards). Row names 34 pt
   semibold, a little low in their line, near their cards.
+- **Billboard's picks** (`BillboardPicks.make`, 2026-12-04: the same
+  titles stood for weeks): new episodes and seasons of your shows first,
+  then Because You Watched and Trending taking turns, the rows'
+  highlights filling in. Because You Watched: your latest title and two
+  more of the last eight by the day, from each TMDB's first ten, two by
+  the rows' taste and the day's chance (65 / 35; TMDB's order before the
+  rows' taste is made); Trending: TMDB's first twenty in the day's order.
+  A title on the first five pages rests 4 days after (news never). Passes
+  as the rows' (rotation only, the same record): 1.5 s on a page you
+  moved to, not opened, moves it back a little; its own paging isn't
+  looking.
 - **Billboard** (Details shares it): the cards' badges in their words
   and symbols, no plates (the text is on the shade; outlined chips read as
   stickers): one line under the logo, the status ("✓ Ended 2019"), one
