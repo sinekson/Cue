@@ -28,6 +28,8 @@ import UIKit
     var moved: () -> Void = {}
     /// A seek is on its way (the player's resume floor goes).
     var committed: () -> Void = {}
+    /// Scrubbing ended or committed.
+    var ended: () -> Void = {}
 
     /// How long the overlay stays after a press.
     private static let overlaySeconds: TimeInterval = 3
@@ -124,6 +126,10 @@ import UIKit
         if let scan { return .scan(forward: scan.direction > 0, level: scan.level) }
         if stepDirection != 0, target != nil { return .step(forward: stepDirection > 0) }
         return media?.isPaused == true && landing == nil ? .paused : nil
+    }
+
+    var scanVelocity: Double {
+        scan.map { $0.direction * Self.scanSpeeds[$0.level] } ?? 0
     }
 
     /// Select, Play, Left and Right on the bar; false: not the bar's.
@@ -293,6 +299,7 @@ import UIKit
         stepDirection = 0
         stopRun()
         overlay.setPreview(nil)
+        ended()
     }
 
     /// Slow stays exact; the gain grows evenly with the speed, so no point in the swipe jumps.

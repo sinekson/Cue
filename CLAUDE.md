@@ -1851,8 +1851,7 @@ as its show info was read (45 s of dropped frames after a launch).
   has no memory option, the software path (AV1, VC-1, MPEG-2, interlaced
   H.264: rare) keeps the engine's tvOS default, memory; a kill's leftovers
   go at launch, `PlayerTempSweep`), so seeks and
-  stills inside it use no network; `loadPreview` asks
-  the engine first, its own connection only for what it doesn't hold);
+  stills inside it use no network; `loadPreview` uses a two-lane pipeline (resident disk frames and session-cached stills answer immediately while off-disk misses run on a cancellable lane, distant ladder stand-ins show immediately without blocking off-disk refinement, `FrameExtractor` prewarms early on detached/off-disk scrubs when buffer allows, moving remote keyframes fetch at 320 px and exact rest frames at 480 px, scans sample ahead of velocity every 0.45 s, and a 160-entry JPEG `StillCache` preserves fetched frames past idle teardown and clears on memory warning));
   the bar shows every span on disk in the dimmer white wherever the fill isn't (`residentRanges`: islands left by a seek stay; what's behind shows when the fill pulls back in a scrub); in the scan or paused scrubbing the scrub's span is only a thin line where it began and one at the marker (the span in that white took its meaning; two levels: a third wouldn't read on the bar). A press while playing doesn't detach: line, fill, time and preview glide as one on the move spring, as Apple's. Paused, with the bar focused: a swipe
   is fine control: slow, about 45 s across the pad whatever the length, the
   gain growing evenly with the speed up to 3 min across, with a glide;

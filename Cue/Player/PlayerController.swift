@@ -121,15 +121,31 @@ final class PlayerController: UIViewController, UIGestureRecognizerDelegate {
     /// A swipe only opens something when it's clearly up or down; the rest scrubs.
     static let verticalSwipeRatio: CGFloat = 2
     static let stillWidth = 480
+    static let movingStillWidth = 320
     /// Past what's on disk, a still waits for the target to stop.
-    static let stillSettleSeconds: TimeInterval = 0.3
+    static let stillSettleSeconds: TimeInterval = 0.15
     static let stillRestSeconds: TimeInterval = 0.25
+    static let scanFetchInterval: TimeInterval = 0.45
+    static let scanLeadSeconds: TimeInterval = 0.4
 
     var panVertical = false
-    var previewBusy = false
+    var localPreviewBusy = false
+    var localPreviewID = 0
+    var localPreviewTask: Task<Void, Never>?
+    var remoteStillTask: Task<Void, Never>?
+    var remoteStillID = 0
+    var remoteStillTarget: Double?
+    var remoteStillExact = false
+    var remoteScanDirection: Double = 0
+    var lastScanFetchAt = Date.distantPast
     /// Stills for what the engine doesn't hold: its own connection to the link,
     /// made at the first such scrub.
     var stills: FrameExtractor?
+    var prewarmTask: Task<Void, Never>?
+    var prewarmID = 0
+    var lastPrewarmAt = Date.distantPast
+    var shownPreviewAt: Double?
+    let stillCache = StillCache()
     var restWait: Task<Void, Never>?
     var exactWanted = false
     var exactStale: OSAllocatedUnfairLock<Bool>?
@@ -266,6 +282,7 @@ final class PlayerController: UIViewController, UIGestureRecognizerDelegate {
             self?.loadPreview()
         }
         transport.committed = { [weak self] in self?.resumeFloor = 0 }
+        transport.ended = { [weak self] in self?.cancelPreview() }
 
         let back = UITapGestureRecognizer(target: self, action: #selector(backPressed))
         back.allowedPressTypes = [NSNumber(value: UIPress.PressType.menu.rawValue)]
