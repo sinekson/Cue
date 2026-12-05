@@ -570,6 +570,17 @@ final class PlaybackSettingsPage: UISettingsPage {
                                    detail: "In your language, whatever the audio."),
                 ],
                 selection: settings.subtitles.rawValue) { store.settings.subtitles = PlayerSettings.Subtitles(rawValue: $0) ?? .auto }),
+            .choice(.init(
+                id: "p.fileStyling", title: "File's Styling",
+                options: [
+                    SettingsOption(id: PlayerSettings.FileStyling.off.rawValue, label: "Off",
+                                   detail: "Your style for dialogue; ASS signs stay as drawn."),
+                    SettingsOption(id: PlayerSettings.FileStyling.ass.rawValue, label: "ASS Only",
+                                   detail: "ASS tracks use their fonts, colours and places; others use your style."),
+                    SettingsOption(id: PlayerSettings.FileStyling.all.rawValue, label: "All",
+                                   detail: "ASS as authored; SRT and WebVTT keep their colours and bold."),
+                ],
+                selection: settings.fileStyling.rawValue) { store.settings.fileStyling = PlayerSettings.FileStyling(rawValue: $0) ?? .off }),
             .link(.init(id: "p.subtitleStyle", title: "Style", value: styles.current.name) { [weak self] in
                 self?.host.present(SubtitleStyleScreen(), animated: true)
             }),

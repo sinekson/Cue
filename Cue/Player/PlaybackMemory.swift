@@ -53,11 +53,12 @@ enum PlaybackMemory {
 
     static func memory(for metaID: String) -> TitleMemory? { loadAll()[metaID] }
 
-    /// The file's own styling for this show's subtitles from `source`: what
-    /// was chosen for it, else the show's last choice, else off.
-    static func fileStyling(_ metaID: String, source: String?) -> Bool {
-        guard let memory = memory(for: metaID) else { return false }
-        return source.flatMap { memory.fileStyling?[$0] } ?? memory.fileStylingLast ?? false
+    /// The file's own styling picked in the player for this show's subtitles
+    /// from `source`: what was chosen for it, else the show's last choice,
+    /// else nil (follow Settings → Playback).
+    static func fileStyling(_ metaID: String, source: String?) -> Bool? {
+        guard let memory = memory(for: metaID) else { return nil }
+        return source.flatMap { memory.fileStyling?[$0] } ?? memory.fileStylingLast
     }
 
     static func setFileStyling(_ metaID: String, source: String?, _ on: Bool) {

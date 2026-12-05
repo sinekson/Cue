@@ -275,7 +275,7 @@ extension PlayerController {
         if let active, TrackChoice.pictureCodecs.contains(active.codec) {
             return "Not used by \(subtitleFormat(active.codec))"
         }
-        if let active, active.assHeader != nil, usesFileStyling(active) { return "The File's" }
+        if let active, isASSTrack(active), usesFileStyling(active) { return "The File's" }
         let name = SubtitleStyles.shared.current.name
         return active.map(usesFileStyling) == true ? "\(name), the file's colours" : name
     }
@@ -287,15 +287,21 @@ extension PlayerController {
         return entry.facts.group.map { "group:\($0)" }
     }
 
+    func isASSTrack(_ track: TrackInfo) -> Bool {
+        track.assHeader != nil || track.codec == "ass" || track.codec == "ssa"
+            || (engine?.activeSubtitleTrackIndex == track.id && engine?.sidecarASSHeader != nil)
+    }
+
     func usesFileStyling(_ track: TrackInfo) -> Bool {
         PlaybackMemory.fileStyling(meta.id, source: subtitleSource(track))
+            ?? settings.usesFileStyling(isASS: isASSTrack(track))
     }
 
     /// The Style menu's File's Styling row, for the track on.
     func fileStylingChoice() -> SubtitleStyleMenu.FileStyling? {
         guard let engine, let track = engine.subtitleTracks.first(where: { $0.id == engine.activeSubtitleTrackIndex }) else { return nil }
         let kind: SubtitleStyleMenu.FileStyling.Kind = TrackChoice.pictureCodecs.contains(track.codec) ? .picture
-            : track.assHeader != nil || engine.sidecarASSHeader != nil ? .ass : .text
+            : isASSTrack(track) ? .ass : .text
         return .init(kind: kind, on: usesFileStyling(track)) { [weak self] on in
             guard let self else { return }
             PlaybackMemory.setFileStyling(meta.id, source: subtitleSource(track), on)

@@ -9,6 +9,9 @@ struct PlayerSettings: Codable, Equatable {
     /// The title's own language (TMDB's) over `language`, where the link has it.
     var originalAudio: OriginalAudio = .off
     var subtitles: Subtitles = .auto
+    /// Global default for using a subtitle file's own styling (`Off`,
+    /// `ASS Only`, `All`); overridden per title by `PlaybackMemory.fileStyling`.
+    var fileStyling: FileStyling = .off
 
     enum OriginalAudio: String, Codable, CaseIterable {
         /// Anime: Japanese and in TMDB's Animation genre.
@@ -19,6 +22,13 @@ struct PlayerSettings: Codable, Equatable {
         /// Auto: full subtitles when the audio isn't `language`; when it is,
         /// only forced ones (signs, foreign lines).
         case auto, always, off
+    }
+
+    enum FileStyling: String, Codable, CaseIterable {
+        /// Off: Cue's style for dialogue while ASS signs render via libass.
+        /// ASS Only: full authored file styling for ASS tracks only.
+        /// All: ASS as authored, plus SRT and WebVTT colours and bold.
+        case off, ass, all
     }
 
     static let `default` = PlayerSettings()
@@ -44,7 +54,16 @@ struct PlayerSettings: Codable, Equatable {
         }
     }
 
-    private enum CodingKeys: String, CodingKey { case language, originalAudio, subtitles }
+    /// Whether the global File's Styling default applies to a track.
+    func usesFileStyling(isASS: Bool) -> Bool {
+        switch fileStyling {
+        case .off: false
+        case .ass: isASS
+        case .all: true
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey { case language, originalAudio, subtitles, fileStyling }
     /// Before one language: audio's became it, subtitles on became Always.
     private enum OldKeys: String, CodingKey { case preferredAudioLanguage, subtitlesOnByDefault }
 
@@ -59,6 +78,7 @@ struct PlayerSettings: Codable, Equatable {
         originalAudio = (try? c.decode(OriginalAudio.self, forKey: .originalAudio)) ?? d.originalAudio
         subtitles = (try? c.decode(Subtitles.self, forKey: .subtitles))
             ?? ((try? old.decode(Bool.self, forKey: .subtitlesOnByDefault)) == true ? .always : d.subtitles)
+        fileStyling = (try? c.decode(FileStyling.self, forKey: .fileStyling)) ?? d.fileStyling
     }
 
     /// The languages Settings offers: the common ones by name, and the one
