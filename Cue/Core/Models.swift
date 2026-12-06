@@ -477,6 +477,23 @@ struct MetaItem: Codable, Identifiable, Hashable {
         return "\(total)m"
     }
 
+    /// Total runtime in minutes (handles "109 min", "1h 49m", "2h", "49m"), or nil.
+    var runtimeMinutes: Double? {
+        guard let runtime else { return nil }
+        let lower = runtime.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !lower.isEmpty else { return nil }
+        if let hRange = lower.range(of: "h") {
+            let hours = Double(lower[..<hRange.lowerBound].filter(\.isNumber)) ?? 0
+            let tail = lower[hRange.upperBound...].trimmingCharacters(in: .whitespaces)
+            let mins = Double(tail.prefix { $0.isNumber }) ?? 0
+            let total = hours * 60 + mins
+            return total > 0 ? total : nil
+        }
+        let digits = lower.prefix { $0.isNumber }
+        guard let mins = Double(digits), mins > 0 else { return nil }
+        return mins
+    }
+
     var seasons: [Int] {
         let numbers = Set((videos ?? []).compactMap { $0.season }.filter { $0 >= 0 })
         return numbers.sorted()
@@ -815,17 +832,25 @@ struct Stream: Codable, Hashable {
     /// Torrentio/Comet/MediaFusion use for torrents the provider already has
     /// (instant play, no download wait).
     private static let cachedMarkerRegex = try? NSRegularExpression(
-        pattern: #"\b(rd|ad|pm|tb|dl|oc|pk|ed)\+"#, options: [.caseInsensitive]
+        pattern: #"\b(rd|ad|pm|tb|dl|oc|pk|ed|en)\+"#, options: [.caseInsensitive]
     )
 
     private static let uncachedRegex = try? NSRegularExpression(
-        pattern: #"\b(?:rd|ad|pm|tb|dl|oc|pk|torbox|debrid)\b[\s\-\]]*download|download\]|uncached|not cached"#,
+        pattern: #"\b(?:rd|ad|pm|tb|dl|oc|pk|torbox|debrid|easynews)\b[\s\-\]]*download|download\]|uncached|not cached"#,
         options: [.caseInsensitive]
     )
+
+    private static let cachedScalars: Set<UInt32> = [0x26A1, 0x2705, 0x1F7E2]
+    private static let uncachedScalars: Set<UInt32> = [0x23F3, 0x231B, 0x23EC, 0x274C, 0x1F534]
+
+    private static func hasScalar(_ raw: String, in set: Set<UInt32>) -> Bool {
+        raw.unicodeScalars.contains { set.contains($0.value) }
+    }
+
     private func isUncachedMarked(_ lower: String) -> Bool {
         if lower.contains("uncached") { return true }
         let raw = "\(name ?? "") \(title ?? "") \(description ?? "")"
-        if raw.contains("⏳") || raw.contains("⌛") || raw.contains("⏬") { return true }
+        if Self.hasScalar(raw, in: Self.uncachedScalars) { return true }
         guard let regex = Self.uncachedRegex else { return false }
         return regex.firstMatch(in: lower, range: NSRange(lower.startIndex..., in: lower)) != nil
     }
@@ -834,8 +859,8 @@ struct Stream: Codable, Hashable {
     func statedCached(in raw: String) -> Bool? {
         let lower = raw.lowercased()
         if isUncachedMarked(lower) { return false }
-        // Positive cached markers used across the common addons.
-        if raw.contains("⚡") || raw.contains("✅") { return true }
+        // Positive cached markers matched by Unicode scalar so variation selectors (⚡️) never miss.
+        if Self.hasScalar(raw, in: Self.cachedScalars) { return true }
         if lower.contains("cached") || lower.contains("instant") { return true }
         if let regex = Self.cachedMarkerRegex,   // "[RD+]" / "[PM+]" style tags
            regex.firstMatch(in: raw, range: NSRange(raw.startIndex..., in: raw)) != nil { return true }
@@ -895,12 +920,12 @@ struct Stream: Codable, Hashable {
     /// pattern on every call, which was a real per-row cost on long source
     /// lists.
     private static let sizeRegex = try? NSRegularExpression(
-        pattern: #"(\d+(?:\.\d+)?)\s*(GB|GiB|MB|MiB)"#, options: [.caseInsensitive]
+        pattern: #"(\d+(?:\.\d+)?)\s*(?:/\s*\d+(?:\.\d+)?\s*)?(TB|GB|GiB|MB|MiB)(?![a-z])"#, options: [.caseInsensitive]
     )
 
     /// File size, e.g. "55.3 GB". Prefers the addon's exact byte count
     /// (behaviorHints.videoSize — Torrentio and friends set it), otherwise
-    /// parses the "💾 55.3 GB"-style text most stream addons embed.
+    /// parses the "💾 55.3 GB"-style text (and takes the file size in "14.8 / 181 GB").
     /// NOTE: string/regex work — read it via StreamEntry's precomputed copy in
     /// row bodies, never directly per render.
     var fileSizeLabel: String? {
@@ -919,11 +944,10 @@ struct Stream: Codable, Hashable {
                 in: haystack, options: [],
                 range: NSRange(haystack.startIndex..., in: haystack)
               ),
-              let range = Range(match.range, in: haystack) else { return nil }
-        let matched = haystack[range]
-        let unit = matched.lowercased().contains("m") ? "MB" : "GB"
-        let number = matched.trimmingCharacters(in: CharacterSet(charactersIn: " GgBbIiMm"))
-        return "\(number) \(unit)"
+              let numberRange = Range(match.range(at: 1), in: haystack),
+              let unitRange = Range(match.range(at: 2), in: haystack) else { return nil }
+        let unit = haystack[unitRange].lowercased().hasPrefix("m") ? "MB" : "GB"
+        return "\(haystack[numberRange]) \(unit)"
     }
 
     /// Numeric file size in bytes for sorting/ranking sources (the high-GB vs
@@ -1087,27 +1111,43 @@ struct StreamFacts: Hashable {
     let origin: [String]
     /// The release group alone, when known (a file's subtitles go with it).
     let group: String?
-    /// With AIOStreams, the add-on behind the link: the template's last line starts with it.
+    /// With AIOStreams, the add-on behind the link when reliably known.
     let gatheredFrom: String?
+    /// Numeric formatter score when present (e.g. "95 · ..." or "Score: 95").
+    let score: String?
+    /// Cleaned headline from `stream.name` when `quality` is absent.
+    let fallbackHeadline: String?
+    /// Short summary line from `title`/`description`/`filename` when specs are empty.
+    let fallbackSummary: String?
 
     init(_ stream: Stream) {
-        let text = Self.plain("\(stream.name ?? "") \(stream.title ?? "") \(stream.description ?? "")")
+        let rawText = "\(stream.name ?? "")\n\(stream.title ?? "")\n\(stream.description ?? "")"
+        let text = Self.plain(rawText)
         let file = Self.plain(stream.behaviorHints?.filename ?? "")
-        let all = text + " " + file
+        let binge = Self.plain((stream.behaviorHints?.bingeGroup ?? "").replacingOccurrences(of: "|", with: " "))
+        let all = text + " " + file + " " + binge
+
         resolution = Self.first(Self.resolutions, in: all)
         quality = Self.first(Self.qualities, in: all)
         size = Self.size(of: stream, in: text)
         bitrate = Self.bitrate(in: text)
-        language = Self.language(in: text)
-        cached = stream.statedCached(in: text)
-        video = Self.video(in: all)
-        audio = Self.audio(in: all)
+        language = Self.language(text: text, raw: rawText, file: file, all: all)
+        cached = stream.statedCached(in: rawText)
+        let resolvedVideo = Self.video(in: all)
+        let resolvedAudio = Self.audio(in: all)
+        video = resolvedVideo
+        audio = resolvedAudio
         let editions = Self.editions.filter { Self.matches($0.0, all) }.map(\.1)
         group = Self.group(of: stream, file: file)
         origin = [group].compactMap { $0 } + editions
-        let lastLine = (stream.description ?? "").components(separatedBy: .newlines).last { !$0.isEmpty }
-        let lastParts = (lastLine ?? "").components(separatedBy: "·")
-        gatheredFrom = lastLine == nil ? nil : lastParts[0].trimmingCharacters(in: .whitespaces)
+        gatheredFrom = Self.gatheredAddon(from: stream, text: text, binge: binge)
+        score = Self.parseScore(displayName: stream.displayName, plainText: text)
+        fallbackHeadline = Self.cleanHeadline(from: stream.displayName, quality: quality)
+        if resolvedVideo == nil && resolvedAudio == nil && language == nil {
+            fallbackSummary = Self.cleanSummary(for: stream, file: stream.behaviorHints?.filename ?? "")
+        } else {
+            fallbackSummary = nil
+        }
     }
 
     private static let smallCaps: [Character: Character] = [
@@ -1130,16 +1170,23 @@ struct StreamFacts: Hashable {
         words.map { (regex("(?<![a-z0-9])(?:\($0.0))(?![a-z])"), $0.1) }
     }
 
+    /// Boundary on both sides for exact tokens (including trailing "+" or digits).
+    private static func exactTable(_ words: [(String, String)]) -> [(NSRegularExpression?, String)] {
+        words.map { (regex("(?<![a-z0-9])(?:\($0.0))(?![a-z0-9])"), $0.1) }
+    }
+
     private static let resolutions = table([
         ("2160p|4k|uhd", "4K"), ("1440p", "1440p"), ("1080p|fhd", "1080p"),
-        ("720p", "720p"), ("576p", "576p"), ("480p", "480p")
+        ("720p", "720p"), ("576p", "576p"), ("480p|sd", "480p")
     ])
     private static let qualities = table([
-        ("remux", "Bluray Remux"), ("blu-?ray|bdrip|brrip", "Bluray"), ("web-?dl", "Web-dl"), ("web-?rip", "Webrip"),
-        ("web", "Web"), ("hdtv", "HDTV"), ("dvd(?:rip)?", "DVD"), ("hd-?cam|cam(?:rip)?|telesync|hd-?ts", "Cam")
+        ("remux", "Bluray Remux"), ("uhd[ .-]?blu-?ray|blu-?ray|bdrip|brrip|bdmux", "Bluray"),
+        ("web-?dl|webdl", "Web-dl"), ("web-?rip|webrip", "Webrip"), ("web", "Web"),
+        ("hdtv|pdtv|dsr", "HDTV"), ("dvd(?:rip)?", "DVD"), ("hd-?cam|cam(?:rip)?|telesync|hd-?ts|tc|telecine", "Cam")
     ])
     private static let pictures = table([
-        ("dv|dovi|dolby[ .]?vision", "DV"), ("hdr10\\+|hdr10plus", "HDR10+"), ("hdr(?:10)?", "HDR")
+        ("dv|dovi|dolby[ .]?vision", "DV"), ("hdr10\\+|hdr10plus|hdr[ .-]?10\\+", "HDR10+"),
+        ("hdr(?:10)?", "HDR"), ("hlg", "HLG")
     ])
     private static let codecs = table([
         ("hevc|x\\.?265|h\\.?265", "HEVC"), ("av1", "AV1"), ("vp9", "VP9"), ("avc|x\\.?264|h\\.?264", "AVC")
@@ -1151,22 +1198,86 @@ struct StreamFacts: Hashable {
         ("swedish", "Swedish"), ("norwegian", "Norwegian"), ("danish", "Danish"), ("finnish", "Finnish"),
         ("greek", "Greek"), ("hungarian", "Hungarian"), ("romanian", "Romanian"), ("arabic", "Arabic"),
         ("hindi", "Hindi"), ("tamil", "Tamil"), ("telugu", "Telugu"), ("japanese", "Japanese"), ("korean", "Korean"),
-        ("chinese", "Chinese"), ("thai", "Thai"), ("vietnamese", "Vietnamese")
+        ("chinese", "Chinese"), ("thai", "Thai"), ("vietnamese", "Vietnamese"), ("hebrew", "Hebrew"),
+        ("indonesian", "Indonesian")
     ])
+    private static let flagLanguages: [(String, String)] = [
+        ("🇺🇸", "English"), ("🇬🇧", "English"), ("🇦🇺", "English"), ("🇨🇦", "English"),
+        ("🇩🇪", "German"), ("🇦🇹", "German"), ("🇨🇭", "German"),
+        ("🇫🇷", "French"), ("🇪🇸", "Spanish"),
+        ("🇲🇽", "Latino"), ("🇦🇷", "Latino"), ("🇨🇴", "Latino"), ("🇨🇱", "Latino"), ("🇵🇪", "Latino"),
+        ("🇮🇹", "Italian"), ("🇵🇹", "Portuguese"), ("🇧🇷", "Portuguese"),
+        ("🇳🇱", "Dutch"), ("🇧🇪", "Dutch"),
+        ("🇷🇺", "Russian"), ("🇺🇦", "Ukrainian"), ("🇵🇱", "Polish"),
+        ("🇨🇿", "Czech"), ("🇸🇰", "Czech"), ("🇹🇷", "Turkish"),
+        ("🇸🇪", "Swedish"), ("🇳🇴", "Norwegian"), ("🇩🇰", "Danish"), ("🇫🇮", "Finnish"),
+        ("🇬🇷", "Greek"), ("🇭🇺", "Hungarian"), ("🇷🇴", "Romanian"),
+        ("🇸🇦", "Arabic"), ("🇦🇪", "Arabic"), ("🇪🇬", "Arabic"),
+        ("🇮🇳", "Hindi"), ("🇯🇵", "Japanese"), ("🇰🇷", "Korean"),
+        ("🇨🇳", "Chinese"), ("🇹🇼", "Chinese"), ("🇭🇰", "Chinese"),
+        ("🇹🇭", "Thai"), ("🇻🇳", "Vietnamese"), ("🇮🇱", "Hebrew"), ("🇮🇩", "Indonesian")
+    ]
+    private static let isoLanguages = exactTable([
+        ("eng", "English"), ("ger|deu", "German"), ("fre|fra", "French"), ("spa|esp", "Spanish"),
+        ("ita", "Italian"), ("por", "Portuguese"), ("dut|nld", "Dutch"), ("rus", "Russian"),
+        ("ukr", "Ukrainian"), ("pol", "Polish"), ("cze|ces", "Czech"), ("tur", "Turkish"),
+        ("swe", "Swedish"), ("nor", "Norwegian"), ("dan", "Danish"), ("fin", "Finnish"),
+        ("gre|ell", "Greek"), ("hun", "Hungarian"), ("rum|ron", "Romanian"), ("ara", "Arabic"),
+        ("hin", "Hindi"), ("jpn|jap", "Japanese"), ("kor", "Korean"), ("chi|zho", "Chinese"),
+        ("tha", "Thai"), ("vie", "Vietnamese"), ("heb", "Hebrew"), ("ind", "Indonesian")
+    ])
+    private static let iso2DelimiterRegex = try? NSRegularExpression(
+        pattern: #"(?:^|[\s·|,/\[\]()✓🌐🗣💬])(EN|DE|FR|ES|IT|PT|NL|RU|UK|PL|CS|TR|SV|NO|DA|FI|EL|HU|RO|AR|HI|JA|JP|KO|ZH|TH|VI|HE|ID)(?=$|[\s·|,/\[\]()])"#,
+        options: []
+    )
+    private static let iso2Map: [String: String] = [
+        "EN": "English", "DE": "German", "FR": "French", "ES": "Spanish",
+        "IT": "Italian", "PT": "Portuguese", "NL": "Dutch", "RU": "Russian",
+        "UK": "Ukrainian", "PL": "Polish", "CS": "Czech", "TR": "Turkish",
+        "SV": "Swedish", "NO": "Norwegian", "DA": "Danish", "FI": "Finnish",
+        "EL": "Greek", "HU": "Hungarian", "RO": "Romanian", "AR": "Arabic",
+        "HI": "Hindi", "JA": "Japanese", "JP": "Japanese", "KO": "Korean",
+        "ZH": "Chinese", "TH": "Thai", "VI": "Vietnamese", "HE": "Hebrew", "ID": "Indonesian"
+    ]
+    private static let multiLanguageRegex = regex(#"(?<![a-z0-9])multi(?![a-z0-9])"#)
+    private static let dualAudioRegex = regex(#"(?<![a-z0-9])dual(?:[ .-]?audio)?(?![a-z0-9])"#)
+    private static let tenBit = regex(#"(?<![a-z0-9])10-?bit(?![a-z0-9])"#)
     private static let audios = table([
-        ("truehd", "TrueHD"), ("dts[:.\\- ]?x", "DTS:X"), ("dts-?hd[ .-]?ma", "DTS-HD MA"), ("dts-?hd", "DTS-HD"),
-        ("dd\\+|ddp|e-?ac-?3", "DD+"), ("dts", "DTS"), ("dd|ac-?3", "DD"), ("flac", "FLAC"), ("aac", "AAC"), ("opus", "Opus")
+        ("truehd|mlp", "TrueHD"), ("dts[:.\\- ]?x", "DTS:X"), ("dts-?hd[ .-]?ma", "DTS-HD MA"), ("dts-?hd", "DTS-HD"),
+        ("e[ .-]?ac[ .-]?3|eac3|dd\\+|ddp", "DD+"), ("dts", "DTS"), ("ac[ .-]?3|ac3|dd", "DD"),
+        ("lpcm|pcm", "PCM"), ("flac", "FLAC"), ("aac", "AAC"), ("opus", "Opus"), ("mp3", "MP3")
     ])
     private static let editions = table([
         ("extended", "Extended"), ("director'?s?[ .]?cut", "Director's Cut"), ("theatrical", "Theatrical"),
         ("unrated", "Unrated"), ("uncut", "Uncut"), ("imax", "IMAX"), ("remaster(?:ed)?", "Remastered"),
         ("criterion", "Criterion")
     ])
+    private static let knownAddons = exactTable([
+        ("torrentio", "Torrentio"), ("mediafusion", "MediaFusion"), ("comet", "Comet"),
+        ("jackettio", "Jackettio"), ("knightcrawler", "KnightCrawler"), ("stremthru", "StremThru"),
+        ("torbox", "TorBox"), ("zilean", "Zilean"), ("debridio", "Debridio"),
+        ("easynews\\+", "Easynews+"), ("easynews", "Easynews"), ("streamfusion", "StreamFusion"),
+        ("orion", "Orion"), ("annatar", "Annatar"), ("webstreamr", "WebStreamr"),
+        ("sootio", "Sootio"), ("peerflix", "Peerflix"), ("thepiratebay\\+", "ThePirateBay+"),
+        ("tpb\\+", "TPB+"), ("seadex", "SeaDex"), ("cometorz", "ComeTorz"), ("torz", "Torz"),
+        ("animetosho", "AnimeTosho"), ("subsplease", "SubsPlease"), ("erai-?raws", "Erai-Raws"),
+        ("nyaa", "Nyaa"), ("knaben", "Knaben"), ("nzbgeek", "NZBGeek"),
+        ("drunkenslug", "DrunkenSlug"), ("yts", "YTS"), ("1337x", "1337x"),
+        ("rarbg", "RARBG"), ("bitsearch", "Bitsearch")
+    ])
+    private static let debridAddonLineRegex = regex(#"\[(?:RD|AD|PM|TB|DL|OC|PK|ED|EN)[+\-\?]?\]\s*([^\n·|]+)"#)
     private static let atmos = regex("(?<![a-z0-9])atmos(?![a-z])")
     private static let channels = regex(#"(?<![\d.])[2567]\.[01](?![\d.])"#)
-    private static let sizes = regex(#"(\d+(?:\.\d+)?)\s*(TB|GB|GiB|MB|MiB)(?![a-z])"#)
-    private static let bitrates = regex(#"(\d+(?:\.\d+)?)\s*Mbps"#)
+    private static let channelCounts = exactTable([("8ch", "7.1"), ("6ch", "5.1"), ("2ch", "2.0")])
+    private static let sizes = regex(#"(\d+(?:\.\d+)?)\s*(?:/\s*\d+(?:\.\d+)?\s*)?(TB|GB|GiB|MB|MiB)(?![a-z])"#)
+    private static let bitrates = regex(#"(\d+(?:\.\d+)?)\s*(?:Mbps|Mb/s)"#)
+    private static let kbpsRegex = regex(#"(\d+(?:\.\d+)?)\s*(?:Kbps|Kb/s)"#)
+    private static let explicitScoreRegex = regex(#"(?<![a-z0-9])score\s*[:=]?\s*(\d+(?:\.\d+)?)"#)
+    private static let headlineNoiseRegex = regex(
+        #"(?<![a-z0-9])(?:\[(?:RD|AD|PM|TB|DL|OC|PK|ED|EN)[+\-\?]?\]|(?:RD|AD|PM|TB|DL|OC|PK|ED|EN)\+|2160p|1440p|1080p|720p|576p|480p|4k|uhd|fhd)(?![a-z0-9])"#
+    )
     private static let groups = regex(#"-([a-z0-9]+)(?:\.[a-z0-9]{2,4})?\s*$"#)
+    private static let bogusFooterRegex = regex(#"\.(?:mkv|mp4|avi|mov|m4v)$|\b(?:2160p|1080p|720p|480p|4k|uhd)\b|\d\s*(?:TB|GB|GiB|MB|MiB)\b"#)
 
     private static func matches(_ regex: NSRegularExpression?, _ text: String) -> Bool {
         regex?.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
@@ -1192,37 +1303,176 @@ struct StreamFacts: Hashable {
         let pictures = pictures.filter { matches($0.0, text) }.map(\.1)
         // "HDR" also matches inside "HDR10+".
         let picture = pictures.contains("HDR10+") ? pictures.filter { $0 != "HDR" } : pictures
-        return listed(picture + [first(codecs, in: text)])
+        let codec = first(codecs, in: text)
+        let depth = picture.isEmpty && matches(tenBit, text) ? "10-bit" : nil
+        return listed(picture + [codec, depth])
     }
 
     private static func audio(in text: String) -> String? {
         let codec = first(audios, in: text)
         let format = matches(atmos, text) ? [codec, "Atmos"].compactMap { $0 }.joined(separator: " ") : codec
-        return listed([format, parts(channels, in: text)?.first])
+        let channel = parts(channels, in: text)?.first ?? first(channelCounts, in: text)
+        return listed([format, channel])
     }
 
     private static func size(of stream: Stream, in text: String) -> String? {
-        // The add-on's own figure; the file's bytes only where its text has none.
-        if let found = parts(sizes, in: text), found.count == 3 {
-            return "\(found[1]) \(found[2].prefix(1).uppercased())B"
-        }
+        // Exact playable file size first (avoids picking folder/pack sizes from formatted text).
         if let bytes = stream.behaviorHints?.videoSize, bytes > 0 { return stream.fileSizeLabel }
+        if let found = parts(sizes, in: text), found.count == 3 {
+            let unit = found[2].lowercased().hasPrefix("m") ? "MB" : found[2].lowercased().hasPrefix("t") ? "TB" : "GB"
+            return "\(found[1]) \(unit)"
+        }
         return nil
     }
 
     private static func bitrate(in text: String) -> String? {
-        guard let found = parts(bitrates, in: text), found.count == 2 else { return nil }
-        return "\(found[1]) Mbps"
+        if let found = parts(bitrates, in: text), found.count == 2 {
+            return "\(found[1]) Mbps"
+        }
+        if let found = parts(kbpsRegex, in: text), found.count == 2,
+           let kbps = Double(found[1]), kbps >= 500 {
+            return String(format: "%.1f Mbps", kbps / 1000)
+        }
+        return nil
     }
 
-    /// In the order the text names them.
-    private static func language(in text: String) -> String? {
-        let found = languages.compactMap { entry -> (Int, String)? in
-            entry.0?.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)).map { ($0.range.location, entry.1) }
-        }.sorted { $0.0 < $1.0 }
-        guard !found.isEmpty else { return nil }
-        let shown = found.prefix(3).map(\.1).joined(separator: ", ")
-        return found.count > 3 ? "\(shown) +\(found.count - 3)" : shown
+    /// Languages in order of appearance: formatted text (names, flags, 2/3-letter ISO) first,
+    /// falling back to `filename` only when formatted text names none.
+    private static func language(text: String, raw: String, file: String, all: String) -> String? {
+        var earliest: [String: Int] = [:]
+        let record: (String, Int) -> Void = { name, pos in
+            if let current = earliest[name] {
+                if pos < current { earliest[name] = pos }
+            } else {
+                earliest[name] = pos
+            }
+        }
+        let scanWordAndISO3: (String) -> Void = { target in
+            let range = NSRange(target.startIndex..., in: target)
+            for (regex, name) in languages {
+                if let match = regex?.firstMatch(in: target, range: range) {
+                    record(name, match.range.location)
+                }
+            }
+            for (regex, name) in isoLanguages {
+                if let match = regex?.firstMatch(in: target, range: range) {
+                    record(name, match.range.location)
+                }
+            }
+        }
+
+        scanWordAndISO3(text)
+        for (flag, name) in flagLanguages {
+            if let range = raw.range(of: flag) {
+                record(name, raw.distance(from: raw.startIndex, to: range.lowerBound))
+            }
+        }
+        if let iso2Regex = iso2DelimiterRegex {
+            let nsRange = NSRange(raw.startIndex..., in: raw)
+            for match in iso2Regex.matches(in: raw, range: nsRange) {
+                if let tokenRange = Range(match.range(at: 1), in: raw),
+                   let mapped = iso2Map[String(raw[tokenRange])] {
+                    record(mapped, match.range(at: 1).location)
+                }
+            }
+        }
+        if earliest.isEmpty && !file.isEmpty {
+            scanWordAndISO3(file)
+        }
+
+        let ordered = earliest.sorted { $0.value != $1.value ? $0.value < $1.value : $0.key < $1.key }.map(\.key)
+        if !ordered.isEmpty {
+            let shown = ordered.prefix(3).joined(separator: ", ")
+            return ordered.count > 3 ? "\(shown) +\(ordered.count - 3)" : shown
+        }
+        if matches(multiLanguageRegex, all) { return "Multi" }
+        if matches(dualAudioRegex, all) { return "Dual Audio" }
+        return nil
+    }
+
+    /// Reliable source addon name from known indexers, debrid prefix tags, bingeGroup, or footer.
+    private static func gatheredAddon(from stream: Stream, text: String, binge: String) -> String? {
+        if let known = first(knownAddons, in: text) ?? first(knownAddons, in: binge) {
+            return known
+        }
+        if let regex = debridAddonLineRegex {
+            let rawRange = NSRange(text.startIndex..., in: text)
+            if let match = regex.firstMatch(in: text, range: rawRange),
+               let groupRange = Range(match.range(at: 1), in: text) {
+                let candidate = String(text[groupRange]).trimmingCharacters(in: .whitespacesAndNewlines)
+                if isSaneAddonCandidate(candidate) { return candidate }
+            }
+        }
+        let bingeParts = (stream.behaviorHints?.bingeGroup ?? "")
+            .components(separatedBy: "|")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        if bingeParts.count >= 2, bingeParts[0].lowercased().contains("aiostreams") {
+            let candidate = bingeParts[1]
+            if isSaneAddonCandidate(candidate) { return candidate }
+        }
+        let lastLine = (stream.description ?? "").components(separatedBy: .newlines).last { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        if let candidate = lastLine?.components(separatedBy: "·").first?.trimmingCharacters(in: .whitespaces),
+           isSaneAddonCandidate(candidate) {
+            return candidate
+        }
+        return nil
+    }
+
+    private static func isSaneAddonCandidate(_ text: String) -> Bool {
+        guard (1...24).contains(text.count),
+              text.contains(where: { $0.isASCII && $0.isLetter }),
+              !matches(bogusFooterRegex, text),
+              first(resolutions, in: text) == nil,
+              first(qualities, in: text) == nil else { return false }
+        return true
+    }
+
+    private static func parseScore(displayName: String, plainText: String) -> String? {
+        for sep in ["·", "|"] {
+            let leading = displayName.components(separatedBy: sep).first?.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let leading, !leading.isEmpty, Double(leading) != nil {
+                return leading
+            }
+        }
+        return parts(explicitScoreRegex, in: plainText)?.dropFirst().first
+    }
+
+    private static func cleanHeadline(from displayName: String, quality: String?) -> String? {
+        guard quality == nil else { return nil }
+        let firstLine = displayName.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty } ?? ""
+        guard !firstLine.isEmpty else { return nil }
+        var cleaned = firstLine
+        for symbol in ["⚡", "✅", "⏳", "⌛", "⏬", "❌", "🔴", "🟢"] {
+            cleaned = cleaned.replacingOccurrences(of: symbol, with: "")
+        }
+        if let regex = headlineNoiseRegex {
+            cleaned = regex.stringByReplacingMatches(in: cleaned, range: NSRange(cleaned.startIndex..., in: cleaned), withTemplate: "")
+        }
+        // Strip leading score ("95 · " or "95 | ") if present.
+        if let sep = cleaned.range(of: #"^\s*\d+(?:\.\d+)?\s*[·|]\s*"#, options: .regularExpression) {
+            cleaned.removeSubrange(sep)
+        }
+        let trimSet = CharacterSet(charactersIn: "·|-• ").union(.whitespacesAndNewlines)
+        cleaned = cleaned.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ")
+            .trimmingCharacters(in: trimSet)
+        return cleaned.isEmpty ? nil : cleaned
+    }
+
+    private static func cleanSummary(for stream: Stream, file: String) -> String? {
+        let nameLine = stream.displayName.components(separatedBy: .newlines)
+            .first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let candidates = ((stream.title ?? "") + "\n" + (stream.description ?? ""))
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            + [file.trimmingCharacters(in: .whitespacesAndNewlines)]
+        for line in candidates where !line.isEmpty {
+            if line.caseInsensitiveCompare(nameLine) == .orderedSame { continue }
+            if line.contains(where: { $0.isLetter || $0.isNumber }) { return line }
+        }
+        return nil
     }
 
     /// The release group: the end of AIOStreams' binge group, else of a scene

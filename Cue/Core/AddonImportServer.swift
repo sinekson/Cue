@@ -20,9 +20,13 @@ import Network
 ///   instinct. Nothing secret crosses it.
 @MainActor
 final class AddonImportServer: ObservableObject {
-    /// What the QR encodes, e.g. "http://192.168.1.20:8090". nil until the
+    /// What the QR encodes, e.g. "http://192.168.1.20:8099". nil until the
     /// listener is actually up.
     @Published private(set) var address: String?
+    /// Friendly display host+port (e.g. "Living-Room.local:8099").
+    @Published private(set) var displayAddress: String?
+    /// True once a phone browser requests the page in this session.
+    @Published private(set) var phoneConnected = false
     /// What an install actually turned out to be. A manifest URL says nothing
     /// about what you just added — the point of echoing this back is to show
     /// the add-on, not the link that fetched it.
@@ -79,8 +83,12 @@ final class AddonImportServer: ObservableObject {
                 Task { @MainActor in
                     switch state {
                     case .ready:
-                        self?.address = Self.lanAddress().map { "http://\($0):\(Self.port)" }
-                        if self?.address == nil {
+                        if let ip = CuePhoneWeb.lanAddress() {
+                            self?.address = "http://\(ip):\(Self.port)"
+                            self?.displayAddress = CuePhoneWeb.displayAddress(ip: ip, port: Self.port)
+                        } else {
+                            self?.address = nil
+                            self?.displayAddress = nil
                             self?.lastError = "This Apple TV isn't on a network."
                         }
                     case .failed(let error):
@@ -103,6 +111,8 @@ final class AddonImportServer: ObservableObject {
         for connection in connections.values { connection.cancel() }
         connections.removeAll()
         address = nil
+        displayAddress = nil
+        phoneConnected = false
     }
 
     // MARK: - Connections
@@ -129,7 +139,7 @@ final class AddonImportServer: ObservableObject {
             if let chunk { buffer.append(chunk) }
             Task { @MainActor in
                 if error != nil { self.drop(connection); return }
-                guard let request = HTTPRequest(buffer), request.isComplete else {
+                guard let request = PhoneHTTPRequest(buffer), request.isComplete else {
                     // Cap it: without this a connection that never sends a
                     // complete request grows this buffer without bound.
                     if isComplete || buffer.count > 64 * 1024 { self.drop(connection) }
@@ -141,179 +151,242 @@ final class AddonImportServer: ObservableObject {
         }
     }
 
-    private func respond(to request: HTTPRequest, on connection: NWConnection) async {
-        var body = page(accepted: accepted, message: nil)
-        if request.method == "POST" {
-            let raw = Self.formValue("url", in: request.body)
-            let parsed = raw
-                .split(whereSeparator: \.isNewline)
-                .map { $0.trimmingCharacters(in: .whitespaces) }
-                .filter { !$0.isEmpty }
-            let urls = singleURL ? Array(parsed.prefix(1)) : parsed
-            var results: [String] = []
-            for url in urls {
-                guard let onInstall else { break }
-                switch await onInstall(url) {
-                case .success(let addon):
-                    // Newest first, and never twice: re-adding an installed
-                    // add-on succeeds, and a duplicate row would suggest two.
-                    accepted.removeAll { $0.manifestURL == addon.manifestURL }
-                    accepted.insert(addon, at: 0)
-                    results.append("Added \(addon.name)")
-                case .failure(let error):
-                    results.append("Couldn't add: \(error.localizedDescription)")
-                }
-            }
-            body = page(accepted: accepted,
-                        message: results.isEmpty ? pageEmptyMessage : results.joined(separator: " · "))
+    private func respond(to request: PhoneHTTPRequest, on connection: NWConnection) async {
+        if request.isAssetProbe {
+            sendData(CuePhoneWeb.noContentResponse(), on: connection)
+            return
         }
-        send(body, on: connection)
+
+        phoneConnected = true
+
+        if request.method == "POST" && request.path == "/api/install" {
+            let raw = CuePhoneWeb.jsonString("url", in: request.body)
+                ?? CuePhoneWeb.formValue("url", in: request.body)
+            let result = await handleInstall(raw)
+            let serialized = accepted.map { addon -> [String: String] in
+                [
+                    "name": addon.name,
+                    "description": addon.description ?? "",
+                    "logo": addon.logo ?? "",
+                ]
+            }
+            sendData(CuePhoneWeb.jsonResponse([
+                "ok": result.ok,
+                "message": result.message,
+                "accepted": serialized,
+            ]), on: connection)
+            return
+        }
+
+        var message: String?
+        var messageOK = true
+        if request.method == "POST" {
+            let raw = CuePhoneWeb.formValue("url", in: request.body)
+            let result = await handleInstall(raw)
+            messageOK = result.ok
+            message = result.message
+        }
+        sendData(CuePhoneWeb.htmlResponse(page(accepted: accepted, message: message, messageOK: messageOK)),
+                 on: connection)
     }
 
-    private func send(_ html: String, on connection: NWConnection) {
-        let data = Data(html.utf8)
-        let head = """
-        HTTP/1.1 200 OK\r
-        Content-Type: text/html; charset=utf-8\r
-        Content-Length: \(data.count)\r
-        Cache-Control: no-store\r
-        Connection: close\r
-        \r
+    private func handleInstall(_ raw: String) async -> (ok: Bool, message: String) {
+        let parsed = raw
+            .split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        let urls = singleURL ? Array(parsed.prefix(1)) : parsed
+        guard !urls.isEmpty else { return (false, pageEmptyMessage) }
 
-        """
-        connection.send(content: Data(head.utf8) + data,
-                        completion: .contentProcessed { [weak self] _ in
+        var results: [String] = []
+        var successes = 0
+        var failures = 0
+        for url in urls {
+            guard let onInstall else { break }
+            switch await onInstall(url) {
+            case .success(let addon):
+                // Newest first, and never twice: re-adding an installed
+                // add-on succeeds, and a duplicate row would suggest two.
+                accepted.removeAll { $0.manifestURL == addon.manifestURL }
+                accepted.insert(addon, at: 0)
+                results.append("Added \(addon.name)")
+                successes += 1
+            case .failure(let error):
+                results.append("Couldn't add: \(error.localizedDescription)")
+                failures += 1
+            }
+        }
+        let allOK = successes > 0 && failures == 0
+        let summary = results.isEmpty ? pageEmptyMessage : results.joined(separator: " · ")
+        return (allOK, summary)
+    }
+
+    private func sendData(_ data: Data, on connection: NWConnection) {
+        connection.send(content: data, completion: .contentProcessed { [weak self] _ in
             Task { @MainActor in self?.drop(connection) }
         })
     }
 
-    // MARK: - Parsing
-
-    private struct HTTPRequest {
-        let method: String
-        let body: String
-        let isComplete: Bool
-
-        init?(_ data: Data) {
-            guard let text = String(data: data, encoding: .utf8),
-                  let headerEnd = text.range(of: "\r\n\r\n") ?? text.range(of: "\n\n"),
-                  let requestLine = text.split(whereSeparator: \.isNewline).first
-            else { return nil }
-            method = requestLine.split(separator: " ").first.map(String.init) ?? "GET"
-            body = String(text[headerEnd.upperBound...])
-            // A POST is only complete once the declared body length is here.
-            let declared = text.range(of: #"(?i)content-length:\s*(\d+)"#, options: .regularExpression)
-                .flatMap { Int(text[$0].filter(\.isNumber)) } ?? 0
-            isComplete = method != "POST" || body.utf8.count >= declared
-        }
-    }
-
-    private static func formValue(_ name: String, in body: String) -> String {
-        for pair in body.split(separator: "&") {
-            let parts = pair.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
-            guard parts.count == 2, parts[0] == name else { continue }
-            return parts[1]
-                .replacingOccurrences(of: "+", with: " ")
-                .removingPercentEncoding ?? String(parts[1])
-        }
-        return ""
-    }
-
-    /// Escaped so an add-on name can't inject markup into the page the phone
-    /// renders — the names come from third-party manifests.
-    private static func escape(_ s: String) -> String {
-        s.replacingOccurrences(of: "&", with: "&amp;")
-            .replacingOccurrences(of: "<", with: "&lt;")
-            .replacingOccurrences(of: ">", with: "&gt;")
-            .replacingOccurrences(of: "\"", with: "&quot;")
-    }
-
-    private func page(accepted: [AddedAddon], message: String?) -> String {
-        Self.page(accepted: accepted, message: message,
+    private func page(accepted: [AddedAddon], message: String?, messageOK: Bool) -> String {
+        Self.page(accepted: accepted, message: message, messageOK: messageOK,
                   title: pageTitle, prompt: pagePrompt,
-                  placeholder: pagePlaceholder, button: pageButton, link: pageLink)
+                  placeholder: pagePlaceholder, button: pageButton,
+                  singleURL: singleURL, link: pageLink)
     }
 
-    private static func page(accepted: [AddedAddon], message: String?,
+    private static func page(accepted: [AddedAddon], message: String?, messageOK: Bool,
                              title: String, prompt: String,
                              placeholder: String, button: String,
+                             singleURL: Bool,
                              link: (title: String, url: String)?) -> String {
         // Logos load straight from the add-on's own host — the phone has
         // internet, and proxying them through the TV would mean this server
         // fetching arbitrary URLs on request, which it deliberately does not.
         let rows = accepted.map { addon -> String in
-            let art = addon.logo.map { "<img src=\"\(escape($0))\" alt=\"\" loading=lazy>" }
-                ?? "<span class=ph></span>"
-            let blurb = addon.description.map { "<p>\(escape($0))</p>" } ?? ""
-            return "<li>\(art)<div><strong>\(escape(addon.name))</strong>\(blurb)</div></li>"
+            let initial = String(addon.name.prefix(1)).uppercased()
+            let art = addon.logo.flatMap { logo -> String? in
+                guard logo.hasPrefix("https://") || logo.hasPrefix("http://") else { return nil }
+                return "<img src=\"\(CuePhoneWeb.escape(logo))\" alt=\"\" loading=\"lazy\">"
+            } ?? "<span class=\"ph\">\(CuePhoneWeb.escape(initial.isEmpty ? "A" : initial))</span>"
+            let blurb = addon.description.map { "<p>\(CuePhoneWeb.escape($0))</p>" } ?? ""
+            return "<li>\(art)<div class=\"addon-meta\"><strong>\(CuePhoneWeb.escape(addon.name))</strong>\(blurb)</div><span class=\"check\">&#10003;</span></li>"
         }
-        let list = accepted.isEmpty ? ""
-            : "<h2>Added</h2><ul class=addons>" + rows.joined() + "</ul>"
-        let note = message.map { "<p class=note>\(escape($0))</p>" } ?? ""
-        // Only an http(s) link: it comes from a third-party manifest URL.
-        let linkButton = link.flatMap { link -> String? in
-            guard link.url.hasPrefix("https://") || link.url.hasPrefix("http://") else { return nil }
-            return "<a class=link href=\"\(escape(link.url))\" target=_blank rel=noopener>\(escape(link.title))</a>"
-        } ?? ""
-        return """
-        <!doctype html><html><head><meta charset=utf-8>
-        <meta name=viewport content="width=device-width,initial-scale=1">
-        <title>\(escape(title)) · Cue</title><style>
-        :root{color-scheme:dark}
-        body{margin:0;padding:24px;background:#0d0f14;color:#f2f2f7;
-             font:16px/1.5 -apple-system,system-ui,sans-serif}
-        h1{font-size:22px;margin:0 0 4px} p{color:#9a9aa6;margin:0 0 20px}
-        textarea{width:100%;box-sizing:border-box;padding:14px;font-size:16px;
-              border-radius:12px;border:1px solid #2c2f3a;background:#161923;color:#fff;
-              font-family:ui-monospace,Menlo,monospace;resize:vertical}
-        button{margin-top:12px;width:100%;padding:14px;font-size:17px;font-weight:600;
-               border:0;border-radius:12px;background:#7c3aed;color:#fff}
-        .note{margin:16px 0 0;color:#c7c7d1}
-        ul.addons{list-style:none;padding:0;margin:8px 0 0}
-        ul.addons li{display:flex;gap:12px;align-items:flex-start;margin:14px 0}
-        ul.addons img,.ph{width:44px;height:44px;border-radius:10px;flex:0 0 44px;
-             object-fit:contain;background:#161923}
-        ul.addons strong{font-size:17px}
-        ul.addons p{margin:2px 0 0;font-size:14px;color:#9a9aa6}
-        a.link{display:block;margin:0 0 20px;padding:14px;text-align:center;font-size:17px;
-               font-weight:600;border-radius:12px;background:#f2f2f7;color:#0d0f14;text-decoration:none}
-        </style></head><body>
-        <h1>\(escape(title))</h1>
-        <p>\(escape(prompt))</p>
-        \(linkButton)
-        <form method=post action="/">
-        <textarea name=url rows=6 autocapitalize=off autocorrect=off
-                  spellcheck=false placeholder="\(escape(placeholder))" autofocus></textarea>
-        <button type=submit>\(escape(button))</button>
-        </form>\(note)\(list)
-        </body></html>
-        """
-    }
 
-    /// This device's IPv4 address on the LAN.
-    ///
-    /// Walks the interface list rather than assuming a name: the Apple TV is
-    /// "en0" over Ethernet and Wi-Fi both, but not on every model, and picking
-    /// wrong yields a QR that resolves to nothing.
-    private static func lanAddress() -> String? {
-        var head: UnsafeMutablePointer<ifaddrs>?
-        guard getifaddrs(&head) == 0, let first = head else { return nil }
-        defer { freeifaddrs(head) }
-        var best: String?
-        for ptr in sequence(first: first, next: { $0.pointee.ifa_next }) {
-            let flags = Int32(ptr.pointee.ifa_flags)
-            guard flags & IFF_UP == IFF_UP, flags & IFF_LOOPBACK == 0,
-                  let addr = ptr.pointee.ifa_addr, addr.pointee.sa_family == UInt8(AF_INET)
-            else { continue }
-            var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
-            guard getnameinfo(addr, socklen_t(addr.pointee.sa_len), &host,
-                              socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0
-            else { continue }
-            let name = String(cString: ptr.pointee.ifa_name)
-            let ip = String(cString: host)
-            if name.hasPrefix("en") { return ip }   // wired or Wi-Fi, preferred
-            if best == nil { best = ip }
-        }
-        return best
+        let listHidden = accepted.isEmpty ? " hidden" : ""
+        let listHTML = """
+        <div id="added-card" class="card\(listHidden)">
+          <div class="label">Added to Apple TV</div>
+          <ul id="added-list" class="addons">\(rows.joined())</ul>
+        </div>
+        """
+
+        let initialBanner: String = {
+            guard let message, !message.isEmpty else { return "<div id=\"banner\" class=\"banner\"></div>" }
+            let cls = messageOK ? "ok" : "err"
+            return "<div id=\"banner\" class=\"banner show \(cls)\">\(CuePhoneWeb.escape(message))</div>"
+        }()
+
+        // Only an http(s) link: it comes from a third-party manifest URL.
+        let linkHTML = link.flatMap { link -> String? in
+            guard link.url.hasPrefix("https://") || link.url.hasPrefix("http://") else { return nil }
+            return "<a class=\"btn-sec\" href=\"\(CuePhoneWeb.escape(link.url))\" target=\"_blank\" rel=\"noopener\">\(CuePhoneWeb.escape(link.title)) &#8599;</a>"
+        } ?? ""
+
+        let rowsCount = singleURL ? 3 : 5
+        let buttonLabelJS = CuePhoneWeb.escape(button)
+
+        let bodyHTML = """
+        \(linkHTML)
+        <div class="card">
+          <form id="install-form" method="post" action="/">
+            <label class="label" for="url-input">Manifest URL</label>
+            <textarea id="url-input" name="url" rows="\(rowsCount)" autocapitalize="off"
+                      autocorrect="off" autocomplete="off" spellcheck="false"
+                      placeholder="\(CuePhoneWeb.escape(placeholder))" autofocus></textarea>
+            <button id="install-btn" class="btn-primary" type="submit">\(CuePhoneWeb.escape(button))</button>
+          </form>
+          \(initialBanner)
+        </div>
+        \(listHTML)
+        """
+
+        let script = """
+        (function() {
+          var form = document.getElementById('install-form');
+          var input = document.getElementById('url-input');
+          var btn = document.getElementById('install-btn');
+          var banner = document.getElementById('banner');
+          var addedCard = document.getElementById('added-card');
+          var addedList = document.getElementById('added-list');
+          var idleLabel = btn.textContent || '\(buttonLabelJS)';
+
+          function showBanner(ok, text) {
+            banner.textContent = text;
+            banner.className = 'banner show ' + (ok ? 'ok' : 'err');
+          }
+
+          function renderAddons(items) {
+            if (!items || !items.length) return;
+            addedList.textContent = '';
+            items.forEach(function(item) {
+              var li = document.createElement('li');
+              var logo = item.logo || '';
+              if (logo.indexOf('https://') === 0 || logo.indexOf('http://') === 0) {
+                var img = document.createElement('img');
+                img.src = logo;
+                img.alt = '';
+                img.loading = 'lazy';
+                li.appendChild(img);
+              } else {
+                var ph = document.createElement('span');
+                ph.className = 'ph';
+                ph.textContent = (item.name || 'A').slice(0, 1).toUpperCase();
+                li.appendChild(ph);
+              }
+              var meta = document.createElement('div');
+              meta.className = 'addon-meta';
+              var strong = document.createElement('strong');
+              strong.textContent = item.name || '';
+              meta.appendChild(strong);
+              if (item.description) {
+                var p = document.createElement('p');
+                p.textContent = item.description;
+                meta.appendChild(p);
+              }
+              li.appendChild(meta);
+              var check = document.createElement('span');
+              check.className = 'check';
+              check.textContent = '\\u2713';
+              li.appendChild(check);
+              addedList.appendChild(li);
+            });
+            addedCard.classList.remove('hidden');
+          }
+
+          form.addEventListener('submit', function(e) {
+            e.preventDefault();
+            var value = input.value.trim();
+            if (!value) {
+              showBanner(false, 'Enter a manifest URL first.');
+              input.focus();
+              return;
+            }
+            btn.disabled = true;
+            btn.classList.add('busy');
+            btn.textContent = 'Installing\\u2026';
+            banner.className = 'banner';
+
+            fetch('/api/install', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ url: value })
+            })
+            .then(function(r) { return r.json(); })
+            .then(function(res) {
+              btn.disabled = false;
+              btn.classList.remove('busy');
+              btn.textContent = idleLabel;
+              if (res) {
+                renderAddons(res.accepted);
+                showBanner(!!res.ok, res.message || '');
+                if (res.ok) input.value = '';
+              }
+            })
+            .catch(function() {
+              btn.disabled = false;
+              btn.classList.remove('busy');
+              btn.textContent = idleLabel;
+              showBanner(false, 'Lost connection to your Apple TV. Make sure both devices are on the same network.');
+            });
+          });
+        })();
+        """
+
+        return CuePhoneWeb.shell(
+            title: title,
+            subtitle: prompt,
+            bodyHTML: bodyHTML,
+            script: script
+        )
     }
 }

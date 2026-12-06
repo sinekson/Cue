@@ -520,6 +520,13 @@ final class PlaybackSettingsPage: UISettingsPage {
                 ?? settings.language
         let description = "For audio and subtitles. A track you pick in the player is kept."
         // Everything else is chosen in the player.
+        let formatterRow: [UISettingsRow] = SourceCardStyle.current == .styled ? [
+            .link(.init(id: "p.formatter", title: "AIOStreams Formatter",
+                        description: "Scan a QR code on your phone to copy the Name and Description templates.",
+                        value: "Get on Phone") { [weak self] in
+                self?.openFormatterShare()
+            }),
+        ] : []
         return [UISettingsSection(rows: [
             // Many languages: a list under its button.
             .link(.init(id: "p.language", title: "Language", description: description, value: language, dropdown: true) { [weak self] in
@@ -548,12 +555,13 @@ final class PlaybackSettingsPage: UISettingsPage {
                     SettingsOption(id: SourceCardStyle.raw.rawValue, label: "Raw",
                                    detail: "The add-on's own text, as it sends it."),
                     SettingsOption(id: SourceCardStyle.styled.rawValue, label: "Styled",
-                                   detail: "Quality, size and audio, read from the file name."),
+                                   detail: "Cue's clean card layout. Best with Cue's AIOStreams formatter."),
                 ],
                 selection: SourceCardStyle.current.rawValue) { [weak self] in
                     UserDefaults.standard.set($0, forKey: SourceCardStyle.key)
                     self?.changed()
                 }),
+        ] + formatterRow + [
             .onOff(id: "p.cachedOnly", title: "Only Cached Links",
                    description: "Play skips links the add-on marks as not cached. Pick one by hand to play it anyway.",
                    isOn: CachedOnly.isOn) { [weak self] in
@@ -561,6 +569,16 @@ final class PlaybackSettingsPage: UISettingsPage {
                 self?.changed()
             },
         ]), subtitlesSection(settings, store)]
+    }
+
+    private func openFormatterShare() {
+        let configureURL = env.addons.addons.first {
+            $0.displayName.localizedCaseInsensitiveContains("aiostreams")
+                || $0.manifestURL.localizedCaseInsensitiveContains("aiostreams")
+        }?.configureURL
+        host.present(AIOStreamsFormatterView(configureURL: configureURL) { [weak self] in
+            self?.host.dismissPresented()
+        })
     }
 
     /// When they show, then how they look: Style opens the player's own
@@ -721,5 +739,60 @@ final class DeveloperSettingsPage: UISettingsPage {
             ]),
             UISettingsSection(label: "Log", rows: log),
         ]
+    }
+}
+
+/// Shows a local QR code so the user can open Cue's AIOStreams formatter
+/// templates on their phone and copy them with one tap.
+private struct AIOStreamsFormatterView: View {
+    let configureURL: String?
+    let onClose: () -> Void
+    @StateObject private var server = FormatterShareServer()
+
+    private var status: PhoneHandoffStatus {
+        if server.lastError != nil { return .error("Network unavailable") }
+        if server.phoneConnected { return .connected }
+        if server.address != nil { return .waiting }
+        return .starting
+    }
+
+    var body: some View {
+        PhoneHandoffStage(
+            title: "AIOStreams Formatter for Cue",
+            subtitle: "Copy Cue's official Name and Description templates on your phone, then paste them into AIOStreams.",
+            qrAddress: server.address,
+            displayAddress: server.displayAddress,
+            status: status,
+            error: server.lastError
+        ) {
+            VStack(alignment: .leading, spacing: 10) {
+                stepRow(1, "Scan the QR code to open the templates on your phone.")
+                stepRow(2, "Open AIOStreams → Formatter → Custom.")
+                stepRow(3, "Tap Copy for Name and Description, paste both, and save.")
+            }
+            .padding(20)
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(FlatControl.restSubtle))
+        } actions: {
+            PhoneHandoffButton("Done", icon: "checkmark", action: onClose)
+        }
+        .onAppear {
+            server.configureURL = configureURL
+            server.start()
+        }
+        .onDisappear { server.stop() }
+        .onExitCommand(perform: onClose)
+    }
+
+    private func stepRow(_ number: Int, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text("\(number).")
+                .font(.system(size: 21, weight: .bold, design: .monospaced))
+                .foregroundStyle(CueInk.tertiary)
+            Text(text)
+                .font(.system(size: 21))
+                .foregroundStyle(CueInk.body)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }

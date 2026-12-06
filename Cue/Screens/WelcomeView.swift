@@ -104,48 +104,40 @@ struct WelcomeKeyStep: View {
     @State private var failed = false
     @State private var finished = false
 
+    private var status: PhoneHandoffStatus {
+        if server.lastError != nil { return .error("Network unavailable") }
+        if server.accepted { return .done("Key saved") }
+        if server.phoneConnected { return .connected }
+        if server.address != nil { return .waiting }
+        return .starting
+    }
+
     var body: some View {
-        ZStack {
-            ATVBackground()
-            VStack(spacing: CueSpacing.lg) {
-                Text("Add your TMDB key")
-                    .font(CueFont.pageTitle)
-                    .foregroundStyle(CueInk.primary)
-                Text("Home's rows, Search, Discover and the pictures all come from TMDB. "
-                     + ServiceKey.tmdb.howTo)
-                    .font(CueFont.body)
-                    .foregroundStyle(CueInk.secondary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 1000)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let address = server.address {
-                    QRCodeView(string: address, side: 320)
-                    Text("Scan with your phone, or open \(address) in its browser, on the same network.")
-                        .font(.system(size: 22))
-                        .foregroundStyle(CueInk.secondary)
-                } else if let error = server.lastError {
-                    Text(error)
-                        .font(.system(size: 22))
-                        .foregroundStyle(CueColor.error)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: 900)
-                } else {
-                    LoadingSpinner().frame(height: 320)
-                }
-                Text(checking ? "Checking the key…" : failed ? "That key didn't work. Check you copied all of it." : " ")
+        PhoneHandoffStage(
+            title: "Add your TMDB key",
+            subtitle: "Home rows, Search, Discover and artwork all come from TMDB. "
+                + ServiceKey.tmdb.howTo,
+            qrAddress: server.address,
+            displayAddress: server.displayAddress,
+            status: status,
+            error: server.lastError,
+            completed: server.accepted,
+            completedLabel: "Key Saved"
+        ) {
+            if checking || failed {
+                Text(checking ? "Checking the key…" : "That key didn't work. Check you copied all of it.")
                     .font(.system(size: 22))
                     .foregroundStyle(failed ? CueColor.error : CueInk.secondary)
-                Button("Type the Key Instead") {
-                    keyboard = KeyboardRequest(text: "", placeholder: "TMDB API key") { text in
-                        check(text.trimmingCharacters(in: .whitespacesAndNewlines))
-                    }
-                }
-                .disabled(checking)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(CueSpacing.huge)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(KeyboardPresenter(request: $keyboard).frame(width: 1, height: 1))
+        } actions: {
+            PhoneHandoffButton("Type Key Instead", icon: "keyboard", disabled: checking) {
+                keyboard = KeyboardRequest(text: "", placeholder: "TMDB API key") { text in
+                    check(text.trimmingCharacters(in: .whitespacesAndNewlines))
+                }
+            }
         }
+        .background(KeyboardPresenter(request: $keyboard).frame(width: 1, height: 1))
         .onAppear {
             ServiceKey.tmdb.serve(server) { tmdb.setAPIKey($0) }
             if tmdb.settings.isUsable { finish() }

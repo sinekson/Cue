@@ -4,7 +4,7 @@ enum SourceCardStyle: String, CaseIterable {
     case styled, raw
 
     static let key = "cue.appearance.sourceCards"
-    static var current: Self { UserDefaults.standard.string(forKey: key).flatMap(Self.init) ?? .styled }
+    static var current: Self { UserDefaults.standard.string(forKey: key).flatMap(Self.init) ?? .raw }
 
 }
 
@@ -71,33 +71,24 @@ final class PlayingBars: UIView {
     }
 }
 
-/// The resolution on a source card, shaped as the billboard's `TitleBadge`,
-/// larger: an off-white outline, the words dark on a plate of that colour.
+/// The resolution pill on a source card: a crisp solid pill matching the card's ink.
 final class SourceBadge: UIView {
-    let height: CGFloat = 44
-    private static let padding: CGFloat = 15
-    private let plate = UIView()
+    let height: CGFloat = 34
+    private static let padding: CGFloat = 12
     private let label = UILabel()
-    /// The outline and plate: the card's ink.
+    /// The pill fill: the card's ink.
     var colour = UIColor(white: 1, alpha: TextLevel.primary) {
-        didSet {
-            layer.borderColor = colour.cgColor
-            plate.backgroundColor = colour
-        }
+        didSet { backgroundColor = colour }
     }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        layer.borderColor = colour.cgColor
-        layer.borderWidth = 2
-        layer.cornerRadius = 11
+        backgroundColor = colour
+        layer.cornerRadius = 8
         layer.cornerCurve = .continuous
-        plate.backgroundColor = colour
-        plate.layer.cornerRadius = 6
-        plate.layer.cornerCurve = .continuous
-        label.font = .systemFont(ofSize: 23, weight: .heavy)
+        label.font = .systemFont(ofSize: 20, weight: .heavy)
         label.textColor = .black
-        addSubview(plate)
+        label.textAlignment = .center
         addSubview(label)
     }
 
@@ -112,13 +103,12 @@ final class SourceBadge: UIView {
     }
 
     func width(upTo limit: CGFloat) -> CGFloat {
-        min(label.sizeThatFits(.zero).width + Self.padding * 2, limit)
+        min(ceil(label.sizeThatFits(.zero).width) + Self.padding * 2, limit)
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        plate.frame = bounds.insetBy(dx: 7, dy: 7)
-        label.frame = bounds.insetBy(dx: Self.padding, dy: 0)
+        label.frame = bounds
     }
 }
 
@@ -143,25 +133,27 @@ final class SourceCard: UICollectionViewCell {
     private static let lineGap: CGFloat = 6
     private static let footGap: CGFloat = 14
     private static let fadeHeight: CGFloat = 56
-    /// A line of facts, at Details' size.
-    private static let rowHeight: CGFloat = 30
+    /// A line of facts in Styled mode.
+    private static let rowHeight: CGFloat = 28
     /// The rule's gap each side: to the language's baseline above, the foot's
     /// capitals below.
-    private static let ruleGap: CGFloat = 18
+    private static let ruleGap: CGFloat = 16
     /// Room for the cached mark.
-    private static let cachedRoom: CGFloat = 40
+    private static let cachedRoom: CGFloat = 34
     /// A line's words stop this short of what sits at its end (score, cached mark).
     private static let endGap: CGFloat = 20
     /// The resolution's widest, so quality keeps its room.
-    private static let playingEnd: CGFloat = 140
+    private static let playingEnd: CGFloat = 116
     /// Raw's first line: leading the card, not shouting.
     private static let rawNameFont = UIFont.systemFont(ofSize: 26, weight: .semibold)
-    /// Details' size.
+    /// Details' size (used for Weight / Raw details).
     private static let detailFont = UIFont.systemFont(ofSize: 23)
+    private static let factFont = UIFont.systemFont(ofSize: 22)
+    private static let factMediumFont = UIFont.systemFont(ofSize: 22, weight: .medium)
     /// Raw's lines: the text's floor, add-ons' descriptions run long.
     private static let rawDetailFont = UIFont.systemFont(ofSize: 23)
-    private static let footFont = UIFont.systemFont(ofSize: 23, weight: .semibold)
-    private static let footKern: CGFloat = 3
+    private static let footFont = UIFont.systemFont(ofSize: 20, weight: .semibold)
+    private static let footKern: CGFloat = 2.4
     private static let nameFont = UIFont.systemFont(ofSize: 28, weight: .bold)
     /// The colour's brightness: dimmed at rest, less for what's playing, lit focused.
     private static let restLight: CGFloat = 0.24
@@ -188,12 +180,15 @@ final class SourceCard: UICollectionViewCell {
     private let audio = UILabel()
     private let rule = UIView()
     private let score = UILabel()
-    /// Raw's lines: one label a line with a gap between, so the add-on's breaks
-    /// still read when one wraps. Lines past the card fade out.
+    /// Raw's lines: one label a line with adaptive typography inside `rawContent`,
+    /// panning gently on focus when a long formatter still overflows the card.
     private let text = UIView()
+    private let rawContent = UIView()
     private let fade = CAGradientLayer()
     private var nameLines: [UILabel] = []
     private var detailLines: [UILabel] = []
+    private var rawOverflow: CGFloat = 0
+    private var rawScrollWork: DispatchWorkItem?
     /// The foot's own line, kept clear of the add-on's text, however long.
     private let foot = UILabel()
     /// Playing, or Didn't play: Styled, under the card in its caption room;
@@ -210,6 +205,7 @@ final class SourceCard: UICollectionViewCell {
     private var footWords: String?
     private var cachedAlpha: CGFloat = 0.85
     private var overFilm = false
+    private var estimatedBitrate = false
     /// Size and bitrate, rounded, their numbers apart from their units.
     private var weightParts: [(number: String, unit: String)] = []
 
@@ -223,15 +219,19 @@ final class SourceCard: UICollectionViewCell {
         card.layer.cornerCurve = .continuous
         contentView.addSubview(card)
         title.font = Self.nameFont
-        for label in [weight, language, video, audio] { label.font = Self.detailFont }
+        weight.font = Self.detailFont
+        language.font = Self.factFont
+        video.font = Self.factMediumFont
+        audio.font = Self.factMediumFont
         cached.contentMode = .right
-        cached.preferredSymbolConfiguration = UIImage.SymbolConfiguration(font: Self.detailFont)
-        score.font = .systemFont(ofSize: 26, weight: .semibold)
+        cached.preferredSymbolConfiguration = UIImage.SymbolConfiguration(font: Self.factFont)
+        score.font = .systemFont(ofSize: 22, weight: .semibold)
         score.textAlignment = .right
         for sub in [title, resolution, weight, language, cached, video, audio, rule, score] as [UIView] {
             styled.addSubview(sub)
         }
         text.clipsToBounds = true
+        text.addSubview(rawContent)
         fade.colors = [UIColor.black.cgColor, UIColor.clear.cgColor]
         // A quiet note, not a label: the card's own brighter rest says it too.
         for sub in [styled, text, foot] as [UIView] { card.addSubview(sub) }
@@ -241,6 +241,20 @@ final class SourceCard: UICollectionViewCell {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        cancelRawScroll()
+        rawOverflow = 0
+        estimatedBitrate = false
+        video.numberOfLines = 1
+        video.lineBreakMode = .byTruncatingTail
+        title.text = nil
+        resolution.words = nil
+        cached.image = nil
+        score.text = nil
+        footWords = nil
+    }
 
     /// The foot's spaced capitals.
     private func footText(_ words: String, _ colour: UIColor) -> NSAttributedString {
@@ -254,6 +268,8 @@ final class SourceCard: UICollectionViewCell {
     /// `overFilm`: on the player's shelf, its glass coloured by the film: the
     /// card's colour lets that through a little.
     func show(_ entry: StreamEntry, playing isPlaying: Bool, failed: Bool = false, overFilm: Bool = false) {
+        cancelRawScroll()
+        rawOverflow = 0
         self.overFilm = overFilm
         isRaw = SourceCardStyle.current == .raw
         styled.isHidden = isRaw
@@ -278,19 +294,46 @@ final class SourceCard: UICollectionViewCell {
             nameLines = lines(words.first, into: nameLines, font: Self.rawNameFont)
             detailLines = lines(words.dropFirst().joined(separator: "\n"), into: detailLines, font: Self.rawDetailFont)
             footWords = nil
+            estimatedBitrate = false
         } else {
             let found = entry.facts
-            title.text = found.quality
+            title.text = found.quality ?? found.fallbackHeadline ?? entry.sourceAddonName
             resolution.words = found.resolution
-            weightParts = [found.size, found.bitrate].compactMap { $0.flatMap(Self.rounded) }
+            let sizePart = found.size.flatMap(Self.rounded)
+            if let br = found.bitrate, let brPart = Self.rounded(br) {
+                estimatedBitrate = false
+                weightParts = [sizePart, brPart].compactMap { $0 }
+            } else if let bytes = entry.sizeBytes, bytes > 0,
+                      let minutes = PlayStage.shared.scene?.meta.runtimeMinutes, minutes > 0 {
+                let mbps = (Double(bytes) * 8) / (minutes * 60 * 1_000_000)
+                if (0.5...250).contains(mbps),
+                   let brPart = Self.rounded(String(format: "%.1f Mbps", mbps)) {
+                    estimatedBitrate = true
+                    weightParts = [sizePart, brPart].compactMap { $0 }
+                } else {
+                    estimatedBitrate = false
+                    weightParts = [sizePart].compactMap { $0 }
+                }
+            } else {
+                estimatedBitrate = false
+                weightParts = [sizePart].compactMap { $0 }
+            }
             language.text = found.language
             cached.image = found.cached.map { UIImage(systemName: $0 ? "bolt.fill" : "hourglass") } ?? nil
-            cachedAlpha = found.cached == true ? 0.85 : 0.55
-            video.text = found.video
+            cachedAlpha = found.cached == true ? 0.92 : 0.50
             audio.text = found.audio
-            // A score starts the add-on's first line, where there is one.
-            let leading = entry.displayName.components(separatedBy: "·").first?.trimmingCharacters(in: .whitespacesAndNewlines)
-            score.text = leading.flatMap { Double($0) == nil ? nil : $0 }
+            if found.video == nil && found.audio == nil && found.language == nil {
+                video.text = found.fallbackSummary
+                video.font = Self.factFont
+                video.numberOfLines = 2
+                video.lineBreakMode = .byTruncatingTail
+            } else {
+                video.text = found.video
+                video.font = Self.factMediumFont
+                video.numberOfLines = 1
+                video.lineBreakMode = .byTruncatingTail
+            }
+            score.text = found.score
             // AIOStreams gathers other add-ons: the one that found this link.
             let isGathered = entry.sourceAddonName.localizedCaseInsensitiveContains("aiostreams")
             let source = (isGathered ? found.gatheredFrom : nil) ?? entry.sourceAddonName
@@ -310,7 +353,7 @@ final class SourceCard: UICollectionViewCell {
             let line = UILabel()
             line.numberOfLines = 0
             line.lineBreakMode = .byWordWrapping
-            text.addSubview(line)
+            rawContent.addSubview(line)
             pool.append(line)
         }
         for (line, words) in zip(pool, wanted) {
@@ -344,7 +387,7 @@ final class SourceCard: UICollectionViewCell {
             foot.frame = CGRect(x: inner.minX, y: footY, width: inner.width - scoreRoom, height: footHeight)
             // As far from the foot's capitals as from the language's baseline.
             let capsTop = footY + (footHeight - Self.footFont.lineHeight) / 2 + Self.footFont.ascender - Self.footFont.capHeight
-            rule.frame = CGRect(x: inner.minX, y: capsTop - Self.ruleGap - 2, width: inner.width, height: 2)
+            rule.frame = CGRect(x: inner.minX, y: capsTop - Self.ruleGap - 1.5, width: inner.width, height: 1.5)
             score.frame = CGRect(x: inner.maxX - scoreWidth, y: foot.frame.midY - 20, width: scoreWidth, height: 40)
             layoutStyled(in: inner)
             placeNote()
@@ -353,19 +396,44 @@ final class SourceCard: UICollectionViewCell {
 
     private func layoutStyled(in inner: CGRect) {
         let pill = resolution.width(upTo: Self.playingEnd)
-        resolution.frame = CGRect(x: inner.maxX - pill, y: inner.minY, width: pill, height: resolution.height)
-        // Quality and its size from the top; the rest stacked on the rule, the
-        // room left between them.
-        title.frame = CGRect(x: inner.minX, y: inner.minY - 2, width: inner.width - pill - 20,
-                             height: ceil(Self.nameFont.lineHeight))
-        weight.frame = CGRect(x: inner.minX, y: title.frame.maxY, width: inner.width, height: Self.rowHeight)
+        let titleHeight = ceil(Self.nameFont.lineHeight)
+        let titleWidth = resolution.isHidden ? inner.width : inner.width - pill - 16
+        title.frame = CGRect(x: inner.minX, y: inner.minY - 2, width: titleWidth, height: titleHeight)
+        resolution.frame = CGRect(x: inner.maxX - pill, y: title.frame.midY - resolution.height / 2,
+                                  width: pill, height: resolution.height)
+        // Quality (or cleaned fallback) and weight from the top; middle facts stack upward from the rule with no blank gaps.
+        weight.isHidden = weightParts.isEmpty
+        weight.frame = CGRect(x: inner.minX, y: title.frame.maxY + 4, width: inner.width,
+                              height: weightParts.isEmpty ? 0 : Self.rowHeight)
+
         let baseline = rule.frame.minY - Self.ruleGap
-        let lastY = baseline - (Self.rowHeight - Self.detailFont.lineHeight) / 2 - Self.detailFont.ascender
-        let markRoom = cached.image == nil ? 0 : Self.cachedRoom
-        language.frame = CGRect(x: inner.minX, y: lastY, width: inner.width - markRoom, height: Self.rowHeight)
+        let lastY = baseline - (Self.rowHeight - Self.factFont.lineHeight) / 2 - Self.factFont.ascender
+        let markRoom = cached.image == nil ? 0 : Self.cachedRoom + 8
         cached.frame = CGRect(x: inner.maxX - Self.cachedRoom, y: lastY, width: Self.cachedRoom, height: Self.rowHeight)
-        audio.frame = CGRect(x: inner.minX, y: lastY - Self.rowHeight, width: inner.width, height: Self.rowHeight)
-        video.frame = audio.frame.offsetBy(dx: 0, dy: -Self.rowHeight)
+
+        let middle = [language, audio, video]
+        var visible: [UILabel] = []
+        for label in middle {
+            let empty = label.text?.isEmpty ?? true
+            label.isHidden = empty
+            if !empty { visible.append(label) }
+        }
+
+        let minTop = (weightParts.isEmpty ? title.frame.maxY : weight.frame.maxY) + 4
+        var cursorBottom = lastY + Self.rowHeight
+        for (index, label) in visible.enumerated() {
+            let rowWidth = index == 0 ? max(80, inner.width - markRoom) : inner.width
+            let rowHeight: CGFloat
+            if label === video, label.numberOfLines == 2 {
+                let fit = ceil(label.sizeThatFits(CGSize(width: rowWidth, height: Self.rowHeight * 2)).height)
+                rowHeight = min(Self.rowHeight * 2, max(Self.rowHeight, fit))
+            } else {
+                rowHeight = Self.rowHeight
+            }
+            let y = max(minTop, cursorBottom - rowHeight)
+            label.frame = CGRect(x: inner.minX, y: y, width: rowWidth, height: rowHeight)
+            cursorBottom = y
+        }
     }
 
     /// Styled: under the card as the episodes' caption, keeping its distance
@@ -389,22 +457,116 @@ final class SourceCard: UICollectionViewCell {
         mark.frame = CGRect(x: bars.frame.minX - 4, y: baseline - font.capHeight / 2 - 12, width: size.width + 8, height: 24)
     }
 
-    private func layoutRaw(in inner: CGRect, bottom: CGFloat) {
-        var y: CGFloat = 0
-        for (index, line) in (nameLines + detailLines).enumerated() {
-            if index > 0 { y += Self.lineGap }
-            let height = ceil(line.sizeThatFits(CGSize(width: inner.width, height: .greatestFiniteMagnitude)).height)
-            line.frame = CGRect(x: 0, y: y, width: inner.width, height: height)
-            y += height
+    private static let rawTiers: [(name: CGFloat, detail: CGFloat, gap: CGFloat)] = [
+        (26, 23, 6), (24, 21, 4), (22, 19, 3), (20, 18, 2)
+    ]
+
+    private static func isFilenameLine(_ raw: String) -> Bool {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lower = trimmed.lowercased()
+        if [".mkv", ".mp4", ".avi", ".mov", ".m4v", ".ts", ".webm"].contains(where: { lower.hasSuffix($0) }) {
+            return true
         }
-        text.frame = CGRect(x: inner.minX, y: inner.minY, width: inner.width, height: bottom - inner.minY)
+        let separators = trimmed.filter { $0 == "." || $0 == "_" }.count
+        let spaces = trimmed.filter { $0 == " " }.count
+        return trimmed.count >= 42 && separators >= 4 && spaces <= 2
+    }
+
+    private func configureRawLine(_ line: UILabel, font: UIFont, width: CGFloat) {
+        line.font = font
+        let content = line.text ?? ""
+        if Self.isFilenameLine(content) {
+            line.numberOfLines = 2
+            line.lineBreakMode = .byTruncatingMiddle
+            line.adjustsFontSizeToFitWidth = false
+            return
+        }
+        let singleWidth = (content as NSString).size(withAttributes: [.font: font]).width
+        if singleWidth > width && singleWidth <= width * 1.18 {
+            line.numberOfLines = 1
+            line.lineBreakMode = .byTruncatingTail
+            line.adjustsFontSizeToFitWidth = true
+            line.minimumScaleFactor = 0.85
+        } else {
+            line.numberOfLines = 0
+            line.lineBreakMode = .byWordWrapping
+            line.adjustsFontSizeToFitWidth = false
+        }
+    }
+
+    private func layoutRaw(in inner: CGRect, bottom: CGFloat) {
+        let availableHeight = max(1, bottom - inner.minY)
+        let allLines = nameLines + detailLines
+
+        var chosenFrames: [CGRect] = []
+        var totalHeight: CGFloat = 0
+
+        for (tierIndex, tier) in Self.rawTiers.enumerated() {
+            let nameFont = UIFont.systemFont(ofSize: tier.name, weight: .semibold)
+            let detailFont = UIFont.systemFont(ofSize: tier.detail)
+            var y: CGFloat = 0
+            var frames: [CGRect] = []
+            frames.reserveCapacity(allLines.count)
+
+            for (index, line) in allLines.enumerated() {
+                if index > 0 { y += tier.gap }
+                let font = index < nameLines.count ? nameFont : detailFont
+                configureRawLine(line, font: font, width: inner.width)
+                let h = ceil(line.sizeThatFits(CGSize(width: inner.width, height: .greatestFiniteMagnitude)).height)
+                frames.append(CGRect(x: 0, y: y, width: inner.width, height: h))
+                y += h
+            }
+            chosenFrames = frames
+            totalHeight = y
+            if y <= availableHeight || tierIndex == Self.rawTiers.count - 1 { break }
+        }
+
+        for (line, frame) in zip(allLines, chosenFrames) {
+            line.frame = frame
+        }
+
+        text.frame = CGRect(x: inner.minX, y: inner.minY, width: inner.width, height: availableHeight)
+        let savedY = rawContent.frame.origin.y
+        let clampedY = max(-max(0, totalHeight - availableHeight), min(0, savedY))
+        rawContent.frame = CGRect(x: 0, y: clampedY, width: inner.width, height: max(availableHeight, totalHeight))
+        rawOverflow = max(0, totalHeight - availableHeight)
+
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         fade.frame = text.bounds
         let from = (text.bounds.height - Self.fadeHeight) / max(text.bounds.height, 1)
         fade.locations = [NSNumber(value: Double(from)), 1]
         CATransaction.commit()
-        text.layer.mask = y > text.bounds.height ? fade : nil
+        text.layer.mask = rawOverflow > 1 ? fade : nil
+
+        if isFocused && rawOverflow > 1 && rawScrollWork == nil && abs(rawContent.frame.origin.y) < 1 {
+            scheduleRawScroll()
+        } else if rawOverflow <= 1 {
+            cancelRawScroll()
+        }
+    }
+
+    private func scheduleRawScroll() {
+        rawScrollWork?.cancel()
+        let overflow = rawOverflow
+        guard isRaw, overflow > 1 else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.isRaw, self.isFocused, self.rawOverflow > 1 else { return }
+            let duration = max(1.2, Double(self.rawOverflow) / 35.0)
+            UIView.animate(withDuration: duration, delay: 0,
+                           options: [.curveEaseInOut, .beginFromCurrentState, .allowUserInteraction]) {
+                self.rawContent.frame.origin.y = -self.rawOverflow
+            }
+        }
+        rawScrollWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0, execute: work)
+    }
+
+    private func cancelRawScroll() {
+        rawScrollWork?.cancel()
+        rawScrollWork = nil
+        rawContent.layer.removeAllAnimations()
+        rawContent.frame.origin.y = 0
     }
 
     /// Sized, not scaled, as the focus ring.
@@ -459,11 +621,12 @@ final class SourceCard: UICollectionViewCell {
         detailLines.forEach { $0.textColor = ink(0.8) }
         title.textColor = ink(0.95)
         score.textColor = ink(0.95)
-        [weight, language].forEach { $0.textColor = ink(0.85) }
-        [video, audio].forEach { $0.textColor = ink(0.72) }
+        weight.textColor = ink(0.85)
+        language.textColor = ink(0.88)
+        [video, audio].forEach { $0.textColor = ink(0.78) }
         cached.tintColor = ink(cachedAlpha)
         weight.attributedText = weightText(ink)
-        rule.backgroundColor = ink(0.3)
+        rule.backgroundColor = ink(0.24)
         // Under the card: the caption's white, brighter focused.
         let caption = UIColor.white.withAlphaComponent(isFocused ? TextLevel.primary : TextLevel.secondary)
         playing.textColor = isRaw ? ink(0.55) : caption
@@ -489,7 +652,9 @@ final class SourceCard: UICollectionViewCell {
         let quiet: [NSAttributedString.Key: Any] = [.font: Self.detailFont, .foregroundColor: ink(TextLevel.secondary)]
         for (index, part) in weightParts.enumerated() {
             if index > 0 { text.append(NSAttributedString(string: " at ", attributes: quiet)) }
-            text.append(NSAttributedString(string: part.number, attributes: number))
+            let isBitratePart = estimatedBitrate && (index == 1 || weightParts.count == 1)
+            let digits = isBitratePart ? "~\(part.number)" : part.number
+            text.append(NSAttributedString(string: digits, attributes: number))
             text.append(NSAttributedString(string: " " + part.unit, attributes: quiet))
         }
         return text
@@ -535,6 +700,11 @@ final class SourceCard: UICollectionViewCell {
         sizeShadow()
         shadow.alpha = focused ? 1 : 0
         if !isRaw { placeNote() }
+        if isRaw && focused && rawOverflow > 1 {
+            scheduleRawScroll()
+        } else {
+            cancelRawScroll()
+        }
         if focused { superview?.bringSubviewToFront(self) }
     }
 

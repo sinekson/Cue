@@ -21,7 +21,12 @@ enum ServiceKey {
     /// where it can be fixed.
     @MainActor
     func handoffServer() -> KeyHandoffServer {
-        KeyHandoffServer(title: "\(name) API key", blurb: phoneBlurb, placeholder: "Paste your \(name) API key")
+        KeyHandoffServer(
+            title: "\(name) API key",
+            blurb: phoneBlurb,
+            placeholder: "Paste your \(name) API key",
+            link: phoneLink
+        )
     }
 
     @MainActor
@@ -36,17 +41,23 @@ enum ServiceKey {
         server.start()
     }
 
-    /// The phone page's text (HTML).
+    /// The phone page's plain-text subtitle.
     var phoneBlurb: String {
         switch self {
         case .tmdb:
-            return "Open <a href=\"https://www.themoviedb.org/settings/api\" target=\"_blank\" "
-                + "rel=\"noopener\">themoviedb.org/settings/api</a>, copy your "
-                + "<strong>API Key (v3 auth)</strong>, and paste it below."
+            return "Copy your API Key (v3 auth) from TMDB settings and paste it below."
         case .mdblist:
-            return "Open <a href=\"https://mdblist.com/preferences\" target=\"_blank\" "
-                + "rel=\"noopener\">mdblist.com/preferences</a>, copy your "
-                + "<strong>API key</strong>, and paste it below."
+            return "Copy your API key from MDBList preferences and paste it below."
+        }
+    }
+
+    /// Shortcut button rendered on the phone companion page.
+    var phoneLink: (title: String, url: String) {
+        switch self {
+        case .tmdb:
+            return ("Open TMDB API Settings", "https://www.themoviedb.org/settings/api")
+        case .mdblist:
+            return ("Open MDBList Preferences", "https://mdblist.com/preferences")
         }
     }
 
@@ -93,50 +104,30 @@ struct KeyHandoffPage: View {
         _server = StateObject(wrappedValue: service.handoffServer())
     }
 
+    private var status: PhoneHandoffStatus {
+        if server.lastError != nil { return .error("Network unavailable") }
+        if server.accepted { return .done("Key saved") }
+        if server.phoneConnected { return .connected }
+        if server.address != nil { return .waiting }
+        return .starting
+    }
+
     var body: some View {
-        ZStack {
-            ATVBackground()
-            VStack(spacing: CueSpacing.lg) {
-                Text("Send your \(service.name) key")
-                    .font(.system(size: 40, weight: .bold))
-                    .foregroundStyle(CueInk.primary)
-
-                if server.accepted {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 90))
-                        .foregroundStyle(CueColor.success)
-                    Text("Key saved.")
-                        .font(.system(size: 26, weight: .semibold))
-                        .foregroundStyle(CueInk.primary)
-                } else if let address = server.address {
-                    Text("Scan with your phone, or open \(address) in its browser. Both devices have to be on the same network.")
-                        .font(.system(size: 22))
-                        .foregroundStyle(CueInk.secondary)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: 900)
-                        .fixedSize(horizontal: false, vertical: true)
-                    QRCodeView(string: address, side: 360)
-                    Text(address)
-                        .font(.system(size: 24, weight: .medium, design: .monospaced))
-                        .foregroundStyle(CueColor.symbol)
-                } else if let error = server.lastError {
-                    Text(error)
-                        .font(.system(size: 22))
-                        .foregroundStyle(CueColor.error)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: 900)
-                        .fixedSize(horizontal: false, vertical: true)
-                } else {
-                    CueLoadingView(label: "Starting")
-                        .frame(height: 360)
-                }
-
-                Button(server.accepted ? "Done" : "Cancel", action: onDone)
-                    .font(.system(size: 24, weight: .semibold))
-                    .padding(.top, CueSpacing.sm)
-            }
-            .padding(CueSpacing.huge)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        PhoneHandoffStage(
+            title: "Send your \(service.name) key",
+            subtitle: "Scan with your phone camera or open the address on the same Wi-Fi network, then paste your \(service.name) API key.",
+            qrAddress: server.address,
+            displayAddress: server.displayAddress,
+            status: status,
+            error: server.lastError,
+            completed: server.accepted,
+            completedLabel: "Key Saved"
+        ) {
+            PhoneHandoffButton(
+                server.accepted ? "Done" : "Cancel",
+                icon: server.accepted ? "checkmark" : nil,
+                action: onDone
+            )
         }
         .onAppear { service.serve(server, save: save) }
         .onDisappear { server.stop() }
