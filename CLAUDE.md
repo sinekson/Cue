@@ -1499,52 +1499,8 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   is see-through: a shadow under it greyed the row, read dirty), the
   handle a ✓ (2026-11-28: flat with no lift, and grown only to the
   card's edges with ⇅, were tried). No row in the right column lights whole (decided 2026-12-02; whole lit rows, as tvOS's, were before): a row that opens a page or asks for a value is its name and one button, its value and a chevron inside ("English ›", "433 ›"), a round chevron with no value, a value set in place with a pencil (Name) (`UISettingsRow.Actions(link:)`, the list rows' buttons; the value-and-chevron button was first tried 2026-11-27 and felt off then); the PIN one row, its actions spelled (Change, Remove / Set PIN). A list to pick one from (both Languages, Copy From past three profiles) opens the menus' glass panel under its button, the current one checked, the button's chevron pointing down (`SettingsDropdown`, `Link.dropdown`; trying 2026-12-02: an options page of lit rows was before; a round check button on each of its rows was the other idea, the user's preference if the menu doesn't sit right). Only the categories light whole. Profile management lives under Nuvio.
-  **New profile** (reworked 2026-11-24, trying): a screen at a time,
-  centred (`UINewProfilePage` in the settings' controller, create mode;
-  left-aligned at the rows' edge was tried the same day: the right half
-  sat empty, the preview lost in its corner): "Step 2 of 5" over the
-  question (57 pt), its line at body under it (the dots were before);
-  the profile so far small beside the step ("[avatar] Ana · Step 3 of
-  5"; large under the question on the avatar's step looked bad); the
-  name's step: the keyboard at once, nothing of the screen under it as
-  it comes in (it flashed); the buttons bottom centre, one spot on every step
-  (`setButtons`; a focus guide strip above them: Down from the page, Up
-  back; the page itself never takes focus: on a step with nothing to
-  press it trapped focus). Content on no card, tile lines centred (a
-  focus guide each side of a short line, to its nearest tile: the engine
-  found nothing below an edge tile), the summary a 1000 pt card.
-  Name (the keyboard at once),
-  Avatar (the gate's round tiles, 120 pt, no labels, a group a line; the
-  step line's avatar follows focus, Select picks and goes on: no
-  Continue), What do you like (one row, exactly Home's moving-focus
-  rows: posters, focus edge, growth, the window's slivers; "Movie" or
-  "Series" under each name; a mix: the best-known titles of the last
-  12 years per genre, films and shows taking turns, 20 lanes, two
-  rounds (`UINewProfilePage.lanes`; TMDB's popular alone, and two rows
-  Films / Series with no peek for the second, were before);
-  liked: the taste badge's red heart top left;
-  each a starter pick via `TitleRatings.seedStarter`; Skip / Continue (n)), Start
-  from another profile (the profiles as the gate's avatars with names,
-  Start Fresh a plate as Add Profile; the primary by default; with an
-  account): Select on a profile picks it and goes down to a centred card
-  "From Seinan", Copy Settings' four parts On / Off (TV, Mobile, Desktop
-  Settings, API Keys; all on), Continue; Start Fresh goes on (all four
-  copied unseen was before), Lock this profile? (with an account: a
-  lock on a flat round plate, "No PIN" / "PIN set"; Not Now / Set a PIN,
-  once set Remove / Change / Continue), then a summary ("Ready, Ana?"):
-  one centred card as Edit Profile's: the profile on top (its avatar to
-  press: back to Avatar; "New profile, from Seinan"), Name (the keyboard
-  in place), Likes, Starts From ("Seinan · TV, Keys"), PIN, each with a
-  chevron back to its step and back (the PIN on the summary as a choice,
-  and a plain settings list, were before), then Create / Start Watching. (Before 2026-11-24: centred, a dot per step,
-  Continue between preview and tiles, posters in one faded line, the
-  copy step as a glass list.)
-  Back steps back, from the name out. The choices stay in a draft until
-  the last screen: nothing exists on the account before. Add-ons are not
-  asked: the primary's, until its own page says otherwise (they only
-  supply streams). (Tried 2026-11-24: all on one page, Edit Profile's
-  look: the guided steps were preferred.)
-  The gate's profile editor (the pencil under the focused avatar, or hold it) is the same controller with
+  **New profile** (2026-12-06: replaced the 6-step `UINewProfilePage` wizard, Copy Settings step, and starter-taste picker with `NewProfileScreen` / `NewProfileController`): the name keyboard opens at once (cancelling with an empty name exits back), then `ATVBackground` shows a vertically centered 3-band stage: top horizontal hero (160 pt live `GateAvatarFace` left of the 42 pt name and 24 pt live avatar/PIN subtitle), middle avatar selector with a `ScopePill`-style gliding category capsule bar (`Colours` + catalog groups, switching on focus) directly above a single-row horizontal `UICollectionView` of 128 pt round avatars (centered when all items fit, horizontally scrolling when wider; focus previews live on the 160 pt avatar, Select commits with a checkmark badge and stays on the tile), and a bottom horizontal action strip (`Start Watching` / `Create Profile` capsule plus round `Rename` and `Set` / `Change` / `Remove PIN` buttons with focused label hints when signed in). Starts fresh for Nuvio sync (Copy Settings stays in Edit Profile), sets `usesPrimaryAddons = true`, and non-primary profiles fall back to Primary's TMDB API key (`TMDBSettingsStore.effectiveAPIKey`, Cue-only, never pushed to another profile's sync blob); from the gate, Start Watching flies the 160 pt avatar from its screen center into the top bar.
+  The gate's profile editor (the pencil under the focused avatar, or hold it) is `CardSettingsController` with
   only `UIProfileEditPage`, centred (`ProfileGateEditor`; no Switch row;
   Back comes through the gate's exit handler, `gateEditorBack`).
   Two columns of flat cards under

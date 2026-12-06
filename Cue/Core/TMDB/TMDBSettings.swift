@@ -49,7 +49,7 @@ final class TMDBSettingsStore: ObservableObject {
             guard settings != oldValue else { return }
             save()
             TMDBService.preferredLanguage = settings.language
-            TMDBService.apiKey = settings.trimmedAPIKey
+            TMDBService.apiKey = effectiveAPIKey
             if !applyingRemote { onLocalChange?() }
         }
     }
@@ -68,6 +68,15 @@ final class TMDBSettingsStore: ObservableObject {
     /// Integrations → TMDB (Trakt-switch semantics).
     private(set) var profileID: Int
 
+    /// The active profile's own key, or Primary's when this profile hasn't
+    /// set one of its own (Cue-only fallback; never written into this
+    /// profile's synced settings).
+    var effectiveAPIKey: String {
+        let own = settings.trimmedAPIKey
+        if !own.isEmpty || profileID == 1 { return own }
+        return Self.load(profile: 1).trimmedAPIKey
+    }
+
     init() {
         profileID = ProfileScopedDefaults.activeProfileID
         settings = Self.load(profile: profileID)
@@ -77,7 +86,7 @@ final class TMDBSettingsStore: ObservableObject {
         // Localize every TMDB request from launch (get() reads this global).
         TMDBService.preferredLanguage = settings.language
         // Same for the key: every request reads it off the service.
-        TMDBService.apiKey = settings.trimmedAPIKey
+        TMDBService.apiKey = effectiveAPIKey
     }
 
     private static func load(profile: Int) -> TMDBSettings {
@@ -144,7 +153,7 @@ final class TMDBSettingsStore: ObservableObject {
 
     /// Enabled AND configured. Callers gate TMDB features on this, so turning
     /// the switch on without a key never advertises sources that can't load.
-    var isEnabled: Bool { settings.isUsable }
+    var isEnabled: Bool { !effectiveAPIKey.isEmpty }
 
     private func save() {
         guard let data = try? JSONEncoder().encode(settings) else { return }

@@ -138,8 +138,8 @@ struct ProfileSetupCopy {
     var source: Int
     var target: Int
     var tv = true
-    var mobile = true
-    var desktop = true
+    var mobile = false
+    var desktop = false
     var keys = false
     var replaceKeys = false
 
@@ -483,6 +483,7 @@ final class ProfileStore: ObservableObject {
     func setAvatar(id: Int, avatarID: String?) {
         guard let idx = profiles.firstIndex(where: { $0.id == id }) else { return }
         profiles[idx].avatarID = avatarID
+        profiles[idx].avatarURL = nil
         saveList()
         notifyChange()
     }
@@ -495,6 +496,50 @@ final class ProfileStore: ObservableObject {
     }
 
     // MARK: - Authed operations (delegated to the sync layer)
+
+    static let avatarPixelBudget: CGFloat = 256
+
+    static func avatarMemoryKey(_ url: String) -> String {
+        RemoteImage.memoryKey(url, maxDimension: nil, maxPixels: avatarPixelBudget)
+    }
+
+    private var warmCatalogTask: Task<Void, Never>?
+
+    func warmAvatarCatalog() async {
+        if let warmCatalogTask {
+            await warmCatalogTask.value
+            return
+        }
+        let task = Task { [weak self] in
+            guard let self else { return }
+            await Self.warmAvatarURLs(self.avatarCatalog.map(\.imageURL))
+            await self.loadAvatarCatalog()
+            await Self.warmAvatarURLs(self.avatarCatalog.map(\.imageURL))
+        }
+        warmCatalogTask = task
+        await task.value
+        warmCatalogTask = nil
+    }
+
+    private static func warmAvatarURLs(_ urls: [String]) async {
+        let missing = urls.filter { ImageCache.shared.image(for: avatarMemoryKey($0)) == nil }
+        guard !missing.isEmpty else { return }
+        let budget = avatarPixelBudget
+        await withTaskGroup(of: Void.self) { group in
+            var running = 0
+            for url in missing {
+                if running >= 8 {
+                    await group.next()
+                    running -= 1
+                }
+                running += 1
+                group.addTask {
+                    _ = await ImageCache.shared.preload(url, maxPixels: budget)
+                }
+            }
+            await group.waitForAll()
+        }
+    }
 
     func loadAvatarCatalog() async {
         guard !catalogFetched, let loader = avatarCatalogLoader else { return }

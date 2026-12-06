@@ -19,17 +19,21 @@ struct ProfileAvatarView: View {
     let profile: UserProfile
     var size: CGFloat = 140
 
-    @State private var image: UIImage?
+    @State private var loaded: (url: String, image: UIImage)?
 
     private var avatarURLString: String? { profiles.avatarURL(for: profile) }
 
     var body: some View {
+        let shown: UIImage? = avatarURLString.flatMap { url in
+            if let loaded, loaded.url == url { return loaded.image }
+            return ImageCache.shared.image(for: ProfileStore.avatarMemoryKey(url))
+        }
         ZStack {
             Circle().fill(Color(profileHex: profile.avatarColorHex))
-            if let image {
+            if let shown {
                 // Chosen avatar fully REPLACES the initial (drawn over the
                 // colored circle, clipped to it).
-                Image(uiImage: image)
+                Image(uiImage: shown)
                     .resizable()
                     .scaledToFill()
                     .clipShape(Circle())
@@ -47,31 +51,18 @@ struct ProfileAvatarView: View {
     /// Cached avatar load (via the shared ImageCache) so a decoded avatar shows
     /// instantly on every re-appearance instead of re-downloading and flashing.
     private func loadAvatar() async {
-        guard let urlString = avatarURLString, let url = URL(string: urlString) else {
-            image = nil
+        guard let urlString = avatarURLString else {
+            loaded = nil
             return
         }
-        if let cached = ImageCache.shared.image(for: urlString) {
-            image = cached
+        let key = ProfileStore.avatarMemoryKey(urlString)
+        if let cached = ImageCache.shared.image(for: key) {
+            if loaded?.url != urlString { loaded = (urlString, cached) }
             return
         }
-        // Through the pipeline, not URLSession.shared + UIImage(data:): the
-        // avatar renders at ≤120pt, and the raw path decoded the original
-        // full-size (lazily, ON the render path) and then re-encoded it to
-        // JPEG on the main actor inside insert(). Downsampled decode happens
-        // off-main; the original bytes go to disk as-is.
-        if let disk = await ImageCache.shared.diskImage(for: urlString, budget: 256) {
-            if !Task.isCancelled { image = disk }
-            return
-        }
-        guard let data = try? await ImageCache.shared.download(url),
-              !Task.isCancelled else { return }
-        let decoded = await Task.detached(priority: .userInitiated) {
-            ImageCache.decodeDownsampled(data, budget: 256)
-        }.value
-        guard let decoded, !Task.isCancelled else { return }
-        ImageCache.shared.insert(decoded, for: urlString, data: data)
-        image = decoded
+        _ = await ImageCache.shared.preload(urlString, maxPixels: ProfileStore.avatarPixelBudget)
+        guard !Task.isCancelled, let decoded = ImageCache.shared.image(for: key) else { return }
+        loaded = (urlString, decoded)
     }
 
     private var initial: some View {
@@ -85,8 +76,8 @@ struct ProfileAvatarView: View {
 
 /// "Who's watching?" — on the launch curtain (`LaunchCurtain`), after 4 hours
 /// away and from the top bar's avatar: for switching (a locked profile asks
-/// its PIN) and adding one — Add Profile last, below 5 (`UINewProfilePage`, one
-/// guided steps, ending in the new profile picked). Editing: holding an
+/// its PIN) and adding one — Add Profile last, below 5 (`NewProfileScreen`,
+/// one screen, ending in the new profile picked). Editing: holding an
 /// avatar opens that profile's Settings page over the gate (a locked one
 /// asks its PIN first; nothing switches). The picked avatar flies to the top bar's as Home dissolves in;
 /// Home not ready yet for that profile (the launch's preload, or another
@@ -145,7 +136,7 @@ struct ProfileGate: View {
     var body: some View {
         ZStack {
             if let id = editing {
-                ProfileGateEditor(mode: .edit(id)) {
+                ProfileGateEditor(profileID: id) {
                     editing = nil
                     // Back where it was opened: its pencil, else the avatar
                     // (deleted: the active one).
@@ -157,13 +148,17 @@ struct ProfileGate: View {
                 .background(ATVBackground())
                 .transition(.opacity)
             } else if adding {
-                ProfileGateEditor(mode: .create { created in
-                    adding = false
-                    choose(created, from: CGPoint(x: screen.width / 2, y: screen.height / 2))
-                }) {
-                    adding = false
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { focused = Self.addID }
-                }
+                NewProfileScreen(
+                    fromGate: true,
+                    onCreated: { created, center in
+                        adding = false
+                        choose(created, from: center ?? CGPoint(x: screen.width / 2, y: screen.height / 2))
+                    },
+                    onCancel: {
+                        adding = false
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { focused = Self.addID }
+                    }
+                )
                 .ignoresSafeArea()
                 .background(ATVBackground())
                 .transition(.opacity)
@@ -231,7 +226,12 @@ struct ProfileGate: View {
         }
         .task { await profiles.loadAvatarCatalog() }
         .task { await autoPickAfterRest() }
-        .onChange(of: focused) { old, _ in if old != nil { stopAutoPick() } }
+        .onChange(of: focused) { old, now in
+            if old != nil { stopAutoPick() }
+            if now == Self.addID || (now ?? 0) < 0 {
+                Task { await profiles.warmAvatarCatalog() }
+            }
+        }
     }
 
     /// The focused profile picked by itself after `autoPick` with no press

@@ -189,8 +189,6 @@ struct UISettingsSection {
     var rows: [UISettingsRow]
     /// No card of its own (a profile's header: its own colour).
     var bare = false
-    /// Narrower than the column, centred in it (the wizard's cards).
-    var width: CGFloat? = nil
 }
 
 /// A section's view: its label (24 pt semibold, tertiary, at the words'
@@ -200,10 +198,6 @@ final class UISettingsSectionView: UIView {
     let card: UISettingsCard
     private var labelHeight: NSLayoutConstraint!
     private var cardTop: NSLayoutConstraint!
-    private var leading: NSLayoutConstraint!
-    private var trailing: NSLayoutConstraint!
-    private var labelLeading: NSLayoutConstraint!
-    private var width: CGFloat?
 
     init(compact: Bool = false) {
         card = UISettingsCard(compact: compact)
@@ -215,26 +209,15 @@ final class UISettingsSectionView: UIView {
         label.numberOfLines = 1
         labelHeight = label.heightAnchor.constraint(equalToConstant: UISettings.labelRoom - 12)
         cardTop = card.topAnchor.constraint(equalTo: label.bottomAnchor, constant: 12)
-        leading = card.leadingAnchor.constraint(equalTo: leadingAnchor)
-        trailing = card.trailingAnchor.constraint(equalTo: trailingAnchor)
-        labelLeading = label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: UISettings.textInset)
         NSLayoutConstraint.activate([
             label.topAnchor.constraint(equalTo: topAnchor),
-            labelLeading,
+            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: UISettings.textInset),
             label.trailingAnchor.constraint(equalTo: trailingAnchor),
-            labelHeight, cardTop, leading, trailing,
+            labelHeight, cardTop,
+            card.leadingAnchor.constraint(equalTo: leadingAnchor),
+            card.trailingAnchor.constraint(equalTo: trailingAnchor),
             card.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
-    }
-
-    override func layoutSubviews() {
-        let side = width.map { max(0, (bounds.width - $0) / 2) } ?? 0
-        if leading.constant != side {
-            leading.constant = side
-            trailing.constant = -side
-            labelLeading.constant = side + UISettings.textInset
-        }
-        super.layoutSubviews()
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -247,10 +230,6 @@ final class UISettingsSectionView: UIView {
         cardTop.constant = labelled ? 12 : 0
         card.bare = section.bare
         card.set(section.rows)
-        if width != section.width {
-            width = section.width
-            setNeedsLayout()
-        }
     }
 }
 
@@ -287,8 +266,6 @@ class UISettingsPageView: UIView, UIScrollViewDelegate {
     private var sectionViews: [UISettingsSectionView] = []
     private var topRoom: NSLayoutConstraint!
     private let fadeMask = CAGradientLayer()
-    /// Fades out at the column's foot too (the wizard: its dots are there).
-    var fadesAtFoot = false
     private var offset: CGFloat = 0
     /// The row focus was on last in this page (it lands there again).
     private weak var lastFocused: UIView?
@@ -357,11 +334,7 @@ class UISettingsPageView: UIView, UIScrollViewDelegate {
         fadeMask.frame = holder.bounds
         let h = holder.bounds.height
         func at(_ y: CGFloat) -> NSNumber { NSNumber(value: Double(y / h)) }
-        if pinned == nil, fadesAtFoot {
-            let foot = Self.above + column.height
-            fadeMask.colors = [UIColor.clear, .clear, .black, .black, .clear, .clear].map(\.cgColor)
-            fadeMask.locations = [0, at(Self.above - Self.fade), at(Self.above), at(foot - 60), at(foot), 1]
-        } else if pinned == nil {
+        if pinned == nil {
             fadeMask.colors = [UIColor.clear.cgColor, UIColor.clear.cgColor, UIColor.black.cgColor, UIColor.black.cgColor]
             fadeMask.locations = [0, at(Self.above - Self.fade), at(Self.above), 1]
         } else {
@@ -406,31 +379,14 @@ class UISettingsPageView: UIView, UIScrollViewDelegate {
             for row in section.card.rows {
                 if row.canBecomeFocused { return row }
                 if let control = row as? UISettingsControlRow, let entry = control.entry { return entry }
-                if let buttons = row as? UISettingsButtonsRow, let entry = buttons.entry { return entry }
                 // A grid: the chosen tile (the avatar picker opens on yours), else the first.
                 if let grid = row as? UISettingsTileGridRow {
                     let tiles = grid.subviews.compactMap { $0 as? UISettingsGridTile }
                     if let tile = tiles.first(where: \.chosen) ?? tiles.first { return tile }
                 }
-                if let posters = row as? UISettingsPosterGridRow, let first = posters.firstTile { return first }
             }
         }
         return nil
-    }
-
-    /// Where focus goes next time the page takes it: the row `id` (its
-    /// first control). False: no such row.
-    @discardableResult
-    func prefer(row id: String) -> Bool {
-        layoutIfNeeded()
-        for section in sectionViews {
-            guard let row = section.card.rowView(id) else { continue }
-            let target: UIView? = row.canBecomeFocused ? row : (row as? UISettingsControlRow)?.entry
-            guard let target else { return false }
-            lastFocused = target
-            return true
-        }
-        return false
     }
 
     /// A page with nothing to press holds focus itself, unseen (Back and

@@ -93,18 +93,11 @@ struct CardSettingsRoot: UIViewControllerRepresentable {
     }
 }
 
-/// What the gate shows in the settings' controller: a held profile's page,
-/// or a new profile's.
-enum GateMode {
-    case edit(Int)
-    case create(done: (UserProfile) -> Void)
-}
-
 /// A page over the "Who's watching?" gate: the settings' controller with
 /// only a profile's page, centred (no categories, no Switch row: picking
 /// switches); Back, or the profile deleted: out.
 struct ProfileGateEditor: UIViewControllerRepresentable {
-    let mode: GateMode
+    let profileID: Int
     let onBack: () -> Void
     @EnvironmentObject private var account: NuvioAccountManager
     @EnvironmentObject private var watched: WatchedStore
@@ -127,7 +120,7 @@ struct ProfileGateEditor: UIViewControllerRepresentable {
     }
 
     func makeUIViewController(context: Context) -> CardSettingsController {
-        CardSettingsController(env: env, onBack: onBack, gateMode: mode)
+        CardSettingsController(env: env, onBack: onBack, editProfileID: profileID)
     }
 
     func updateUIViewController(_ controller: CardSettingsController, context: Context) {
@@ -139,8 +132,8 @@ struct ProfileGateEditor: UIViewControllerRepresentable {
 final class CardSettingsController: UIViewController {
     var env: SettingsEnv
     var onBack: () -> Void
-    /// The gate's page (a profile's, or a new one's) alone, centred.
-    let gateMode: GateMode?
+    /// The gate's profile page alone, centred.
+    let editProfileID: Int?
     private var editPage: UISettingsPage?
     nonisolated(unsafe) private var gateBackToken: NSObjectProtocol?
     let keyboard = UISettingsKeyboard()
@@ -173,10 +166,10 @@ final class CardSettingsController: UIViewController {
     /// The rows that opened each page in the column (Back lands on them).
     private var cameFrom: [UIView?] = []
 
-    init(env: SettingsEnv, onBack: @escaping () -> Void, gateMode: GateMode? = nil) {
+    init(env: SettingsEnv, onBack: @escaping () -> Void, editProfileID: Int? = nil) {
         self.env = env
         self.onBack = onBack
-        self.gateMode = gateMode
+        self.editProfileID = editProfileID
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -191,18 +184,8 @@ final class CardSettingsController: UIViewController {
             + Self.crumbsGap
     }
 
-    private var creating: Bool { if case .create = gateMode { return true } else { return false } }
-
     private var rightColumn: CGRect {
-        if creating {
-            // Under the wizard's heading, above its buttons, from the rows'
-            // edge (a summary's card: Settings' column width).
-            let top = Self.wizardTop
-            let width = wizardLayout == .summary ? Self.summaryWidth : 1920 - 2 * FixedFocusMetrics.inset
-            return CGRect(x: (1920 - width) / 2, y: top, width: width,
-                          height: Self.wizardButtonsTop - 24 - top)
-        }
-        return CGRect(x: gateMode == nil ? FixedFocusMetrics.inset + Self.leftWidth + Self.columnGap : (1920 - Self.rightWidth) / 2,
+        CGRect(x: editProfileID == nil ? FixedFocusMetrics.inset + Self.leftWidth + Self.columnGap : (1920 - Self.rightWidth) / 2,
                y: columnsTop,
                width: Self.rightWidth, height: 1080 - columnsTop)
     }
@@ -220,23 +203,18 @@ final class CardSettingsController: UIViewController {
                               width: 1920 - 2 * FixedFocusMetrics.inset, height: FixedFocusMetrics.titleLine)
         view.addSubview(crumbs)
 
-        if let gateMode {
-            let page: UISettingsPage = switch gateMode {
-            case .edit(let id): UIProfileEditPage(host: self, profileID: id, fromGate: true)
-            case .create(let done): UINewProfilePage(host: self, fromGate: true, onCreated: done)
-            }
-            page.fadesAtFoot = creating
+        if let editProfileID {
+            let page = UIProfileEditPage(host: self, profileID: editProfileID, fromGate: true)
             page.place(column: rightColumn)
             view.insertSubview(page, belowSubview: crumbs)
             page.visible = true
             editPage = page
-            if creating { buildChrome() }
             page.appeared()
             gateBackToken = NotificationCenter.default.addObserver(forName: .gateEditorBack, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.back() }
             }
             crumbs.frame.origin.x = rightColumn.minX + UISettings.textInset
-            if !creating { updateCrumbs() }
+            updateCrumbs()
             return
         }
 
@@ -385,189 +363,12 @@ final class CardSettingsController: UIViewController {
         updateCrumbs()
     }
 
-    // MARK: The wizard's heading, preview and buttons
-
-    /// A new profile's screens, centred (one question a screen; left-aligned
-    /// was tried 2026-11-24: the right half sat empty, the preview lost in
-    /// its corner): the step over the question, the profile so far small
-    /// beside the step (large under the question looked bad), its line under
-    /// it; the buttons bottom centre, the same spot on every step.
-    enum WizardLayout { case plain, summary }
-    static let headingSize: CGFloat = 57
-    static var stepLineY: CGFloat { StagePictureView.homeCard.minY }
-    static let stepLineHeight: CGFloat = 44
-    static var wizardHeadingY: CGFloat { stepLineY + stepLineHeight + 12 }
-    static var wizardTop: CGFloat { wizardHeadingY + 70 + 8 + 34 + 36 }
-    static let summaryWidth: CGFloat = 1000
-    static let wizardButtonsFoot: CGFloat = 1080 - 120
-    static let wizardButtonHeight: CGFloat = 52
-    static var wizardButtonsTop: CGFloat { wizardButtonsFoot - wizardButtonHeight }
-
-    private let heading = UILabel()
-    private let subheading = UILabel()
-    private var wizardLayout = WizardLayout.plain
-    private var stepLine: UISettingsHosted?
-    private var stepKey = ""
-    private var stepText = ""
-    private var shownProfile: UserProfile?
-    private let buttonStack = UIStackView()
-    private var buttonViews: [String: UISettingsRoundButton] = [:]
-    /// A strip the screen's width above the buttons: Down from the page to
-    /// the buttons, Up from them back to the page.
-    private let toButtons = UIFocusGuide()
-
-    private func buildChrome() {
-        heading.font = .systemFont(ofSize: Self.headingSize, weight: .semibold)
-        heading.textColor = CueInk.ui(TextLevel.primary)
-        heading.textAlignment = .center
-        heading.frame = CGRect(x: 0, y: Self.wizardHeadingY, width: 1920, height: 70)
-        subheading.font = .systemFont(ofSize: 24, weight: .regular)
-        subheading.textColor = CueInk.ui(TextLevel.body)
-        subheading.textAlignment = .center
-        subheading.frame = CGRect(x: 0, y: heading.frame.maxY + 8, width: 1920, height: 34)
-        for view in [heading, subheading] as [UIView] { self.view.addSubview(view) }
-        crumbs.isHidden = true
-
-        buttonStack.axis = .horizontal
-        buttonStack.spacing = 24
-        buttonStack.alignment = .center
-        view.addSubview(buttonStack)
-        view.addLayoutGuide(toButtons)
-        NSLayoutConstraint.activate([
-            toButtons.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            toButtons.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            toButtons.bottomAnchor.constraint(equalTo: view.topAnchor, constant: Self.wizardButtonsTop - 10),
-            toButtons.heightAnchor.constraint(equalToConstant: 8),
-        ])
-    }
-
-    func setChrome(_ title: String, _ subtitle: String?, step: Int, count: Int) {
-        guard creating else { return }
-        if heading.text != title || subheading.text != subtitle {
-            UIView.transition(with: view, duration: Motion.fadeDuration, options: .transitionCrossDissolve) {
-                self.heading.text = title
-                self.subheading.text = subtitle
-            }
-        }
-        stepText = "Step \(step + 1) of \(count)"
-        drawStepLine()
-    }
-
-    /// The step, with the profile so far beside it once it has an avatar
-    /// (not on the avatar's own step: it's large there).
-    private func drawStepLine() {
-        let small = shownProfile
-        let key = stepText + "|" + (small.map { "\($0.avatarColorHex)|\($0.avatarID ?? "")|\($0.name)" } ?? "")
-        guard key != stepKey else { return }
-        stepKey = key
-        let text = stepText
-        let line = env.wrap(HStack(spacing: 14) {
-            if let small {
-                ProfileAvatarView(profile: small, size: Self.stepLineHeight)
-                    .overlay { Circle().strokeBorder(Color.white.opacity(0.30), lineWidth: 1.5) }
-                Text(small.name)
-                    .font(.system(size: 24, weight: .medium))
-                    .foregroundStyle(CueInk.color(TextLevel.primary))
-                    .lineLimit(1)
-                Text("·").font(.system(size: 24, weight: .medium)).foregroundStyle(CueInk.color(TextLevel.tertiary))
-            }
-            Text(text)
-                .font(.system(size: 24, weight: .medium))
-                .foregroundStyle(CueInk.color(TextLevel.secondary))
-        }.frame(width: 1920, height: Self.stepLineHeight))
-        if let stepLine { stepLine.set(line) } else {
-            let made = UISettingsHosted(line)
-            made.frame = CGRect(x: 0, y: Self.stepLineY, width: 1920, height: Self.stepLineHeight)
-            view.addSubview(made)
-            stepLine = made
-        }
-    }
-
-    /// The profile so far (nil: none yet, the name's step), small beside
-    /// the step; on the avatar's step it follows focus.
-    func setPreview(_ profile: UserProfile?) {
-        guard creating else { return }
-        shownProfile = profile
-        drawStepLine()
-    }
-
-    /// The name's step while the keyboard is up: nothing of it shows under
-    /// the keyboard coming in (it flashed before).
-    func setChromeHidden(_ hidden: Bool) {
-        guard creating else { return }
-        let alpha: CGFloat = hidden ? 0 : 1
-        let views = [heading, subheading, stepLine, buttonStack].compactMap { $0 as UIView? }
-        guard views.contains(where: { $0.alpha != alpha }) else { return }
-        if hidden {
-            views.forEach { $0.alpha = 0 }
-        } else {
-            UIView.animate(withDuration: Motion.fadeDuration) { views.forEach { $0.alpha = 1 } }
-        }
-    }
-
-    /// The step's buttons, bottom centre (none: Select on the page goes on).
-    func setButtons(_ actions: [SettingsAction]) {
-        guard creating else { return }
-        var kept: [UISettingsRoundButton] = []
-        for action in actions {
-            let button = buttonViews[action.id] ?? UISettingsRoundButton()
-            buttonViews[action.id] = button
-            button.set(icon: action.icon, danger: action.danger, nudge: 0)
-            button.set(words: action.title)
-            button.accessibilityLabel = action.title
-            button.onSelect = { action.action() }
-            kept.append(button)
-        }
-        for (key, button) in buttonViews where !kept.contains(where: { $0 === button }) {
-            button.removeFromSuperview()
-            buttonViews[key] = nil
-        }
-        for (index, button) in kept.enumerated() where buttonStack.arrangedSubviews.firstIndex(of: button) != index {
-            buttonStack.insertArrangedSubview(button, at: index)
-        }
-        let size = buttonStack.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
-        buttonStack.frame = CGRect(x: (1920 - size.width) / 2, y: Self.wizardButtonsTop,
-                                   width: size.width, height: Self.wizardButtonHeight)
-        aimButtonsGuide(focused: UISettings.focusedView(in: view))
-    }
-
-    /// From the page the strip leads to the buttons; from them, back.
-    private func aimButtonsGuide(focused: UIView?) {
-        let inButtons = focused?.isDescendant(of: buttonStack) ?? false
-        if inButtons {
-            toButtons.preferredFocusEnvironments = editPage.map { [$0] } ?? []
-            toButtons.isEnabled = editPage?.firstFocusable != nil
-        } else {
-            toButtons.preferredFocusEnvironments = buttonStack.arrangedSubviews.first.map { [$0] } ?? []
-            toButtons.isEnabled = !buttonStack.arrangedSubviews.isEmpty
-        }
-    }
-
-    /// Where the page sits: under the question, under the large preview
-    /// (the avatar's step), or a card of Settings' rows' width (the summary).
-    func setWizardLayout(_ layout: WizardLayout) {
-        guard creating, layout != wizardLayout, let editPage else { return }
-        wizardLayout = layout
-        editPage.place(column: rightColumn)
-    }
-
-    /// Focus to the page's first row (a step changed); a step with nothing
-    /// to press on the page, or `buttons`: to its first button.
-    func refocusPage(buttons: Bool = false) {
-        if creating, buttons || editPage?.firstFocusable == nil, let first = buttonStack.arrangedSubviews.first {
-            focus(first)
-        } else {
-            focus(editPage)
-        }
-    }
-
     // MARK: Breadcrumbs
 
     /// Where you are, over both columns at the rows' words: the category,
     /// the pages opened from it — the last at primary. (The group was
     /// dropped 2026-11-23: its label is beside the category already.)
     private func updateCrumbs() {
-        guard !creating else { return }
         let names = [editPage?.title ?? shown.title] + stack.compactMap(\.title)
         let text = NSMutableAttributedString()
         for (index, name) in names.enumerated() {
@@ -589,7 +390,6 @@ final class CardSettingsController: UIViewController {
 
     override var preferredFocusEnvironments: [UIFocusEnvironment] {
         if let wanted, wanted.window != nil { return [wanted] }
-        if creating, editPage?.firstFocusable == nil, let first = buttonStack.arrangedSubviews.first { return [first] }
         if let editPage { return [stack.last ?? editPage] }
         return menuRows[shown].map { [$0] } ?? []
     }
@@ -602,7 +402,6 @@ final class CardSettingsController: UIViewController {
             leftFrom = from.isDescendant(of: menu) ? nil : from
         }
         wanted = nil
-        if creating { aimButtonsGuide(focused: context.nextFocusedView) }
         refreshFocusState(focused: context.nextFocusedView)
     }
 
@@ -631,7 +430,6 @@ final class CardSettingsController: UIViewController {
     private func back() {
         if !stack.isEmpty { close() }
         else if let editPage {
-            if editPage.handleBack() { return }
             editPage.leave()
             onBack()
         }
@@ -675,9 +473,6 @@ class UISettingsPage: UISettingsPageView {
     }
 
     required init?(coder: NSCoder) { fatalError() }
-
-    /// Back on the page itself: true when it took a step back instead.
-    func handleBack() -> Bool { false }
 
     /// What the page watches.
     func setUp() {}
@@ -748,7 +543,7 @@ class UISettingsPage: UISettingsPageView {
     /// "API Key" over the key (masked) and whether it works; Type, Send
     /// from Phone, Remove (Undo until the page is left). A new key is checked before it's
     /// saved.
-    func keyRow(_ service: ServiceKey, key: String, state: KeyState,
+    func keyRow(_ service: ServiceKey, key: String, state: KeyState, fallbackDetail: String? = nil,
                 setKey: @escaping (String) -> Void) -> UISettingsRow {
         if state.checked != key {
             state.checked = key
@@ -765,7 +560,7 @@ class UISettingsPage: UISettingsPageView {
         let detail: String
         if state.checking { detail = "Checking the key…" }
         else if state.failed { detail = "That key didn't work. Check you copied all of it." }
-        else if key.isEmpty { detail = "Not added" }
+        else if key.isEmpty { detail = fallbackDetail ?? "Not added" }
         else { detail = ServiceKey.masked(key) + (state.works == false ? " · Not working" : state.works == true ? " · Working" : "") }
         let check: (String) -> Void = { [weak self] text in
             let candidate = text.trimmingCharacters(in: .whitespacesAndNewlines)

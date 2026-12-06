@@ -12,6 +12,11 @@ final class NuvioSettingsPage: UISettingsPage {
         if let sync = NuvioSyncManager.shared { watch(sync) }
     }
 
+    override func appeared() {
+        let profiles = env.profiles
+        Task { await profiles.warmAvatarCatalog() }
+    }
+
     override func sections() -> [UISettingsSection] {
         guard case .signedIn(_, let email) = env.account.authState else {
             // Signed out: the two ways in, on the row.
@@ -96,9 +101,11 @@ final class NuvioSettingsPage: UISettingsPage {
     }
 
     private func addProfile() {
-        host.present(ProfileGateEditor(mode: .create { [weak self] _ in self?.host.dismissPresented() }) { [weak self] in
-            self?.host.dismissPresented()
-        }
+        host.present(NewProfileScreen(
+            fromGate: false,
+            onCreated: { [weak self] _, _ in self?.host.dismissPresented() },
+            onCancel: { [weak self] in self?.host.dismissPresented() }
+        )
         .ignoresSafeArea()
         .background(ATVBackground())
         .onExitCommand { NotificationCenter.default.post(name: .gateEditorBack, object: nil) })
@@ -134,14 +141,16 @@ final class TMDBSettingsPage: UISettingsPage {
 
     override func sections() -> [UISettingsSection] {
         let tmdb = env.tmdb
-        let apiKey = tmdb.settings.trimmedAPIKey
+        let ownKey = tmdb.settings.trimmedAPIKey
+        let effectiveKey = tmdb.effectiveAPIKey
+        let fallback = ownKey.isEmpty && !effectiveKey.isEmpty ? "Using Primary's key" : nil
         let options = TMDBLanguages.options.map { SettingsOption(id: $0, label: TMDBLanguages.displayName($0)) }
         let description = "Titles, taglines and descriptions in this language where TMDB has it."
         let selection = tmdb.settings.language
         // One card: the key (its how-to while there's none), then Language.
         return [
-            UISettingsSection(rows: [keyRow(.tmdb, key: apiKey, state: key) { tmdb.setAPIKey($0) }]
-                              + (apiKey.isEmpty ? [.note(ServiceKey.tmdb.howTo)] : []) + [
+            UISettingsSection(rows: [keyRow(.tmdb, key: ownKey, state: key, fallbackDetail: fallback) { tmdb.setAPIKey($0) }]
+                              + (effectiveKey.isEmpty ? [.note(ServiceKey.tmdb.howTo)] : []) + [
                 .link(.init(id: "t.language", title: "Language", description: description,
                             value: options.first { $0.id == selection }?.label, dropdown: true) { [weak self] in
                     guard let view = self?.host.view else { return }

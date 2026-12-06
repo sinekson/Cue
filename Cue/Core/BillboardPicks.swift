@@ -3055,31 +3055,6 @@ extension CueRows {
         store()
     }
 
-    /// A new profile's picks (What do you like), written under its own id:
-    /// it needn't be the active one. Only a start for its taste
-    /// (`CueRows.starterFade`), on the device, never shown as ratings.
-    func seedStarter(_ items: [MetaItem], for target: Int) {
-        guard !items.isEmpty else { return }
-        load()
-        let now = Date()
-        func add(to all: inout [String: Entry]) {
-            for item in items where all[item.id] == nil {
-                all[item.id] = Entry(rating: .starter, at: now, type: item.type, name: item.name)
-            }
-        }
-        if target == profile {
-            add(to: &entries)
-            store()
-            return
-        }
-        let url = Self.url(target)
-        var all = (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode([String: Entry].self, from: $0) } ?? [:]
-        add(to: &all)
-        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if let data = try? JSONEncoder().encode(all) { try? data.write(to: url, options: .atomic) }
-        version &+= 1
-    }
-
     /// Why These Rows' Remove: these ratings gone.
     func clear(_ ids: [String]) {
         load()
