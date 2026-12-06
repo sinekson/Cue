@@ -41,18 +41,24 @@ final class SearchViewModel: ObservableObject {
     /// moment later (120 ms after the last key, older lookups dropped).
     /// (Focusing a suggestion only previews its text in the field; the
     /// query changes once it's chosen.)
-    func suggest() {
+    func suggest(deferImmediate: Bool = false) {
         suggestTask?.cancel()
         let typed = query.trimmingCharacters(in: .whitespaces).lowercased()
         guard !typed.isEmpty else { setSuggestions([]); return }
-        if let base = (1...typed.count).reversed().lazy
+        if !deferImmediate,
+           let base = (1...typed.count).reversed().lazy
             .map({ String(typed.prefix($0)) }).first(where: { self.hitCache[$0] != nil }) {
             setSuggestions(Self.names((hitCache[base] ?? []).map(\.fame), for: typed))
         }
-        guard hitCache[typed] == nil else { return }
+        if !deferImmediate, hitCache[typed] != nil { return }
         suggestTask = Task {
             try? await Task.sleep(nanoseconds: 120_000_000)
             guard !Task.isCancelled else { return }
+            if let base = (1...typed.count).reversed().lazy
+                .map({ String(typed.prefix($0)) }).first(where: { self.hitCache[$0] != nil }) {
+                setSuggestions(Self.names((hitCache[base] ?? []).map(\.fame), for: typed))
+            }
+            guard hitCache[typed] == nil else { return }
             let found = await hits(for: typed)
             guard !Task.isCancelled else { return }
             setSuggestions(Self.names(found.map(\.fame), for: typed))
@@ -413,6 +419,8 @@ struct SearchView: View {
     @ObservedObject var viewModel: SearchViewModel
     /// Its tab is in front (the row leaves the focus engine otherwise).
     var active = true
+    /// No NavigationStack destination pushed over Search.
+    var atRoot = true
 
     /// Details, pushed without the system's slide (`DetailTransition` has
     /// already brought it in).
@@ -420,6 +428,11 @@ struct SearchView: View {
     /// A person's / a studio's page (TMDB id, name).
     var onOpenPerson: (Int, String) -> Void = { _, _ in }
     var onOpenStudio: (Int, String) -> Void = { _, _ in }
+    var onRebuildSearch: () -> Void = {}
+
+    private var activeSuggestions: [String] {
+        viewModel.query.isEmpty ? viewModel.recentSearches : viewModel.suggestions
+    }
 
 
     var body: some View {
@@ -430,8 +443,10 @@ struct SearchView: View {
             page(rowHeight: SearchRowController.rowHeight)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .ignoresSafeArea(edges: [.horizontal, .bottom])
-            SearchKeyboardLine()
-                .frame(width: 1, height: 1)
+            SearchKeyboardLine(active: active, atRoot: atRoot, query: viewModel.query,
+                               onRebuildSearch: onRebuildSearch)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .allowsHitTesting(false)
         }
         // Only a real change (the field writes its text back as the system
         // re-applies the suggestions; the same text needn't rebuild the page).
@@ -443,16 +458,17 @@ struct SearchView: View {
         // with text, what you may mean (`SearchViewModel.suggest`). Select
         // searches. (Only completions: a Button among them — Clear — sent
         // tvOS into an endless focus/reload loop that froze Search.)
+        // Keep one structural ForEach across empty/typed states so tvOS doesn't
+        // tear down the suggestion bar mid-selection when a completion is picked.
         .searchSuggestions {
-            if viewModel.query.isEmpty {
-                ForEach(viewModel.recentSearches, id: \.self) { search in Text(search).searchCompletion(search) }
-            } else {
-                ForEach(viewModel.suggestions, id: \.self) { name in Text(name).searchCompletion(name) }
-            }
+            ForEach(activeSuggestions, id: \.self) { text in Text(text).searchCompletion(text) }
         }
-        .onChange(of: viewModel.query) { _, _ in
+        .onChange(of: viewModel.query) { old, new in
+            let pickedCompletion = (old.isEmpty && new.count >= 2)
+                || viewModel.recentSearches.contains(new)
+                || viewModel.suggestions.contains(new)
             viewModel.search()
-            viewModel.suggest()
+            viewModel.suggest(deferImmediate: pickedCompletion)
         }
     }
 
@@ -905,9 +921,18 @@ final class SearchBack {
 /// system's line is hidden (the scope bar draws its own). Also: no "search
 /// for what's typed" chip (`styleSuggestions`), and Back onto the keyboard.
 struct SearchKeyboardLine: UIViewRepresentable {
+    var active = true
+    var atRoot = true
+    var query = ""
+    var onRebuildSearch: () -> Void = {}
+
     func makeUIView(context: Context) -> Anchor { Anchor() }
 
     func updateUIView(_ anchor: Anchor, context: Context) {
+        anchor.active = active
+        anchor.atRoot = atRoot
+        anchor.onRebuildSearch = onRebuildSearch
+        anchor.syncHealthCheck()
         DispatchQueue.main.async { anchor.hideSystemLine() }
     }
 
@@ -915,6 +940,12 @@ struct SearchKeyboardLine: UIViewRepresentable {
         private weak var search: UISearchController?
         /// The system's page under the keyboard (ours is in it).
         private weak var page: UIView?
+        var active = true
+        var atRoot = true
+        var onRebuildSearch: () -> Void = {}
+        private var repairWork: DispatchWorkItem?
+        private var hardRepairWork: DispatchWorkItem?
+        private static var lastRebuild: CFTimeInterval = 0
 
         override init(frame: CGRect) {
             super.init(frame: frame)
@@ -922,6 +953,11 @@ struct SearchKeyboardLine: UIViewRepresentable {
         }
 
         required init?(coder: NSCoder) { fatalError() }
+
+        override func willMove(toWindow newWindow: UIWindow?) {
+            super.willMove(toWindow: newWindow)
+            if newWindow == nil { cancelChecks() }
+        }
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
@@ -937,16 +973,91 @@ struct SearchKeyboardLine: UIViewRepresentable {
             SearchBack.shared.anchor = self
             styleSuggestions(search)
             hideSystemLine()
+            syncHealthCheck()
         }
 
         override func layoutSubviews() {
             super.layoutSubviews()
             hideSystemLine()
+            if active, atRoot, isKeyboardMissing() {
+                scheduleKeyboardCheck(delay: 0.35)
+            }
         }
 
         func hideSystemLine() {
             guard let root = search?.view else { return }
             for line in lines(root) { line.isHidden = true }
+        }
+
+        func syncHealthCheck() {
+            guard active, atRoot else {
+                cancelChecks()
+                return
+            }
+            scheduleKeyboardCheck(delay: 0.35)
+        }
+
+        private func cancelChecks() {
+            repairWork?.cancel()
+            repairWork = nil
+            hardRepairWork?.cancel()
+            hardRepairWork = nil
+        }
+
+        private func scheduleKeyboardCheck(delay: TimeInterval) {
+            repairWork?.cancel()
+            hardRepairWork?.cancel()
+            hardRepairWork = nil
+            let work = DispatchWorkItem { [weak self] in
+                guard let self, self.active, self.atRoot, self.window != nil else { return }
+                guard self.isKeyboardMissing(), let search = self.search else { return }
+                let origin = self.convert(self.bounds.origin, to: search.view)
+                NSLog("[Search] keyboard missing (isActive=%d, origin=%.0f,%.0f); attempting soft recovery",
+                      search.isActive ? 1 : 0, origin.x, origin.y)
+                if !search.isActive { search.isActive = true }
+                search.view.setNeedsLayout()
+                search.view.layoutIfNeeded()
+                if search.searchBar.canBecomeFirstResponder {
+                    search.searchBar.becomeFirstResponder()
+                }
+                let hard = DispatchWorkItem { [weak self] in
+                    guard let self, self.active, self.atRoot, self.window != nil else { return }
+                    guard self.isKeyboardMissing() else { return }
+                    let now = CACurrentMediaTime()
+                    guard now - Self.lastRebuild >= 3.0 else { return }
+                    Self.lastRebuild = now
+                    NSLog("[Search] soft recovery did not restore keyboard; rebuilding search host")
+                    self.onRebuildSearch()
+                }
+                self.hardRepairWork = hard
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: hard)
+            }
+            repairWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        }
+
+        private func isKeyboardMissing() -> Bool {
+            guard active, atRoot, window != nil,
+                  let search, let results = search.searchResultsController,
+                  search.view.window != nil,
+                  search.view.bounds.height >= 500, search.view.bounds.width >= 500 else {
+                return false
+            }
+            let contentOrigin = convert(bounds.origin, to: search.view)
+            guard contentOrigin.y < 120, contentOrigin.x < 120 else { return false }
+            return !search.isActive || !hasVisibleKeyboard(in: search.view, skipping: results.view, bounds: search.view.bounds)
+        }
+
+        private func hasVisibleKeyboard(in view: UIView, skipping excluded: UIView, bounds rootBounds: CGRect) -> Bool {
+            guard view !== excluded, !view.isHidden, view.alpha > 0.01 else { return false }
+            let name = NSStringFromClass(type(of: view))
+            if view is UISearchBar || view is UITextField || name.contains("Keyboard") || name.contains("SystemInput") {
+                let rect = view.convert(view.bounds, to: search?.view)
+                if rect.intersects(rootBounds), rect.width >= 100, rect.height >= 36 {
+                    return true
+                }
+            }
+            return view.subviews.contains { hasVisibleKeyboard(in: $0, skipping: excluded, bounds: rootBounds) }
         }
 
         /// The suggestions as the Apple TV app's: without the system's own

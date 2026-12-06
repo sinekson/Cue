@@ -205,10 +205,11 @@ extension RootView {
         }
     }
 
-    func searchRoot(active: Bool) -> some View {
+    func searchRoot(active: Bool, atRoot: Bool, onRebuildSearch: @escaping () -> Void) -> some View {
         SearchView(
             viewModel: searchViewModel,
             active: active,
+            atRoot: atRoot,
             onOpenInPlace: { item in
                 var transaction = Transaction()
                 transaction.disablesAnimations = true
@@ -219,7 +220,8 @@ extension RootView {
             },
             onOpenStudio: { id, name in
                 browse(.init(kind: .company, id: id, name: name), backdrop: nil, $searchPath)
-            }
+            },
+            onRebuildSearch: onRebuildSearch
         )
         .probeScreen("Search")
     }

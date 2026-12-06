@@ -51,6 +51,9 @@ struct RootView: View {
     @State var lastHomePopAt: Date?
     /// Tabs opened so far: each stays alive once built (`selectedContent`).
     @State var visitedTabs: Set<Int> = [AppTab.home.rawValue]
+    /// Bumped only if tvOS collapses `UISearchController`'s keyboard so the
+    /// Search `NavigationStack` can cleanly remount with a fresh keyboard.
+    @State var searchHostEpoch = 0
     @ObservedObject var launch = LaunchPreloader.shared
 
     var body: some View {
@@ -389,7 +392,11 @@ struct RootView: View {
         switch tab {
         case .search:
             NavigationStack(path: $searchPath) {
-                searchRoot(active: active)
+                searchRoot(active: active, atRoot: searchPath.isEmpty) {
+                    var instant = Transaction()
+                    instant.disablesAnimations = true
+                    withTransaction(instant) { searchHostEpoch += 1 }
+                }
                     .onExitCommand {
                         // From the scopes or the row: onto the keyboard first.
                         if SearchBack.shared.anchor?.backToKeyboard() == true { return }
@@ -397,6 +404,7 @@ struct RootView: View {
                     }
                     .navigationDestination(for: Route.self) { destination(for: $0, path: trail($searchPath)) }
             }
+            .id(searchHostEpoch)
             // Apple's search field and keyboard (UISearchController) ignore
             // the safe-area inset, and sat under the bar — a plain one here,
             // 20 pt more than the other pages' (the field read cramped under it).
