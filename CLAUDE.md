@@ -1352,7 +1352,10 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   title on Fribb's list, the genres of at least half its entries, a
   month on disk; AniList decides which, TMDB's order what comes first,
   Animation always first; Slice of Life, Mecha, Sports… aren't genres
-  here; no answer, TMDB's); other shows TMDB's, its lumps split by
+  here; no answer, TMDB's: a reader waits 2 s at most, the lookup
+  kept for the next, AniList left a minute after it fails; Fribb's
+  list read as it is when a week old, the new one fetched for the next
+  run, so nothing waits on its 6 MB); other shows TMDB's, its lumps split by
   keywords only (Sci-Fi & Fantasy: Fantasy with fantasy's keywords,
   Science Fiction with sci-fi's, both with both; Action & Adventure the
   same way; War & Politics is War), so they never get Romance, Horror,
@@ -1396,8 +1399,10 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   sentence read as nothing happening), starting points (presets) and the count beside them (TMDB's total as "About 1,200 movies": Cue drops a few itself; all loaded, the real number). TMDB's
   discover behind it; anime = Animation + Japanese, with a genre word
   AniList's genres decide, as on the chips (TMDB asked without it, Cue
-  keeping those with it, `animeGenre`; the count then what's loaded; a
-  genre AniList lacks, Crime, War…, TMDB's); genres are Cue's
+  keeping those with it, tested on TMDB's ids before the titles are
+  made, three pages at once, `animeGenre`; the count then what's
+  loaded; a title AniList has no answer for, and a genre it lacks,
+  Crime, War…, TMDB's); genres are Cue's
   (`Genres`, below); movies & shows
   mixed one of each in turn. Rating by IMDb's own file and the badges'
   rules (Cue drops, so then the count is what's loaded, "60+"); order "best

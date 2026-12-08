@@ -355,6 +355,15 @@ struct InstalledAddon: Codable, Identifiable, Hashable {
 
 // MARK: - Meta
 
+extension MetaItem {
+    /// The same title with other genres (Cue's, over an add-on's).
+    func with(genres: [String]) -> MetaItem {
+        MetaItem(id: id, type: type, name: name, poster: poster, background: background, logo: logo,
+                 description: description, releaseInfo: releaseInfo, imdbRating: imdbRating,
+                 runtime: runtime, genres: genres, cast: cast, videos: videos)
+    }
+}
+
 struct MetaItem: Codable, Identifiable, Hashable {
     let id: String
     let type: String

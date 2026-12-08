@@ -91,6 +91,8 @@ extension TMDBService {
         let releaseInfo: String?
         let rating: Double?
         var genres: [String]? = nil
+        /// TMDB's own genre ids, where a list gave them (Discover's test).
+        var genreIDs: [Int] = []
         /// TMDB's vote count, where the order needs it (Search's best-known
         /// titles).
         var votes: Int = 0

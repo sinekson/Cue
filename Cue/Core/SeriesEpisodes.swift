@@ -28,14 +28,7 @@ enum SeriesEpisodes {
         // The genres the title came with: Cue's (`Genres`, TMDB's or an
         // anime's AniList's), not the add-on's (Cinemeta's are IMDb's three,
         // alphabetical: Spice and Wolf's facts line read "Adventure").
-        if let genres = item.genres, !genres.isEmpty, meta.genres != genres {
-            meta = MetaItem(
-                id: meta.id, type: meta.type, name: meta.name,
-                poster: meta.poster, background: meta.background, logo: meta.logo,
-                description: meta.description, releaseInfo: meta.releaseInfo,
-                imdbRating: meta.imdbRating, runtime: meta.runtime,
-                genres: genres, cast: meta.cast, videos: meta.videos)
-        }
+        if let genres = item.genres, !genres.isEmpty, meta.genres != genres { meta = meta.with(genres: genres) }
         if meta.isSeries, meta.id.hasPrefix("tt"), !(meta.videos ?? []).isEmpty,
            let addon = addonManager.metaAddons(for: meta.type, id: meta.id).first {
             if findParts, ShowParts.needsLook(meta.id) { await lookForParts(meta, addon: addon) }

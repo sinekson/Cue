@@ -731,10 +731,13 @@ final class DiscoverModel: ObservableObject, PreparedPage {
 
     /// Anime with a genre word: AniList's genres decide, as on their chips
     /// (`AnimeGenres`), not TMDB's query: TMDB is asked for the anime and
-    /// the other words, Cue keeps those with the genre (`withGenre`). A
-    /// genre AniList doesn't have (Crime, War…) is asked of TMDB still.
+    /// the other words, Cue keeps those with the genre, tested on TMDB's
+    /// ids before the titles are made (AniList's answers batched, no TMDB
+    /// request per title: a test through each title's traits cost two and
+    /// was slow); one AniList doesn't know by TMDB's genres, as the chips. A genre AniList doesn't have (Crime, War…), or a
+    /// person's page (their credits, read on the device), asks TMDB's.
     var animeGenre: Int? {
-        guard pick(.style) == "anime", let genre = Genres.genre(named: pick(.genre)),
+        guard pick(.style) == "anime", subject?.kind != .person, let genre = Genres.genre(named: pick(.genre)),
               Genres.aniList.values.contains(genre.id) else { return nil }
         return genre.id
     }
@@ -749,12 +752,13 @@ final class DiscoverModel: ObservableObject, PreparedPage {
         guard !Task.isCancelled else { return (TMDBService.BrowsePage(items: [], total: 0, hasMore: false), start) }
         let model = pick(.order) == "foryou" ? await CueRows.tasteModel() : nil
         guard !Task.isCancelled else { return (TMDBService.BrowsePage(items: [], total: 0, hasMore: false), start) }
-        // Reordered here (best for you, top rated): three pages at a time.
-        let least = model != nil || pick(.order) == "top" ? 3 : 1
-        let rating = pick(.rating)
-        let hideSeen = pick(.watched) == "hidden"
         let quarter = option(.era).quarter?()
         let genre = animeGenre
+        // Three pages at a time where they're reordered (best for you, top
+        // rated) or most are dropped (an anime genre).
+        let least = model != nil || pick(.order) == "top" || genre != nil ? 3 : 1
+        let rating = pick(.rating)
+        let hideSeen = pick(.watched) == "hidden"
         let pages = quarter == nil && genre == nil ? 5 : 10
         var items: [MetaItem] = []
         var known = Set<String>()
@@ -788,10 +792,6 @@ final class DiscoverModel: ObservableObject, PreparedPage {
                 batch = await Self.begun(batch, in: quarter)
                 guard !Task.isCancelled else { return (TMDBService.BrowsePage(items: [], total: 0, hasMore: false), start) }
             }
-            if let genre, !batch.isEmpty {
-                batch = await Self.withGenre(batch, genre)
-                guard !Task.isCancelled else { return (TMDBService.BrowsePage(items: [], total: 0, hasMore: false), start) }
-            }
             items = batch
         }
         while more, !Task.isCancelled, page < start + pages, page - start < least || items.count < 18 {
@@ -803,10 +803,6 @@ final class DiscoverModel: ObservableObject, PreparedPage {
             }
             if let quarter {
                 kept = await Self.begun(kept, in: quarter)
-                guard !Task.isCancelled else { return (TMDBService.BrowsePage(items: [], total: 0, hasMore: false), start) }
-            }
-            if let genre, !kept.isEmpty {
-                kept = await Self.withGenre(kept, genre)
                 guard !Task.isCancelled else { return (TMDBService.BrowsePage(items: [], total: 0, hasMore: false), start) }
             }
             for item in kept where known.insert(item.id).inserted { items.append(item) }
@@ -850,14 +846,6 @@ final class DiscoverModel: ObservableObject, PreparedPage {
                 return anime.contains(imdb: item.id, tmdb: found.tmdbID, name: item.name)
             }
             return await TMDBService.seasonPremieres(tmdbID: found.tmdbID).contains { $0 >= first && $0 <= last }
-        }
-        return zip(items, keep).filter(\.1).map(\.0)
-    }
-
-    /// The titles whose genres (Cue's: an anime's AniList's) hold `genre`.
-    private static func withGenre(_ items: [MetaItem], _ genre: Int) async -> [MetaItem] {
-        let keep = await boundedConcurrentMap(items, limit: 8) { item -> Bool in
-            await TMDBService.cueTraits(imdbID: item.id, type: item.type)?.traits.genres.contains(genre) ?? false
         }
         return zip(items, keep).filter(\.1).map(\.0)
     }
@@ -935,7 +923,16 @@ final class DiscoverModel: ObservableObject, PreparedPage {
         case nil:
             break
         }
-        return await TMDBService.browse(filter: query, isMovie: isMovie, page: page)
+        guard let genre = animeGenre else {
+            return await TMDBService.browse(filter: query, isMovie: isMovie, page: page)
+        }
+        // The chips' rule (`Genres.cue`): AniList's, else TMDB's (a lumped
+        // one as both its parts).
+        return await TMDBService.browse(filter: query, isMovie: isMovie, page: page) { item in
+            let anime = await AnimeGenres.genres(tmdbID: item.tmdbID, isMovie: item.isMovie)
+            return Genres.cue(item.genreIDs, isMovie: item.isMovie, keywords: nil, anime: anime)
+                .flatMap(Genres.parts).contains(genre)
+        }
     }
 
     /// Newest: nothing not out yet, whatever the year word says (the
@@ -2128,7 +2125,14 @@ enum AniList {
 /// AniList's ids to IMDb's and TMDB's: the community's list (Fribb's
 /// anime-lists, ~6 MB), kept on disk a week, read once a run.
 enum AnimeIDs {
-    struct Ref: Sendable { let imdb: String?; let tmdb: Int?; let isMovie: Bool }
+    /// `films`: a film entry's TMDB ids (the list gives them as a list:
+    /// `{"movie": [372058]}`; a show's as one number).
+    struct Ref: Sendable {
+        let imdb: String?
+        let tmdb: Int?
+        let isMovie: Bool
+        var films: [Int] = []
+    }
 
     @MainActor private static var task: Task<[Int: Ref], Never>?
 
@@ -2147,11 +2151,20 @@ enum AnimeIDs {
             .appendingPathComponent("CueCache/anime-ids.json")
         let age = (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
             .map { Date().timeIntervalSince($0) } ?? .infinity
-        var data = try? Data(contentsOf: file)
-        if data == nil || age > maxAge, let (fresh, _) = try? await URLSession.shared.data(from: source) {
-            data = fresh
+        @Sendable func download() async -> Data? {
+            guard let (fresh, _) = try? await URLSession.shared.data(from: source) else { return nil }
             try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? fresh.write(to: file)
+            return fresh
+        }
+        // A week-old copy is read as it is, the new one fetched for the
+        // next run: genres, Details and the rows wait on this list, never
+        // on a 6 MB download (only the first ever).
+        var data = try? Data(contentsOf: file)
+        if data == nil {
+            data = await download()
+        } else if age > maxAge {
+            Task.detached(priority: .background) { _ = await download() }
         }
         guard let data, let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [:] }
         var out: [Int: Ref] = [:]
@@ -2159,10 +2172,11 @@ enum AnimeIDs {
             guard let anilist = entry["anilist_id"] as? Int else { continue }
             let imdb = (entry["imdb_id"] as? [String])?.first ?? entry["imdb_id"] as? String
             let ids = entry["themoviedb_id"] as? [String: Any]
-            let film = ids?["movie"] as? Int
-            let tmdb = ids?["tv"] as? Int ?? film
+            func numbers(_ value: Any?) -> [Int] { (value as? [Int]) ?? (value as? Int).map { [$0] } ?? [] }
+            let films = numbers(ids?["movie"])
+            let tmdb = numbers(ids?["tv"]).first ?? films.first
             guard imdb != nil || tmdb != nil else { continue }
-            out[anilist] = Ref(imdb: imdb, tmdb: tmdb, isMovie: film != nil && ids?["tv"] == nil)
+            out[anilist] = Ref(imdb: imdb, tmdb: tmdb, isMovie: !films.isEmpty && ids?["tv"] == nil, films: films)
         }
         return out
     }
@@ -2200,7 +2214,11 @@ extension AnimeIDs {
                 return await Task.detached(priority: .utility) {
                     var out: [String: [Int]] = [:]
                     for (id, ref) in all {
-                        if let tmdb = ref.tmdb { out["\(ref.isMovie ? "m" : "t"):\(tmdb)", default: []].append(id) }
+                        if ref.isMovie {
+                            for film in ref.films { out["m:\(film)", default: []].append(id) }
+                        } else if let tmdb = ref.tmdb {
+                            out["t:\(tmdb)", default: []].append(id)
+                        }
                     }
                     return out
                 }.value
@@ -2221,22 +2239,47 @@ extension AnimeIDs {
 enum AnimeGenres {
     private static let cache = DiskCache<[String]>(name: "anilist-genres")
     private static let keep: TimeInterval = 30 * 24 * 60 * 60
+    /// One lookup a title at a time, however many ask.
+    private static var asking: [String: Task<[String]?, Never>] = [:]
+    /// AniList failed (down, or its limit): not asked until then.
+    private static var heldUntil = Date.distantPast
+    /// The longest a reader waits (Details' opening, the rows, Discover's
+    /// page): the lookup runs on and is kept for the next read; TMDB's
+    /// genres until then.
+    private static let wait: Duration = .seconds(2)
 
     static func genres(tmdbID: Int, isMovie: Bool) async -> [String]? {
         let key = "\(isMovie ? "m" : "t"):\(tmdbID)"
         if let hit = await cache.value(for: key, ttl: keep) { return hit }
         let entries = await AnimeIDs.anilist(tmdb: tmdbID, isMovie: isMovie)
-        guard !entries.isEmpty, let found = await AnimeFranchise.nodes(entries) else { return nil }
-        let lists = entries.compactMap { found[$0]?.genres }
-        guard !lists.isEmpty else { return nil }
+        guard !entries.isEmpty, Date() >= heldUntil else { return nil }
+        let task = asking[key] ?? Task { @MainActor in
+            defer { asking[key] = nil }
+            guard let found = await AnimeFranchise.nodes(entries) else {
+                heldUntil = Date().addingTimeInterval(60)
+                return nil
+            }
+            let list = Self.genres(of: entries.compactMap { found[$0]?.genres })
+            await cache.store(list, for: key)
+            return list
+        }
+        asking[key] = task
+        return await withTaskGroup(of: [String]?.self) { group in
+            group.addTask { await task.value }
+            group.addTask { try? await Task.sleep(for: wait); return nil }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+    }
+
+    /// AniList's order, those on at least half the entries.
+    private static func genres(of lists: [[String]]) -> [String] {
         var counts: [String: Int] = [:]
         for list in lists { for genre in Set(list) { counts[genre, default: 0] += 1 } }
-        // AniList's order, those on at least half the entries.
-        let genres = lists.flatMap { $0 }.reduce(into: [String]()) { out, genre in
+        return lists.flatMap { $0 }.reduce(into: [String]()) { out, genre in
             if !out.contains(genre), counts[genre, default: 0] * 2 >= lists.count { out.append(genre) }
         }
-        await cache.store(genres, for: key)
-        return genres
     }
 }
 

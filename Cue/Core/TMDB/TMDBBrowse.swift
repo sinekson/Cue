@@ -19,14 +19,28 @@ extension TMDBService {
     /// `with_companies`, `with_networks`), movies or shows, the best known
     /// first: by votes — lasting fame (TMDB's popularity is mostly this
     /// week's; it can't sort by a blend), as `studioBestKnown`.
+    /// `keep`: a test on TMDB's id before the titles are made (Discover's
+    /// anime genre, by AniList: no request per title it drops).
     static func browse(filter: [String: String], isMovie: Bool, page: Int,
-                       language: String = preferredLanguage) async -> BrowsePage {
+                       language: String = preferredLanguage,
+                       keep: (@Sendable (TMDBRawItem) async -> Bool)? = nil) async -> BrowsePage {
         var query = filter
         query["sort_by"] = filter["sort_by"] ?? "vote_count.desc"
         query["page"] = String(page)
         let result = await discoverPage(path: isMovie ? "/discover/movie" : "/discover/tv", with: query,
                                         isMovie: isMovie, language: language)
-        let shown = result.items.filter { $0.poster != nil }
+        var shown = result.items.filter { $0.poster != nil }
+        if let keep {
+            let kept = await withTaskGroup(of: (Int, Bool).self) { group in
+                for (index, item) in shown.enumerated() {
+                    group.addTask { (index, await keep(item)) }
+                }
+                var out = Set<Int>()
+                for await (index, ok) in group where ok { out.insert(index) }
+                return out
+            }
+            shown = shown.enumerated().filter { kept.contains($0.offset) }.map(\.element)
+        }
         return BrowsePage(items: await mapToMetaItems(shown), total: result.total,
                           hasMore: page < min(result.pages, 500))
     }
@@ -58,6 +72,7 @@ extension TMDBService {
                 releaseInfo: (r.release_date ?? r.first_air_date).map { String($0.prefix(4)) },
                 rating: r.vote_average,
                 genres: genreNames(r.genre_ids, isMovie: isMovie),
+                genreIDs: r.genre_ids ?? [],
                 votes: r.vote_count ?? 0
             )
         }
