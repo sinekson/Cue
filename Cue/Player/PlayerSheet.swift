@@ -19,6 +19,7 @@ final class PanelTab: UIView {
     /// press, where a tab acts on focus.
     private var glass: GlassBacking?
     private var pressed = false
+    private let tilt = FocusTilt()
     /// The symbol turns while it works, as the loading dots: a half turn (it
     /// looks the same there), a brief rest, again; stopped, it settles on its
     /// next half turn, never longer than a quick settle.
@@ -199,6 +200,7 @@ final class PanelTab: UIView {
 
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         super.didUpdateFocus(in: context, with: coordinator)
+        tilt.setActive(isFocused, on: self, target: self, style: .pill)
         if glass != nil {
             ButtonFocus.white(isFocused) { self.paint() }
             ButtonFocus.size(.focus) { self.paintSize() }

@@ -1,4 +1,6 @@
+import SwiftUI
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 
 /// Image loading for the UIKit cells: memory cache, then disk, then network
 /// (decoded off the main thread); stale results are dropped.
@@ -210,5 +212,587 @@ final class TopAlignedLabel: UILabel {
     override func drawText(in rect: CGRect) {
         let fitted = textRect(forBounds: rect, limitedToNumberOfLines: numberOfLines)
         super.drawText(in: CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: fitted.height))
+    }
+}
+
+/// Touchpad parallax tilt, foreground depth, and moving specular sheen
+/// driven by UIKit's `UIMotionEffect` for the single focused view.
+@MainActor
+final class FocusTilt {
+    struct Style: Sendable {
+        let maxAngle: CGFloat
+        let maxShift: CGFloat
+        let sheenOpacity: Float
+        let foregroundShift: CGFloat
+        let maxEdgeLift: CGFloat?
+
+        static let card = Style(maxAngle: 0.062, maxShift: 7, sheenOpacity: 0.21, foregroundShift: 0, maxEdgeLift: nil)
+        static let landscape = Style(maxAngle: 0.042, maxShift: 7, sheenOpacity: 0.19, foregroundShift: 0, maxEdgeLift: nil)
+        static let showcase = Style(maxAngle: 0.042, maxShift: 7, sheenOpacity: 0.19, foregroundShift: 5, maxEdgeLift: nil)
+        static let ranked = Style(maxAngle: 0.058, maxShift: 7, sheenOpacity: 0.21, foregroundShift: 4, maxEdgeLift: nil)
+        static let wide = Style(maxAngle: 0.022, maxShift: 6, sheenOpacity: 0.15, foregroundShift: 6, maxEdgeLift: nil)
+        static let pill = Style(maxAngle: 0.010, maxShift: 8, sheenOpacity: 0, foregroundShift: 0, maxEdgeLift: 1.5)
+    }
+
+    private static let settleKey = "cue.focusTilt.settle"
+
+    private static let sheenImage: CGImage? = {
+        let side: CGFloat = 256
+        let size = CGSize(width: side, height: side)
+        let image = UIGraphicsImageRenderer(size: size).image { context in
+            let stops = (0...15).map { CGFloat($0) / 15 }
+            let colors = stops.map { r in
+                let falloff = (1 - r * r) * (1 - r * r)
+                return UIColor.white.withAlphaComponent(falloff * 0.90).cgColor
+            } as CFArray
+            guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                            colors: colors, locations: stops) else { return }
+            let center = CGPoint(x: side / 2, y: side / 2)
+            context.cgContext.drawRadialGradient(gradient, startCenter: center, startRadius: 0,
+                                                 endCenter: center, endRadius: side / 2, options: [])
+        }
+        return image.cgImage
+    }()
+
+    private static func restPosition(in bounds: CGRect) -> CGPoint {
+        CGPoint(x: bounds.midX, y: bounds.midY - bounds.height * 0.44)
+    }
+
+    static func makeSheenLayer() -> CALayer {
+        let layer = CALayer()
+        layer.contents = sheenImage
+        layer.opacity = 0
+        return layer
+    }
+
+    static func layoutSheen(_ layer: CALayer, in bounds: CGRect) {
+        guard !bounds.isEmpty else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.bounds = CGRect(origin: .zero, size: CGSize(width: bounds.width * 2.4, height: bounds.height * 0.95))
+        if layer.opacity == 0 {
+            layer.position = restPosition(in: bounds)
+        }
+        CATransaction.commit()
+    }
+
+    private final class Probe: UIMotionEffect {
+        var onOffset: (@MainActor (UIOffset) -> Void)?
+
+        override init() { super.init() }
+        required init?(coder: NSCoder) { super.init(coder: coder) }
+
+        override func copy(with zone: NSZone? = nil) -> Any {
+            let copy = Probe()
+            copy.onOffset = onOffset
+            return copy
+        }
+
+        override func keyPathsAndRelativeValues(forViewerOffset viewerOffset: UIOffset) -> [String: Any]? {
+            MainActor.assumeIsolated { onOffset?(viewerOffset) }
+            return ["center": NSValue(cgPoint: .zero)]
+        }
+    }
+
+    private var probe: Probe?
+    private weak var attachedHost: UIView?
+    private weak var targetView: UIView?
+    private weak var sheenLayer: CALayer?
+    private weak var foregroundView: UIView?
+    private weak var elevatedHostLayer: CALayer?
+    private weak var elevatedLayer: CALayer?
+    private var style: Style = .card
+    private var lastOffset: UIOffset = .zero
+    private var settleToken = 0
+
+    func setActive(_ active: Bool, on host: UIView, target: UIView,
+                   sheen: CALayer? = nil, foreground: UIView? = nil, elevate: CALayer? = nil,
+                   style: Style) {
+        let enabled = active && PerformanceSettingsStore.shared.motionOn
+        if enabled {
+            self.style = style
+            if attachedHost === host, targetView === target, sheenLayer === sheen,
+               foregroundView === foreground, elevatedLayer === elevate, probe != nil {
+                return
+            }
+            if let oldHost = attachedHost, let oldProbe = probe {
+                oldHost.removeMotionEffect(oldProbe)
+            }
+            resetStored(animated: false, resetElevation: true)
+            settleToken &+= 1
+            lastOffset = .zero
+            target.layer.removeAnimation(forKey: Self.settleKey)
+            foreground?.layer.removeAnimation(forKey: Self.settleKey)
+            sheen?.removeAnimation(forKey: Self.settleKey)
+            let next = Probe()
+            next.onOffset = { [weak self] offset in
+                self?.apply(offset)
+            }
+            probe = next
+            attachedHost = host
+            targetView = target
+            sheenLayer = sheen
+            foregroundView = foreground
+            elevatedHostLayer = host.layer
+            elevatedLayer = elevate
+            host.layer.zPosition = 200
+            elevate?.zPosition = 200
+            if let sheen, style.sheenOpacity > 0 {
+                if let bounds = sheen.superlayer?.bounds, !bounds.isEmpty {
+                    CATransaction.begin()
+                    CATransaction.setDisableActions(true)
+                    sheen.position = Self.restPosition(in: bounds)
+                    sheen.transform = CATransform3DIdentity
+                    CATransaction.commit()
+                }
+                sheen.opacity = style.sheenOpacity
+            }
+            host.addMotionEffect(next)
+        } else {
+            if attachedHost == nil, probe == nil, targetView == nil,
+               target.layer.animation(forKey: Self.settleKey) != nil {
+                return
+            }
+            let oldHost = attachedHost
+            if let oldHost, let oldProbe = probe {
+                oldHost.removeMotionEffect(oldProbe)
+            }
+            probe = nil
+            attachedHost = nil
+            lastOffset = .zero
+            settleToken &+= 1
+            let token = settleToken
+            let hostLayer = host.layer
+            let extraLayer = elevate ?? elevatedLayer
+            let oldHostLayer = elevatedHostLayer
+            let settling = reset(target: target, host: host, sheen: sheen, foreground: foreground)
+            if targetView !== target || sheenLayer !== sheen || foregroundView !== foreground {
+                resetStored(animated: true, resetElevation: false, oldHost: oldHost)
+            }
+            if settling {
+                hostLayer.zPosition = 100
+                extraLayer?.zPosition = 100
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.30) { [weak self, weak hostLayer, weak extraLayer, weak oldHostLayer] in
+                    guard let self, self.settleToken == token else { return }
+                    hostLayer?.zPosition = 0
+                    extraLayer?.zPosition = 0
+                    oldHostLayer?.zPosition = 0
+                }
+            } else {
+                hostLayer.zPosition = 0
+                extraLayer?.zPosition = 0
+                oldHostLayer?.zPosition = 0
+            }
+            targetView = nil
+            sheenLayer = nil
+            foregroundView = nil
+            elevatedHostLayer = nil
+            elevatedLayer = nil
+        }
+    }
+
+    func detach(from host: UIView, reset shouldReset: Bool) {
+        let oldHost = attachedHost
+        if let oldProbe = probe {
+            host.removeMotionEffect(oldProbe)
+            if attachedHost === host {
+                probe = nil
+                attachedHost = nil
+            }
+        }
+        lastOffset = .zero
+        settleToken &+= 1
+        host.layer.zPosition = 0
+        if elevatedHostLayer === host.layer {
+            elevatedHostLayer = nil
+        }
+        if shouldReset {
+            host.layer.removeAnimation(forKey: Self.settleKey)
+            targetView?.layer.removeAnimation(forKey: Self.settleKey)
+            foregroundView?.layer.removeAnimation(forKey: Self.settleKey)
+            sheenLayer?.removeAnimation(forKey: Self.settleKey)
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            resetStored(animated: false, resetElevation: true, oldHost: oldHost)
+            CATransaction.commit()
+        }
+        targetView = nil
+        sheenLayer = nil
+        foregroundView = nil
+        elevatedHostLayer = nil
+        elevatedLayer = nil
+    }
+
+    private func setTiltTransform(_ transform: CATransform3D, on target: UIView, host: UIView?) {
+        if target === host {
+            target.layer.sublayerTransform = transform
+        } else {
+            target.layer.transform = transform
+        }
+    }
+
+    private func animateLayerToIdentity(_ layer: CALayer, sublayer: Bool) -> Bool {
+        let keyPath = sublayer ? "sublayerTransform" : "transform"
+        let model = sublayer ? layer.sublayerTransform : layer.transform
+        let alreadySettling = layer.animation(forKey: Self.settleKey) != nil
+        if alreadySettling, CATransform3DEqualToTransform(model, CATransform3DIdentity) {
+            return true
+        }
+        let source = alreadySettling ? (layer.presentation() ?? layer) : layer
+        let from = sublayer ? source.sublayerTransform : source.transform
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if sublayer {
+            layer.sublayerTransform = CATransform3DIdentity
+        } else {
+            layer.transform = CATransform3DIdentity
+        }
+        CATransaction.commit()
+        layer.removeAnimation(forKey: Self.settleKey)
+        if CATransform3DEqualToTransform(from, CATransform3DIdentity) {
+            return false
+        }
+        let anim = CASpringAnimation(keyPath: keyPath)
+        anim.mass = 1
+        anim.stiffness = 320
+        anim.damping = 35.8
+        anim.fromValue = NSValue(caTransform3D: from)
+        anim.toValue = NSValue(caTransform3D: CATransform3DIdentity)
+        anim.duration = anim.settlingDuration
+        layer.add(anim, forKey: Self.settleKey)
+        return true
+    }
+
+    private func animateSheenOut(_ sheen: CALayer) {
+        let alreadyFading = sheen.animation(forKey: Self.settleKey) != nil
+        if alreadyFading, sheen.opacity == 0 {
+            return
+        }
+        let from = (alreadyFading ? (sheen.presentation() ?? sheen) : sheen).opacity
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        sheen.opacity = 0
+        sheen.transform = CATransform3DIdentity
+        CATransaction.commit()
+        sheen.removeAnimation(forKey: Self.settleKey)
+        guard from > 0 else { return }
+        let anim = CABasicAnimation(keyPath: "opacity")
+        anim.fromValue = from
+        anim.toValue = Float(0)
+        anim.duration = 0.18
+        anim.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        sheen.add(anim, forKey: Self.settleKey)
+    }
+
+    @discardableResult
+    private func reset(target: UIView, host: UIView?, sheen: CALayer?, foreground: UIView?) -> Bool {
+        let tilted = animateLayerToIdentity(target.layer, sublayer: target === host)
+        if let foreground {
+            _ = animateLayerToIdentity(foreground.layer, sublayer: false)
+        }
+        if let sheen {
+            animateSheenOut(sheen)
+        }
+        return tilted
+    }
+
+    private func resetStored(animated: Bool, resetElevation: Bool, oldHost: UIView? = nil) {
+        let host = oldHost ?? attachedHost
+        if animated {
+            if let targetView {
+                _ = animateLayerToIdentity(targetView.layer, sublayer: targetView === host)
+            }
+            if let foregroundView {
+                _ = animateLayerToIdentity(foregroundView.layer, sublayer: false)
+            }
+            if let sheenLayer {
+                animateSheenOut(sheenLayer)
+            }
+        } else {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            if let targetView {
+                setTiltTransform(CATransform3DIdentity, on: targetView, host: host)
+            }
+            foregroundView?.layer.transform = CATransform3DIdentity
+            sheenLayer?.opacity = 0
+            sheenLayer?.transform = CATransform3DIdentity
+            CATransaction.commit()
+        }
+        if resetElevation {
+            elevatedHostLayer?.zPosition = 0
+            elevatedLayer?.zPosition = 0
+        }
+    }
+
+    nonisolated static func transform(for offset: UIOffset, size: CGSize = .zero, style: Style) -> CATransform3D {
+        let h = max(-1, min(1, offset.horizontal))
+        let v = max(-1, min(1, offset.vertical))
+        var angleY = style.maxAngle
+        var angleX = style.maxAngle
+        if let lift = style.maxEdgeLift {
+            if size.width > 0 { angleY = min(angleY, lift / (size.width / 2)) }
+            if size.height > 0 { angleX = min(angleX, lift / (size.height / 2)) }
+        }
+        var t = CATransform3DIdentity
+        t.m34 = -1 / 1800
+        t = CATransform3DTranslate(t, h * style.maxShift, v * style.maxShift, 0)
+        t = CATransform3DRotate(t, -h * angleY, 0, 1, 0)
+        t = CATransform3DRotate(t, v * angleX, 1, 0, 0)
+        return t
+    }
+
+    private func apply(_ offset: UIOffset) {
+        guard let target = targetView else { return }
+        let h = max(-1, min(1, offset.horizontal))
+        let v = max(-1, min(1, offset.vertical))
+        if h == 0, v == 0, hypot(lastOffset.horizontal, lastOffset.vertical) > 0.06 {
+            _ = reset(target: target, host: attachedHost, sheen: sheenLayer, foreground: foregroundView)
+            lastOffset = .zero
+            return
+        }
+        lastOffset = UIOffset(horizontal: h, vertical: v)
+
+        target.layer.removeAnimation(forKey: Self.settleKey)
+        foregroundView?.layer.removeAnimation(forKey: Self.settleKey)
+        sheenLayer?.removeAnimation(forKey: Self.settleKey)
+
+        let clamped = UIOffset(horizontal: h, vertical: v)
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+
+        setTiltTransform(Self.transform(for: clamped, size: target.bounds.size, style: style),
+                         on: target, host: attachedHost)
+
+        if let foreground = foregroundView, style.foregroundShift != 0 {
+            foreground.layer.transform = CATransform3DMakeTranslation(
+                h * style.foregroundShift, v * style.foregroundShift, 0)
+        }
+
+        if let sheen = sheenLayer, style.sheenOpacity > 0,
+           let bounds = sheen.superlayer?.bounds, !bounds.isEmpty {
+            let rest = Self.restPosition(in: bounds)
+            let dy = v >= 0 ? v * bounds.height * 0.86 : v * bounds.height * 0.72
+            sheen.transform = CATransform3DIdentity
+            sheen.position = CGPoint(x: rest.x + h * bounds.width * 0.42, y: rest.y + dy)
+            let share: Float = v >= 0 ? 1 : Float(max(0, 1 + v * 0.75))
+            sheen.opacity = style.sheenOpacity * share
+        }
+    }
+}
+
+/// Focusable UIKit pill host for SwiftUI buttons so tvOS delivers real
+/// `UIMotionEffect` tilt via `FocusTilt` while keeping all pill styling in SwiftUI.
+struct TiltPillButton<Content: View>: UIViewRepresentable {
+    var style: FocusTilt.Style = .pill
+    var pressLift: CGFloat = DetailActionButton.focusScale
+    var tiltEnabled: Bool = true
+    let action: () -> Void
+    var onFocus: ((Bool) -> Void)? = nil
+    var onAnchor: ((UIView) -> Void)? = nil
+    @ViewBuilder let content: (Bool) -> Content
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeUIView(context: Context) -> TiltPillHostView<Content> {
+        TiltPillHostView(
+            style: style,
+            pressLift: pressLift,
+            isEnabled: isEnabled,
+            tiltEnabled: tiltEnabled,
+            action: action,
+            onFocus: onFocus,
+            content: content
+        )
+    }
+
+    func updateUIView(_ view: TiltPillHostView<Content>, context: Context) {
+        view.update(
+            style: style,
+            pressLift: pressLift,
+            isEnabled: isEnabled,
+            tiltEnabled: tiltEnabled,
+            action: action,
+            onFocus: onFocus,
+            content: content
+        )
+        onAnchor?(view)
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: TiltPillHostView<Content>, context: Context) -> CGSize? {
+        uiView.fittingSize(for: proposal)
+    }
+}
+
+final class TiltPillHostView<Content: View>: UIView {
+    private let host: UIHostingController<Content>
+    private let tilt = FocusTilt()
+    private var lit = false
+    private var pressed = false
+    private var pressedAt = Date.distantPast
+    private var pressID = 0
+
+    private var content: (Bool) -> Content
+    private var style: FocusTilt.Style
+    private var pressLift: CGFloat
+    private var isEnabled: Bool
+    private var tiltEnabled: Bool
+    private var action: () -> Void
+    private var onFocus: ((Bool) -> Void)?
+
+    init(style: FocusTilt.Style,
+         pressLift: CGFloat,
+         isEnabled: Bool,
+         tiltEnabled: Bool,
+         action: @escaping () -> Void,
+         onFocus: ((Bool) -> Void)?,
+         content: @escaping (Bool) -> Content) {
+        self.style = style
+        self.pressLift = pressLift
+        self.isEnabled = isEnabled
+        self.tiltEnabled = tiltEnabled
+        self.action = action
+        self.onFocus = onFocus
+        self.content = content
+        self.host = UIHostingController(rootView: content(false))
+        super.init(frame: .zero)
+        clipsToBounds = false
+        backgroundColor = .clear
+        host.view.backgroundColor = .clear
+        host.view.clipsToBounds = false
+        host.view.isUserInteractionEnabled = false
+        host.safeAreaRegions = []
+        addSubview(host.view)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var canBecomeFocused: Bool { isEnabled }
+
+    override var intrinsicContentSize: CGSize {
+        fittingSize(for: .unspecified)
+    }
+
+    func fittingSize(for proposal: ProposedViewSize) -> CGSize {
+        let w = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? 10_000
+        let h = proposal.height.flatMap { $0.isFinite ? $0 : nil } ?? 10_000
+        let measured = host.sizeThatFits(in: CGSize(width: w, height: h))
+        return CGSize(width: measured.width.rounded(.up), height: measured.height.rounded(.up))
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        host.view.bounds = CGRect(origin: .zero, size: bounds.size)
+        host.view.center = CGPoint(x: bounds.midX, y: bounds.midY)
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil {
+            tilt.detach(from: self, reset: true)
+            if lit || pressed {
+                lit = false
+                pressed = false
+                pressID &+= 1
+                transform = .identity
+                host.rootView = content(false)
+            }
+        }
+    }
+
+    private var elevatedContainer: CALayer? {
+        superview?.subviews.count == 1 ? superview?.layer : nil
+    }
+
+    private func syncTilt() {
+        tilt.setActive(lit && tiltEnabled, on: self, target: host.view, elevate: elevatedContainer, style: style)
+    }
+
+    func update(style: FocusTilt.Style,
+                pressLift: CGFloat,
+                isEnabled: Bool,
+                tiltEnabled: Bool,
+                action: @escaping () -> Void,
+                onFocus: ((Bool) -> Void)?,
+                content: @escaping (Bool) -> Content) {
+        self.style = style
+        self.pressLift = pressLift
+        self.isEnabled = isEnabled
+        self.tiltEnabled = tiltEnabled
+        self.action = action
+        self.onFocus = onFocus
+        self.content = content
+        host.rootView = content(lit)
+        invalidateIntrinsicContentSize()
+        syncTilt()
+    }
+
+    override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
+        super.didUpdateFocus(in: context, with: coordinator)
+        let now = context.nextFocusedView === self
+        guard now != lit else { return }
+        lit = now
+        if !now, pressed {
+            pressed = false
+            pressID &+= 1
+            animatePress(released: false)
+        }
+        host.rootView = content(now)
+        syncTilt()
+        onFocus?(now)
+    }
+
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        guard isEnabled, presses.contains(where: { $0.type == .select }) else {
+            super.pressesBegan(presses, with: event)
+            return
+        }
+        pressed = true
+        pressedAt = .now
+        pressID &+= 1
+        animatePress(released: false)
+    }
+
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        guard presses.contains(where: { $0.type == .select }) else {
+            super.pressesEnded(presses, with: event)
+            return
+        }
+        guard pressed else { return }
+        let id = pressID
+        let left = DetailActionButton.pressInTime - Date.now.timeIntervalSince(pressedAt)
+        if isEnabled { action() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, left)) { [weak self] in
+            guard let self, self.pressed, self.pressID == id else { return }
+            self.pressed = false
+            self.animatePress(released: true)
+        }
+    }
+
+    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        if pressed {
+            pressed = false
+            pressID &+= 1
+            animatePress(released: false)
+        }
+        super.pressesCancelled(presses, with: event)
+    }
+
+    private func animatePress(released: Bool) {
+        guard pressLift > 1 else { return }
+        if pressed {
+            let scale = 1 / pressLift
+            UIView.animate(withDuration: DetailActionButton.pressInTime, delay: 0,
+                           options: [.curveEaseOut, .beginFromCurrentState, .allowUserInteraction]) {
+                self.transform = CGAffineTransform(scaleX: scale, y: scale)
+            }
+            return
+        }
+        guard transform != .identity else { return }
+        UIView.animate(withDuration: released ? 0.3 : TopNavFocus.leaveTime, delay: 0, usingSpringWithDamping: 1,
+                       initialSpringVelocity: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+            self.transform = .identity
+        }
     }
 }

@@ -164,8 +164,11 @@ final class SourceCard: UICollectionViewCell {
     /// On the player's shelf: the colour at this, the glass showing through.
     private static let overFilmOpacity: CGFloat = 0.6
 
+    private let tiltStage = UIView()
     private let card = UIView()
     private let shadow = UIView()
+    private let sheenLayer = FocusTilt.makeSheenLayer()
+    private let tilt = FocusTilt()
     /// Styled's places.
     private let styled = UIView()
     private let title = UILabel()
@@ -211,13 +214,16 @@ final class SourceCard: UICollectionViewCell {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
+        tiltStage.isUserInteractionEnabled = false
+        tiltStage.clipsToBounds = false
+        contentView.addSubview(tiltStage)
         shadow.isUserInteractionEnabled = false
-        contentView.addSubview(shadow)
+        tiltStage.addSubview(shadow)
         FixedFocusRing.attachShadow(to: shadow)
         card.clipsToBounds = true
         card.layer.cornerRadius = Spotlight.cornerRadius
         card.layer.cornerCurve = .continuous
-        contentView.addSubview(card)
+        tiltStage.addSubview(card)
         title.font = Self.nameFont
         weight.font = Self.detailFont
         language.font = Self.factFont
@@ -235,6 +241,7 @@ final class SourceCard: UICollectionViewCell {
         fade.colors = [UIColor.black.cgColor, UIColor.clear.cgColor]
         // A quiet note, not a label: the card's own brighter rest says it too.
         for sub in [styled, text, foot] as [UIView] { card.addSubview(sub) }
+        card.layer.addSublayer(sheenLayer)
         mark.contentMode = .center
         applyFocus(false)
     }
@@ -244,6 +251,7 @@ final class SourceCard: UICollectionViewCell {
 
     override func prepareForReuse() {
         super.prepareForReuse()
+        tilt.detach(from: self, reset: true)
         cancelRawScroll()
         rawOverflow = 0
         estimatedBitrate = false
@@ -366,10 +374,14 @@ final class SourceCard: UICollectionViewCell {
     override func layoutSubviews() {
         super.layoutSubviews()
         // Bounds and centre: they may be grown (transformed).
+        tiltStage.bounds = CGRect(origin: .zero, size: faceSize)
+        tiltStage.center = CGPoint(x: bounds.midX, y: faceSize.height / 2)
+        let localCenter = CGPoint(x: faceSize.width / 2, y: faceSize.height / 2)
         card.bounds = CGRect(origin: .zero, size: faceSize)
-        card.center = CGPoint(x: bounds.midX, y: faceSize.height / 2)
+        card.center = localCenter
+        FocusTilt.layoutSheen(sheenLayer, in: card.bounds)
         styled.frame = card.bounds
-        shadow.center = card.center
+        shadow.center = localCenter
         sizeShadow()
         let inner = card.bounds.insetBy(dx: Self.inset, dy: Self.inset)
         let footHeight = ceil(Self.detailFont.lineHeight)
@@ -440,8 +452,8 @@ final class SourceCard: UICollectionViewCell {
     /// to the card at its focused size.
     private func placeNote() {
         let lead = PlayingBars.size.width + Self.leadGap
-        let top = Self.face.height * (isFocused ? 1 + lift : 1) / 2 + card.center.y + FixedFocusMetrics.infoGap
-        let left = card.center.x - Self.face.width / 2 + FixedFocusMetrics.textIndent
+        let top = Self.face.height * (isFocused ? 1 + lift : 1) / 2 + tiltStage.center.y + FixedFocusMetrics.infoGap
+        let left = tiltStage.center.x - Self.face.width / 2 + FixedFocusMetrics.textIndent
         playing.frame = CGRect(x: left + lead, y: top, width: playing.bounds.width, height: 30)
         placeLead()
     }
@@ -705,6 +717,7 @@ final class SourceCard: UICollectionViewCell {
         } else {
             cancelRawScroll()
         }
+        tilt.setActive(focused, on: self, target: tiltStage, sheen: sheenLayer, style: .landscape)
         if focused { superview?.bringSubviewToFront(self) }
     }
 

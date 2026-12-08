@@ -1615,9 +1615,6 @@ struct DetailActionButton: View {
 
     /// Its hold menu open (Play).
     @State private var held = false
-    /// A new button after each hold: SwiftUI's Button stays pressed once a
-    /// hold has cancelled its press (the next hold then didn't move it).
-    @State private var pressGeneration = 0
     /// Lit by ITS OWN focus (a press redraws this button alone — the page's
     /// `lit` reached it late: through the page's redraw, and across the rows'
     /// SwiftUI host). `lit` only until focus first comes or goes (the swap's
@@ -1688,7 +1685,17 @@ struct DetailActionButton: View {
         // (Not when its hold menu just opened: the release still reached
         // the button — Details opened under the menu.)
         // (Back's scroll up to these buttons running: dropped.)
-        Button(action: { if !held, !FixedFocusRowsController.backScrolling { action() } }) {
+        let focusScale = untintedGlass ? Self.detailsFocusScale : Self.focusScale
+        TiltPillButton(
+            style: .pill,
+            pressLift: focusScale,
+            tiltEnabled: !held,
+            action: { if !held, !FixedFocusRowsController.backScrolling { action() } },
+            onFocus: focusChanged
+        ) { focused in
+            let isLit = focused || (!focusKnown && lit)
+            let base = isLit ? focusScale : 1
+            let scale = held ? base + FixedFocusMetrics.heldGrowth : base
             HStack(spacing: 10) {
                 // A labelled button: its name alone; an icon button: its icon.
                 if bare {
@@ -1721,33 +1728,28 @@ struct DetailActionButton: View {
             }
             .padding(.horizontal, bare ? 0 : Self.labelPadding)
             .frame(width: bare ? Self.height : nil, height: Self.height)
-            .modifier(ActionFace(lit: shownLit, untintedGlass: untintedGlass))
-            // Under it while focused (outside its frame: the row never moves
-            // for it): a show's episode, the bare button's name.
-            .overlay(alignment: .top) {
-                if let text = isPrimary ? caption : bare ? title : nil {
-                    Text(text)
-                        .font(.system(size: Self.captionSize, weight: .medium))
-                        .foregroundStyle(AppGlass.textMuted)
-                        .lineLimit(1)
-                        .fixedSize()
-                        .opacity(shownLit ? 1 : 0)
-                        .animation(litAnimation, value: shownLit)
-                        .offset(y: Self.height + Self.captionGap)
-                }
+            .modifier(ActionFace(lit: isLit, untintedGlass: untintedGlass))
+            .scaleEffect(scale)
+            .animation(held ? .easeOut(duration: FixedFocusMetrics.heldDuration) : Self.grow, value: scale)
+        }
+        // Under it while focused (outside its frame: the row never moves
+        // for it): a show's episode, the bare button's name.
+        .overlay(alignment: .top) {
+            if let text = isPrimary ? caption : bare ? title : nil {
+                Text(text)
+                    .font(.system(size: Self.captionSize, weight: .medium))
+                    .foregroundStyle(AppGlass.textMuted)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .opacity(shownLit ? 1 : 0)
+                    .animation(litAnimation, value: shownLit)
+                    .offset(y: Self.height + Self.captionGap)
             }
         }
-        .buttonStyle(DetailPressStyle(lit: shownLit, held: held,
-                                       focusScale: untintedGlass ? Self.detailsFocusScale : Self.focusScale,
-                                       onFocus: focusChanged))
-        .id(pressGeneration)
         // Hold Select (Play): straight to its sources — through `HoldMenu`
         // (the press is cancelled: no Play on release), no menu.
         .holdMenu(focused: shownLit && (onHold != nil || holdEntries != nil), direct: holdEntries == nil,
-                  onHeld: { now in
-                      held = now
-                      if !now { pressGeneration += 1 }
-                  }) {
+                  onHeld: { held = $0 }) {
             holdEntries ?? onHold.map { [MenuEntry(title: "Choose Source", icon: "list.and.film", run: $0)] } ?? []
         }
     }
@@ -1828,65 +1830,6 @@ struct FlatPillFocus: ViewModifier {
                                  leaveFade: TopNavFocus.leaveFade))
             .scaleEffect(lit ? scale : 1)
             .animation(lit ? TopNavFocus.open : TopNavFocus.leave, value: lit)
-    }
-}
-
-/// The buttons' size — the cards' rule: focused larger (a scale: a cheap
-/// transform), pressed 3 % less, a little more while its hold menu is open.
-private struct DetailPressStyle: ButtonStyle {
-    let lit: Bool
-    let held: Bool
-    var focusScale = DetailActionButton.focusScale
-    /// The button's own focus, as it comes and goes.
-    var onFocus: (Bool) -> Void = { _ in }
-
-    func makeBody(configuration: Configuration) -> some View {
-        PressBody(configuration: configuration, lit: lit, held: held, focusScale: focusScale, onFocus: onFocus)
-    }
-
-    private struct PressBody: View {
-        @Environment(\.isFocused) private var isFocused
-        let configuration: Configuration
-        let lit: Bool
-        let held: Bool
-        let focusScale: CGFloat
-        let onFocus: (Bool) -> Void
-        /// Shown pressed: from the press on, for at least `pressIn`'s
-        /// time (a quick tap still shrinks all the way), then grows back.
-        @State private var down = false
-        @State private var downAt = Date.distantPast
-        @State private var releasing = false
-
-        var body: some View {
-            let base = lit ? focusScale : 1
-            let scale = held ? base + FixedFocusMetrics.heldGrowth
-                : down ? 1 : base
-            return configuration.label
-                .scaleEffect(scale)
-                // A press: quick in, back on a spring; focus: on focus's
-                // spring (the white goes quicker).
-                // Held: grown past focus as a card is (its time and curve).
-                .animation(held ? .easeOut(duration: FixedFocusMetrics.heldDuration)
-                           : down ? DetailActionButton.pressIn
-                           : releasing ? DetailActionButton.pressOut
-                           : DetailActionButton.grow,
-                           value: scale)
-                .onChange(of: isFocused) { _, now in onFocus(now) }
-                .onChange(of: configuration.isPressed) { _, pressed in
-                    if pressed {
-                        downAt = .now
-                        releasing = false
-                        down = true
-                        return
-                    }
-                    let left = DetailActionButton.pressInTime - Date.now.timeIntervalSince(downAt)
-                    DispatchQueue.main.asyncAfter(deadline: .now() + max(0, left)) {
-                        releasing = true
-                        down = false
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { releasing = false }
-                    }
-                }
-        }
     }
 }
 

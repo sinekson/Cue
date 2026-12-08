@@ -1158,19 +1158,21 @@ extension EnvironmentValues {
 /// text, lifted (~75 tall).
 struct SettingsCapsuleButton: View {
     static let focusScale: CGFloat = 1.06
+    @Environment(\.settingsCards) private var cards
     let title: String
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) { Face(title: title) }
-            .buttonStyle(SettingsPress(lift: Self.focusScale))
-            .modifier(SettingsRowEntry(id: title))
+        TiltPillButton(pressLift: Self.focusScale, action: action) { focused in
+            Face(title: title, focused: focused, cards: cards)
+        }
+        .modifier(SettingsRowEntry(id: title))
     }
 
     private struct Face: View {
-        @Environment(\.isFocused) private var focused
-        @Environment(\.settingsCards) private var cards
         let title: String
+        let focused: Bool
+        let cards: Bool
 
         var body: some View {
             Text(title)

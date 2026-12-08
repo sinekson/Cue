@@ -10,6 +10,7 @@ final class PlayerButton: UIButton {
     var takesFocus = false
     private let glass = GlassBacking(Circle())
     private let platter = UIView()
+    private let tilt = FocusTilt()
 
     init(icon: String, label: String) {
         super.init(frame: .zero)
@@ -49,6 +50,7 @@ final class PlayerButton: UIButton {
 
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         super.didUpdateFocus(in: context, with: coordinator)
+        tilt.setActive(isFocused, on: self, target: self, style: .pill)
         ButtonFocus.white(isFocused) { self.paint() }
         ButtonFocus.size(.focus) { self.paintSize() }
     }

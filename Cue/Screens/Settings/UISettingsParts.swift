@@ -145,6 +145,7 @@ class UISettingsPill: UIView {
     /// chosen one, coming into the row; the other buttons while a row is
     /// lifted).
     var reachable: () -> Bool = { true }
+    private let tilt = FocusTilt()
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -182,6 +183,7 @@ class UISettingsPill: UIView {
         super.didUpdateFocus(in: context, with: coordinator)
         let focused = context.nextFocusedView === self
         guard focused || context.previouslyFocusedView === self else { return }
+        tilt.setActive(focused, on: self, target: self, style: .pill)
         if focused {
             UIView.animate(springDuration: 0.15, bounce: 0, initialSpringVelocity: 0, delay: 0,
                            options: [.beginFromCurrentState, .allowUserInteraction]) { self.white.alpha = 1 }

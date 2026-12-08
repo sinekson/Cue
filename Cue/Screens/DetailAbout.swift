@@ -140,9 +140,10 @@ struct DetailAbout: View {
                 labelled("Genres") {
                     WrapRow(spacing: 10, lineSpacing: 10) {
                         ForEach(genres, id: \.self) { genre in
-                            Button { onSelectGenre(genre) } label: { Text(genre.name) }
-                                .buttonStyle(AboutChipStyle())
-                                .focused($focused, equals: .genre(genre))
+                            TiltPillButton(pressLift: 1.1 / 1.04, action: { onSelectGenre(genre) }) { isFocused in
+                                AboutChip(title: genre.name, focused: isFocused)
+                            }
+                            .focused($focused, equals: .genre(genre))
                         }
                     }
                 }
@@ -151,9 +152,10 @@ struct DetailAbout: View {
                 labelled("Tags") {
                     WrapRow(spacing: 10, lineSpacing: 10) {
                         ForEach(keywords, id: \.self) { keyword in
-                            Button { onSelectKeyword(keyword) } label: { Text(keyword.name) }
-                                .buttonStyle(AboutChipStyle())
-                                .focused($focused, equals: .keyword(keyword))
+                            TiltPillButton(pressLift: 1.1 / 1.04, action: { onSelectKeyword(keyword) }) { isFocused in
+                                AboutChip(title: keyword.name, focused: isFocused)
+                            }
+                            .focused($focused, equals: .keyword(keyword))
                         }
                     }
                 }
@@ -275,31 +277,26 @@ struct DetailAbout: View {
 /// A genre or tag: the rating chips' shape and height, filled instead of
 /// outlined, as wide as its word. Focused: the white fill, dark text, a
 /// little larger; pressed, a little less.
-private struct AboutChipStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View { Chip(configuration: configuration) }
+private struct AboutChip: View {
+    let title: String
+    let focused: Bool
 
-    private struct Chip: View {
-        @Environment(\.isFocused) private var isFocused
-        let configuration: ButtonStyle.Configuration
-
-        var body: some View {
-            configuration.label
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(isFocused ? FlatControl.contentOnFocus : CueInk.body)
-                .lineLimit(1)
-                .frame(height: 21)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(isFocused ? FlatControl.focus : FlatControl.rest)
-                    .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .strokeBorder(ActionFace.pillEdge, lineWidth: 1)
-                        .opacity(isFocused ? 0 : 1)))
-                .shadow(color: .black.opacity(isFocused ? 0.35 : 0), radius: 8, y: 4)
-                .scaleEffect(isFocused ? (configuration.isPressed ? 1.04 : 1.1) : 1)
-                .animation(Motion.focus, value: isFocused)
-                .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
-        }
+    var body: some View {
+        Text(title)
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(focused ? FlatControl.contentOnFocus : CueInk.body)
+            .lineLimit(1)
+            .frame(height: 21)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(focused ? FlatControl.focus : FlatControl.rest)
+                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(ActionFace.pillEdge, lineWidth: 1)
+                    .opacity(focused ? 0 : 1)))
+            .shadow(color: .black.opacity(focused ? 0.35 : 0), radius: 8, y: 4)
+            .scaleEffect(focused ? 1.1 : 1)
+            .animation(Motion.focus, value: focused)
     }
 }
 

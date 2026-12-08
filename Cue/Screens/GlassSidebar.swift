@@ -482,10 +482,19 @@ final class TopBarItem: UIView {
             render()
         }
     }
-    var lit = false { didSet { if lit != oldValue { if !lit { pressed = false }; render() } } }
+    var lit = false {
+        didSet {
+            if lit != oldValue {
+                if !lit { pressed = false }
+                render()
+                tilt.setActive(lit, on: self, target: host.view, style: .pill)
+            }
+        }
+    }
     var current = false { didSet { if current != oldValue { render() } } }
     private var pressed = false
     private let host: UIHostingController<TopBarItemFace>
+    private let tilt = FocusTilt()
 
     init(id: Int, profiles: ProfileStore, profile: UserProfile) {
         self.id = id
@@ -517,7 +526,8 @@ final class TopBarItem: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        host.view.frame = bounds
+        host.view.bounds = CGRect(origin: .zero, size: bounds.size)
+        host.view.center = CGPoint(x: bounds.midX, y: bounds.midY)
     }
 
     private func render() {

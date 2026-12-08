@@ -94,6 +94,8 @@ final class StagePictureView: UIView {
     /// (`cardLit`: Home's card). Inside the card's mask, over everything.
     private let cardRim = UIImageView()
     private let cardOutline = UIView()
+    private let cardSheenHost = UIView()
+    let cardSheen = FocusTilt.makeSheenLayer()
     /// Home's card in focus: the bright edge (with Edges and Focus).
     var cardLit = false { didSet { cardOutline.alpha = cardLit ? 1 : 0 } }
 
@@ -249,6 +251,13 @@ final class StagePictureView: UIView {
             edge.isUserInteractionEnabled = false
             addSubview(edge)
         }
+        cardSheenHost.isUserInteractionEnabled = false
+        cardSheenHost.clipsToBounds = true
+        cardSheenHost.layer.cornerRadius = Spotlight.cornerRadius
+        cardSheenHost.layer.cornerCurve = .continuous
+        cardSheenHost.isHidden = true
+        cardSheenHost.layer.addSublayer(cardSheen)
+        insertSubview(cardSheenHost, belowSubview: cardRim)
         cardOutline.layer.cornerRadius = Spotlight.cornerRadius
         cardOutline.layer.cornerCurve = .continuous
         cardOutline.layer.borderColor = FixedFocusRing.color.cgColor
@@ -296,10 +305,14 @@ final class StagePictureView: UIView {
             cardMask.backgroundColor = .black
             cardMask.layer.cornerCurve = .continuous
             if mask !== cardMask { mask = cardMask }
+            cardSheenHost.isHidden = fullScreen
+            cardSheenHost.frame = cardFrame
+            FocusTilt.layoutSheen(cardSheen, in: cardSheenHost.bounds)
             cardRim.frame = cardFrame
             cardOutline.frame = cardFrame
-        } else if mask != nil {
-            mask = nil
+        } else {
+            cardSheenHost.isHidden = true
+            if mask != nil { mask = nil }
         }
         cardRim.image = cardFrame == nil ? nil : FixedFocusCardEdge.rim
         cardOutline.layer.borderWidth = cardFrame == nil ? 0 : FixedFocusRing.width

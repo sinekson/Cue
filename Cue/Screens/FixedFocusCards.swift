@@ -224,7 +224,13 @@ final class FixedFocusShowcaseCell: UICollectionViewCell, FixedFocusDestinationI
     var itemIndex: Int { liveIndex ?? configuredIndex }
     private(set) weak var rowCell: FixedFocusRowCell?
     private(set) var item: MetaItem?
+    fileprivate let tiltStage = UIView()
     private let card = UIView()
+    fileprivate let sheenLayer = FocusTilt.makeSheenLayer()
+    private let tilt = FocusTilt()
+    fileprivate var tiltStyle: FocusTilt.Style {
+        spotlight ? .wide : feature ? .showcase : rank != nil ? .ranked : .showcase
+    }
     /// What the card shows at its open size (a large row's: pictures, shade,
     /// words), from the card's left: the card's width only clips it.
     private let stage = UIView()
@@ -312,11 +318,14 @@ final class FixedFocusShowcaseCell: UICollectionViewCell, FixedFocusDestinationI
     override init(frame: CGRect) {
         super.init(frame: frame)
         FixedFocusRing.follow(self)
+        tiltStage.isUserInteractionEnabled = false
+        tiltStage.clipsToBounds = false
+        contentView.addSubview(tiltStage)
         card.clipsToBounds = true
         card.layer.cornerRadius = Spotlight.cornerRadius
         card.layer.cornerCurve = .continuous
         card.backgroundColor = UIColor(white: 0.12, alpha: 1)
-        contentView.addSubview(card)
+        tiltStage.addSubview(card)
         // All of it on the art (no caption): dark in both appearances.
         contentView.overrideUserInterfaceStyle = .dark
         card.addSubview(stage)
@@ -351,11 +360,12 @@ final class FixedFocusShowcaseCell: UICollectionViewCell, FixedFocusDestinationI
         logo.isHidden = true
         edge.isUserInteractionEnabled = false
         card.addSubview(edge)
+        card.layer.insertSublayer(sheenLayer, below: edge.layer)
         outline.isUserInteractionEnabled = false
         outline.layer.cornerRadius = Spotlight.cornerRadius
         outline.layer.cornerCurve = .continuous
         outline.alpha = 0
-        contentView.addSubview(outline)
+        tiltStage.addSubview(outline)
         outlineShadow.isUserInteractionEnabled = false
         outline.addSubview(outlineShadow)
     }
@@ -426,6 +436,7 @@ final class FixedFocusShowcaseCell: UICollectionViewCell, FixedFocusDestinationI
         }
         // Out of a large row: its words and shade back.
         if !feature, featureChanged { setOpen(true) }
+        if !isFocused { tilt.detach(from: self, reset: true) }
         applyFocus(isFocused)
         setNeedsLayout()
     }
@@ -601,8 +612,10 @@ final class FixedFocusShowcaseCell: UICollectionViewCell, FixedFocusDestinationI
     override func layoutSubviews() {
         super.layoutSubviews()
         // Bounds and centre: they may be grown (transformed).
+        tiltStage.bounds = CGRect(origin: .zero, size: bounds.size)
+        tiltStage.center = CGPoint(x: bounds.midX, y: bounds.midY)
         card.bounds = CGRect(origin: .zero, size: bounds.size)
-        card.center = CGPoint(x: bounds.midX, y: bounds.midY)
+        card.center = CGPoint(x: bounds.width / 2, y: bounds.height / 2)
         outline.center = card.center
         outline.layer.borderWidth = FixedFocusRing.width
         outline.layer.borderColor = FixedFocusRing.color.cgColor
@@ -617,8 +630,10 @@ final class FixedFocusShowcaseCell: UICollectionViewCell, FixedFocusDestinationI
         CATransaction.commit()
         edge.image = FixedFocusCardEdge.rim
         edge.frame = card.bounds
+        FocusTilt.layoutSheen(sheenLayer, in: card.bounds)
         loadingCard.frame = feature ? CGRect(origin: .zero, size: FixedFocusFeatureLayout.poster) : card.bounds
-        words.frame = CGRect(origin: .zero, size: face)
+        words.bounds = CGRect(origin: .zero, size: face)
+        words.center = CGPoint(x: face.width / 2, y: face.height / 2)
         // (Bounds and centre: it may be lowered, transformed.)
         title.bounds = CGRect(origin: .zero, size: face)
         title.center = CGPoint(x: face.width / 2, y: face.height / 2)
@@ -712,6 +727,7 @@ final class FixedFocusShowcaseCell: UICollectionViewCell, FixedFocusDestinationI
         if mirror != nil, !focused, passesFocusAlong(context) {
             focusedNow = false
             pressed = false
+            tilt.detach(from: self, reset: false)
             return
         }
         _ = FixedFocusMotion.focusChange(context) { self.applyFocus(focused) }
@@ -754,11 +770,16 @@ final class FixedFocusShowcaseCell: UICollectionViewCell, FixedFocusDestinationI
             card.transform = .identity
             outline.alpha = 0
             mirror.reflect(focused: focused, pressed: pressed, held: held)
+            tilt.setActive(focused && !held, on: self, target: mirror.tiltStage,
+                           sheen: mirror.sheenLayer, foreground: mirror.words,
+                           elevate: mirror.layer, style: mirror.tiltStyle)
             return
         }
         card.transform = CGAffineTransform(scaleX: scale, y: scale)
         sizeOutline()
         outline.alpha = focused ? 1 : 0
+        tilt.setActive(focused && !held, on: self, target: tiltStage,
+                       sheen: sheenLayer, foreground: words, style: tiltStyle)
         if focused { superview?.bringSubviewToFront(self) }
     }
 
@@ -1005,7 +1026,10 @@ final class FixedFocusDestinationCell: UICollectionViewCell, FixedFocusDestinati
     private var configuredIndex = 0
     var itemIndex: Int { liveIndex ?? configuredIndex }
     private(set) weak var rowCell: FixedFocusRowCell?
+    private let tiltStage = UIView()
     private let picture = UIImageView()
+    private let sheenLayer = FocusTilt.makeSheenLayer()
+    private let tilt = FocusTilt()
     /// The card's edge and the focus outline, as on
     /// the other rows' cards.
     private let edge = UIImageView()
@@ -1120,6 +1144,9 @@ final class FixedFocusDestinationCell: UICollectionViewCell, FixedFocusDestinati
     override init(frame: CGRect) {
         super.init(frame: frame)
         FixedFocusRing.follow(self)
+        tiltStage.isUserInteractionEnabled = false
+        tiltStage.clipsToBounds = false
+        contentView.addSubview(tiltStage)
         picture.adjustsImageWhenAncestorFocused = Self.lift
         picture.contentMode = .scaleAspectFill
         if !Self.lift {
@@ -1127,16 +1154,17 @@ final class FixedFocusDestinationCell: UICollectionViewCell, FixedFocusDestinati
             picture.layer.cornerRadius = Spotlight.cornerRadius
             picture.layer.cornerCurve = .continuous
         }
-        contentView.addSubview(picture)
+        tiltStage.addSubview(picture)
         // The art and its plates dark in both appearances; the caption
         // under it follows tvOS's (`CueInk`).
         picture.overrideUserInterfaceStyle = .dark
         placeholderCard.isHidden = true
-        contentView.addSubview(placeholderCard)
+        tiltStage.addSubview(placeholderCard)
         loadingCard.isHidden = true
         picture.addSubview(loadingCard)
         edge.isUserInteractionEnabled = false
         picture.addSubview(edge)
+        picture.layer.insertSublayer(sheenLayer, below: edge.layer)
         stateShade.colors = [UIColor.clear.cgColor,
                              UIColor.black.withAlphaComponent(Spotlight.logoScrimOpacity).cgColor]
         stateShade.startPoint = CGPoint(x: 0.5, y: 0.5)
@@ -1166,7 +1194,7 @@ final class FixedFocusDestinationCell: UICollectionViewCell, FixedFocusDestinati
         outline.layer.cornerRadius = Spotlight.cornerRadius
         outline.layer.cornerCurve = .continuous
         outline.alpha = 0
-        contentView.addSubview(outline)
+        tiltStage.addSubview(outline)
         FixedFocusRing.attachShadow(to: outline)
         // Like the fixed box's text (see its `InfoPage`), a little smaller
         // (`TextLevel.titleFont`, `infoFont`).
@@ -1212,15 +1240,19 @@ final class FixedFocusDestinationCell: UICollectionViewCell, FixedFocusDestinati
         super.layoutSubviews()
         // Bounds and centre, not frames: they may be grown (transformed).
         let card = cardFrame
+        tiltStage.bounds = CGRect(origin: .zero, size: card.size)
+        tiltStage.center = CGPoint(x: card.midX, y: card.midY)
+        let localCenter = CGPoint(x: card.width / 2, y: card.height / 2)
         picture.bounds = CGRect(origin: .zero, size: card.size)
-        picture.center = CGPoint(x: card.midX, y: card.midY)
-        outline.center = picture.center
+        picture.center = localCenter
+        outline.center = localCenter
         outline.bounds = CGRect(origin: .zero, size: CGSize(width: card.width * outlineScale,
                                                             height: card.height * outlineScale))
         edge.image = Self.lift ? nil : FixedFocusCardEdge.rim
         edge.frame = picture.bounds
+        FocusTilt.layoutSheen(sheenLayer, in: picture.bounds)
         loadingCard.frame = picture.bounds
-        placeholderCard.frame = card
+        placeholderCard.frame = CGRect(origin: .zero, size: card.size)
         placeholderCard.isHidden = !isPlaceholder
         nameBar.isHidden = !isPlaceholder
         detailBar.isHidden = !isPlaceholder
@@ -1418,6 +1450,7 @@ final class FixedFocusDestinationCell: UICollectionViewCell, FixedFocusDestinati
         isPlaceholder = FixedFocusPlaceholder.isPlaceholder(item)
         setNeedsLayout()
         // (A reused cell: its last focus look gone.)
+        if !isFocused { tilt.detach(from: self, reset: true) }
         applyFocus(isFocused)
         name.text = item.name
         // Continue Watching (moving focus): the episode's title under it, and
@@ -1602,6 +1635,9 @@ final class FixedFocusDestinationCell: UICollectionViewCell, FixedFocusDestinati
         // pressing or holding (brief, the card's own feedback) doesn't move it.
         let focusedScale = focused && grows ? 1 + lift : 1
         captionGap.constant = FixedFocusMetrics.infoGap + cardHeight * (focusedScale - 1) / 2
+        tilt.setActive(focused && !isPlaceholder && !held && !Self.lift, on: self,
+                       target: tiltStage, sheen: sheenLayer,
+                       style: cardFrame.width > cardFrame.height ? .landscape : .card)
         if focused { superview?.bringSubviewToFront(self) }
     }
 

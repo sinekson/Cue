@@ -1245,19 +1245,19 @@ struct DiscoverView: View {
                         .font(.system(size: 28, weight: .medium))
                         .foregroundStyle(CueInk.secondary)
                     if model.hasMore {
-                        Button {
-                            guard !model.isLoadingMore else { return }
-                            Task { await model.searchDeeper() }
-                        } label: {
-                            LineChip(name: model.isLoadingMore ? "Searching…" : "Search deeper",
-                                     icon: "magnifyingglass")
+                        let name = model.isLoadingMore ? "Searching…" : "Search deeper"
+                        TiltPillButton(pressLift: LineChip.focusScale(name: name, icon: "magnifyingglass"),
+                                       action: {
+                                           guard !model.isLoadingMore else { return }
+                                           Task { await model.searchDeeper() }
+                                       }) { focused in
+                            LineChip(name: name, icon: "magnifyingglass", focused: focused)
                         }
-                        .buttonStyle(PlainCardButtonStyle())
                     } else if model.isFiltered {
-                        Button { model.reset() } label: {
-                            LineChip(name: "Reset", icon: "arrow.counterclockwise")
+                        TiltPillButton(pressLift: LineChip.focusScale(name: "Reset", icon: "arrow.counterclockwise"),
+                                       action: { model.reset() }) { focused in
+                            LineChip(name: "Reset", icon: "arrow.counterclockwise", focused: focused)
                         }
-                        .buttonStyle(PlainCardButtonStyle())
                     }
                 }
                 .frame(maxWidth: .infinity)
@@ -1350,10 +1350,11 @@ private struct DiscoverSentence: View {
                     if model.pinnable {
                         let pinned = pins.pin(for: model.picks, subject: model.subject) != nil
                         if pinned || !pins.full {
-                            Button { model.togglePin() } label: {
-                                LineChip(name: pinned ? "On Home" : "＋ Add to Home", checked: pinned, active: pinned)
+                            let name = pinned ? "On Home" : "＋ Add to Home"
+                            TiltPillButton(pressLift: LineChip.focusScale(name: name, checked: pinned),
+                                           action: { model.togglePin() }) { focused in
+                                LineChip(name: name, checked: pinned, active: pinned, focused: focused)
                             }
-                            .buttonStyle(PlainCardButtonStyle())
                         } else {
                             // (Eight on Home: room is made in Settings.)
                             Text("Home has \(DiscoverPins.limit) of your rows")
@@ -1363,28 +1364,30 @@ private struct DiscoverSentence: View {
                         }
                     }
                     if model.isFiltered {
-                        Button {
-                            model.reset()
-                            onFirst = true
-                        } label: {
-                            LineChip(name: "Reset", icon: "arrow.counterclockwise")
+                        TiltPillButton(pressLift: LineChip.focusScale(name: "Reset", icon: "arrow.counterclockwise"),
+                                       action: {
+                                           model.reset()
+                                           onFirst = true
+                                       }) { focused in
+                            LineChip(name: "Reset", icon: "arrow.counterclockwise", focused: focused)
                         }
-                        .buttonStyle(PlainCardButtonStyle())
                     }
                     let currentID = DiscoverPins.Pin.id(of: model.picks, subject: model.subject)
                     ForEach(model.line, id: \.self) { pill in
                         switch pill {
                         case let .sentence(picks):
-                            Button { model.apply(preset: picks) } label: {
-                                LineChip(name: DiscoverModel.name(of: picks, subject: model.subject),
-                                         active: DiscoverPins.Pin.id(of: picks, subject: model.subject) == currentID)
+                            let name = DiscoverModel.name(of: picks, subject: model.subject)
+                            let active = DiscoverPins.Pin.id(of: picks, subject: model.subject) == currentID
+                            TiltPillButton(pressLift: LineChip.focusScale(name: name),
+                                           action: { model.apply(preset: picks) }) { focused in
+                                LineChip(name: name, active: active, focused: focused)
                             }
-                            .buttonStyle(PlainCardButtonStyle())
                         case let .page(other):
-                            Button { onOpenSubject?(other) } label: {
-                                LineChip(name: other.name, icon: Self.icon(other.kind))
+                            let icon = Self.icon(other.kind)
+                            TiltPillButton(pressLift: LineChip.focusScale(name: other.name, icon: icon),
+                                           action: { onOpenSubject?(other) }) { focused in
+                                LineChip(name: other.name, icon: icon, focused: focused)
                             }
-                            .buttonStyle(PlainCardButtonStyle())
                         }
                     }
                 }
@@ -1546,11 +1549,13 @@ private struct DiscoverSentence: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                 case let .slot(slot):
-                    let word = Button { open(slot) } label: {
-                        SentenceWord(text: model.option(slot).word, set: model.isSet(slot))
-                            .background { AnchorView(anchors: anchors, key: slot.rawValue) }
+                    let word = TiltPillButton(
+                        pressLift: DetailActionButton.focusScale,
+                        action: { open(slot) },
+                        onAnchor: { anchors.views[slot.rawValue] = $0 }
+                    ) { focused in
+                        SentenceWord(text: model.option(slot).word, set: model.isSet(slot), focused: focused)
                     }
-                    .buttonStyle(PlainCardButtonStyle())
                     if slot == .genre { word.focused($onFirst) } else { word }
                 }
             }
@@ -1561,9 +1566,9 @@ private struct DiscoverSentence: View {
 }
 
 private struct SentenceWord: View {
-    @Environment(\.isFocused) private var isFocused
     let text: String
     let set: Bool
+    let focused: Bool
 
     var body: some View {
         Text(text)
@@ -1571,7 +1576,7 @@ private struct SentenceWord: View {
             .lineLimit(1)
             .padding(.horizontal, 20)
             .frame(height: 58)
-            .modifier(FlatPillFocus(lit: isFocused,
+            .modifier(FlatPillFocus(lit: focused,
                                     rest: set ? CueInk.primary : CueInk.tertiary,
                                     fill: set ? FlatControl.selected : FlatControl.rest))
     }
@@ -1584,28 +1589,15 @@ private final class DiscoverAnchors {
     var views: [String: UIView] = [:]
 }
 
-private struct AnchorView: UIViewRepresentable {
-    let anchors: DiscoverAnchors
-    let key: String
-
-    func makeUIView(context: Context) -> UIView {
-        let view = UIView()
-        view.isUserInteractionEnabled = false
-        return view
-    }
-
-    func updateUIView(_ view: UIView, context: Context) { anchors.views[key] = view }
-}
-
 /// A pill in Discover's line: a sentence (a check before one on Home), or
 /// Add to Home. A name too long for its room runs while focused.
 private struct LineChip: View {
-    @Environment(\.isFocused) private var isFocused
     let name: String
     var checked = false
     var active = false
     /// A symbol before the name (a related page's kind).
     var icon: String? = nil
+    let focused: Bool
 
     private static let font = UIFont.systemFont(ofSize: 24, weight: .medium)
     /// The words' room at most: about half the screen.
@@ -1615,13 +1607,18 @@ private struct LineChip: View {
     static let gap: CGFloat = 24
     private static let grow: CGFloat = 10
 
+    static func focusScale(name: String, checked: Bool = false, icon: String? = nil) -> CGFloat {
+        let width = (name as NSString).size(withAttributes: [.font: font]).width
+        let pill = min(width, room) + 44 + (checked || icon != nil ? 32 : 0)
+        return min(1.06, 1 + 2 * grow / pill)
+    }
+
     var body: some View {
         let restInk = active ? CueInk.primary : CueInk.body
-        let ink = isFocused ? FlatControl.contentOnFocus : restInk
+        let ink = focused ? FlatControl.contentOnFocus : restInk
         let width = (name as NSString).size(withAttributes: [.font: Self.font]).width
         let long = width > Self.room
-        let pill = min(width, Self.room) + 44 + (checked || icon != nil ? 32 : 0)
-        let scale = min(1.06, 1 + 2 * Self.grow / pill)
+        let scale = Self.focusScale(name: name, checked: checked, icon: icon)
         HStack(spacing: 10) {
             if checked || icon != nil {
                 Image(systemName: icon ?? "checkmark")
@@ -1631,14 +1628,14 @@ private struct LineChip: View {
                 .font(.system(size: 24, weight: .medium))
                 .lineLimit(1)
                 .frame(width: long ? Self.room : nil, alignment: .leading)
-                .opacity(isFocused && long ? 0 : 1)
+                .opacity(focused && long ? 0 : 1)
                 .overlay {
-                    if isFocused, long { RunningText(text: name, color: UIColor(ink)) }
+                    if focused, long { RunningText(text: name, color: UIColor(ink)) }
                 }
         }
         .padding(.horizontal, 22)
         .frame(height: 52)
-        .modifier(FlatPillFocus(lit: isFocused,
+        .modifier(FlatPillFocus(lit: focused,
                                 rest: restInk,
                                 fill: active ? FlatControl.selected : FlatControl.rest,
                                 scale: scale))

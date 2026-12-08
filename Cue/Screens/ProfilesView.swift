@@ -273,37 +273,59 @@ struct ProfileGate: View {
             HStack(alignment: .top, spacing: 40) {
                 ForEach(profiles.profiles) { profile in
                     let pencil = Self.pencilID(profile.id)
+                    let tileFocused = focused == profile.id
                     VStack(spacing: GatePencil.gap) {
-                        Button { select(profile) } label: {
-                            GateTile(profile: profile, size: Self.avatarSize,
-                                     away: picked?.id == profile.id) { centre in
-                                centres[profile.id] = centre
+                        VStack(spacing: GateSlot.nameGap) {
+                            TiltPillButton(style: .card, pressLift: Self.focusScale, action: { select(profile) }) { isFocused in
+                                GateAvatarTile(profile: profile, size: Self.avatarSize,
+                                               focused: isFocused, away: picked?.id == profile.id)
+                                    .environmentObject(profiles)
                             }
+                            .onGeometryChange(for: CGPoint.self) { proxy in
+                                let frame = proxy.frame(in: .global)
+                                return CGPoint(x: frame.midX, y: frame.midY)
+                            } action: { centres[profile.id] = $0 }
+                            .focused($focused, equals: profile.id)
+                            // Held: its Settings page (a shortcut for the pencil).
+                            .holdMenu(focused: tileFocused, direct: true) {
+                                [MenuEntry(title: "Edit Profile", icon: "gearshape") { edit(profile) }]
+                            }
+                            Text(profile.name)
+                                .font(.system(size: 24, weight: .medium))
+                                .foregroundStyle(CueInk.color(tileFocused ? TextLevel.primary : TextLevel.secondary))
+                                .lineLimit(1)
+                                // Out of the grown avatar's way: by its growth below it.
+                                .offset(y: tileFocused ? GateSlot.step(Self.avatarSize) : 0)
+                                .animation(tileFocused ? DetailActionButton.open : DetailActionButton.leave, value: tileFocused)
                         }
-                        .buttonStyle(GateTileStyle())
-                        .focused($focused, equals: profile.id)
-                        // Held: its Settings page (a shortcut for the pencil).
-                        .holdMenu(focused: focused == profile.id, direct: true) {
-                            [MenuEntry(title: "Edit Profile", icon: "gearshape") { edit(profile) }]
-                        }
+                        .frame(width: Self.avatarSize + GateSlot.sideRoom)
                         // Its pencil, under the focused avatar only (Netflix's):
                         // Down reaches it, Left/Right along the pencils; from
                         // anywhere else none can take focus.
-                        Button { edit(profile, fromPencil: true) } label: {
-                            GatePencil(shown: phase == .choosing && (focused == profile.id || focused == pencil))
+                        TiltPillButton(style: .pill, pressLift: 1.1, action: { edit(profile, fromPencil: true) }) { isFocused in
+                            GatePencil(shown: phase == .choosing && (focused == profile.id || focused == pencil),
+                                       focused: isFocused)
                         }
-                        .buttonStyle(GateTileStyle())
                         .focused($focused, equals: pencil)
                         .disabled(!(focused == profile.id || (focused ?? 0) < 0))
                         .accessibilityLabel("Edit \(profile.name)")
                     }
                 }
                 if profiles.canAddProfile {
-                    Button { adding = true } label: {
-                        GateAddTile(size: Self.avatarSize)
+                    let addFocused = focused == Self.addID
+                    VStack(spacing: GateSlot.nameGap) {
+                        TiltPillButton(style: .card, pressLift: Self.focusScale, action: { adding = true }) { isFocused in
+                            GateAddCircle(size: Self.avatarSize, focused: isFocused)
+                        }
+                        .focused($focused, equals: Self.addID)
+                        Text("Add Profile")
+                            .font(.system(size: 24, weight: .medium))
+                            .foregroundStyle(CueInk.color(addFocused ? TextLevel.primary : TextLevel.secondary))
+                            .lineLimit(1)
+                            .offset(y: addFocused ? GateSlot.step(Self.avatarSize) : 0)
+                            .animation(addFocused ? DetailActionButton.open : DetailActionButton.leave, value: addFocused)
                     }
-                    .buttonStyle(GateTileStyle())
-                    .focused($focused, equals: Self.addID)
+                    .frame(width: Self.avatarSize + GateSlot.sideRoom)
                 }
             }
             .defaultFocus($focused, profiles.activeProfileID)
@@ -427,45 +449,29 @@ private enum GateSlot {
     static func step(_ size: CGFloat) -> CGFloat { size * (ProfileGate.focusScale - 1) / 2 }
 }
 
-/// A profile on the gate: its avatar, the cards' edge on it, the name under
-/// it at a caption's levels; focused, 5 % larger with the bright edge and a
-/// soft shadow.
-private struct GateTile: View {
-    @Environment(\.isFocused) private var isFocused
+/// A profile's circular avatar on the gate: focused, 5 % larger with the
+/// bright edge and a soft shadow.
+private struct GateAvatarTile: View {
     let profile: UserProfile
     let size: CGFloat
+    let focused: Bool
     /// Picked: the avatar is the flyer now (`ProfileGate.flyer`).
     var away = false
-    let onCentre: (CGPoint) -> Void
 
     var body: some View {
-        VStack(spacing: GateSlot.nameGap) {
-            ZStack(alignment: .bottomTrailing) {
-                GateAvatarFace(profile: profile, size: size, lit: isFocused)
-                if profile.pinEnabled {
-                    Image(systemName: "lock.fill")
-                        .font(.system(size: 22, weight: .bold))
-                        .foregroundStyle(CueInk.primary)
-                        .padding(10)
-                        .background(Circle().fill(.black.opacity(0.65)))
-                }
+        ZStack(alignment: .bottomTrailing) {
+            GateAvatarFace(profile: profile, size: size, lit: focused)
+            if profile.pinEnabled {
+                Image(systemName: "lock.fill")
+                    .font(.system(size: 22, weight: .bold))
+                    .foregroundStyle(CueInk.primary)
+                    .padding(10)
+                    .background(Circle().fill(.black.opacity(0.65)))
             }
-            .onGeometryChange(for: CGPoint.self) { proxy in
-                let frame = proxy.frame(in: .global)
-                return CGPoint(x: frame.midX, y: frame.midY)
-            } action: { onCentre($0) }
-            .opacity(away ? 0 : 1)
-            .scaleEffect(isFocused ? ProfileGate.focusScale : 1)
-            .animation(isFocused ? DetailActionButton.open : DetailActionButton.leave, value: isFocused)
-            Text(profile.name)
-                .font(.system(size: 24, weight: .medium))
-                .foregroundStyle(CueInk.color(isFocused ? TextLevel.primary : TextLevel.secondary))
-                .lineLimit(1)
-            // Out of the grown avatar's way: by its growth below it.
-            .offset(y: isFocused ? GateSlot.step(size) : 0)
-            .animation(isFocused ? DetailActionButton.open : DetailActionButton.leave, value: isFocused)
         }
-        .frame(width: size + GateSlot.sideRoom)
+        .opacity(away ? 0 : 1)
+        .scaleEffect(focused ? ProfileGate.focusScale : 1)
+        .animation(focused ? DetailActionButton.open : DetailActionButton.leave, value: focused)
     }
 }
 
@@ -474,74 +480,59 @@ private struct GateTile: View {
 /// Its room always kept; only its face hides (a hidden view can't take
 /// focus, and Left/Right go along the pencils).
 private struct GatePencil: View {
-    @Environment(\.isFocused) private var isFocused
     let shown: Bool
+    let focused: Bool
     static let size: CGFloat = 60
     /// Under the name.
     static let gap: CGFloat = 20
 
     var body: some View {
         Circle()
-            .fill(isFocused ? FlatControl.focus : FlatControl.rest)
+            .fill(focused ? FlatControl.focus : FlatControl.rest)
             .overlay {
                 Image(systemName: "pencil")
                     .font(.system(size: 24, weight: .semibold))
-                    .foregroundStyle(isFocused ? FlatControl.contentOnFocus : FlatControl.content)
+                    .foregroundStyle(focused ? FlatControl.contentOnFocus : FlatControl.content)
             }
             .frame(width: Self.size, height: Self.size)
-            .shadow(color: .black.opacity(isFocused ? 0.35 : 0), radius: 12, y: 6)
-            .scaleEffect(isFocused ? 1.1 : 1)
-            .animation(isFocused ? DetailActionButton.open : DetailActionButton.leave, value: isFocused)
-            .opacity(shown || isFocused ? 1 : 0)
+            .shadow(color: .black.opacity(focused ? 0.35 : 0), radius: 12, y: 6)
+            .scaleEffect(focused ? 1.1 : 1)
+            .animation(focused ? DetailActionButton.open : DetailActionButton.leave, value: focused)
+            .opacity(shown || focused ? 1 : 0)
             .animation(Motion.fade, value: shown)
     }
 }
 
 /// Add Profile: a plus on a flat round plate the avatars' size, with their
-/// rim, its name under it.
-private struct GateAddTile: View {
-    @Environment(\.isFocused) private var isFocused
+/// rim.
+private struct GateAddCircle: View {
     let size: CGFloat
+    let focused: Bool
 
     var body: some View {
         let outlines = FixedFocusRing.outlines
-        VStack(spacing: GateSlot.nameGap) {
-            Circle()
-                .fill(isFocused ? FlatControl.focus : FlatControl.rest)
-                .overlay {
-                    Image(systemName: "plus")
-                        .font(.system(size: size * 0.3, weight: .semibold))
-                        .foregroundStyle(isFocused ? FlatControl.contentOnFocus : FlatControl.content)
-                }
-                .overlay {
-                    Circle()
-                        .strokeBorder(Color.white.opacity(0.30), lineWidth: 2)
-                        .opacity(outlines == .off || isFocused ? 0 : 1)
-                }
-                .frame(width: size, height: size)
-                .shadow(color: .black.opacity(isFocused ? 0.45 : 0), radius: 18, y: 10)
-                .scaleEffect(isFocused ? ProfileGate.focusScale : 1)
-                .animation(isFocused ? DetailActionButton.open : DetailActionButton.leave, value: isFocused)
-            Text("Add Profile")
-                .font(.system(size: 24, weight: .medium))
-                .foregroundStyle(CueInk.color(isFocused ? TextLevel.primary : TextLevel.secondary))
-                .lineLimit(1)
-                .offset(y: isFocused ? GateSlot.step(size) : 0)
-                .animation(isFocused ? DetailActionButton.open : DetailActionButton.leave, value: isFocused)
-        }
-        .frame(width: size + GateSlot.sideRoom)
+        Circle()
+            .fill(focused ? FlatControl.focus : FlatControl.rest)
+            .overlay {
+                Image(systemName: "plus")
+                    .font(.system(size: size * 0.3, weight: .semibold))
+                    .foregroundStyle(focused ? FlatControl.contentOnFocus : FlatControl.content)
+            }
+            .overlay {
+                Circle()
+                    .strokeBorder(Color.white.opacity(0.30), lineWidth: 2)
+                    .opacity(outlines == .off || focused ? 0 : 1)
+            }
+            .frame(width: size, height: size)
+            .shadow(color: .black.opacity(focused ? 0.45 : 0), radius: 18, y: 10)
+            .scaleEffect(focused ? ProfileGate.focusScale : 1)
+            .animation(focused ? DetailActionButton.open : DetailActionButton.leave, value: focused)
     }
 }
 
 extension Notification.Name {
     /// Back over the gate's profile editor (SwiftUI's exit handler gets it first).
     static let gateEditorBack = Notification.Name("cue.gateEditorBack")
-}
-
-private struct GateTileStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.cardPressDip(configuration.isPressed)
-    }
 }
 
 // MARK: - PIN entry

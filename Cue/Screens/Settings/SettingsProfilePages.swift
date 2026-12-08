@@ -1260,6 +1260,8 @@ private final class NewProfileAvatarCell: UICollectionViewCell {
     private let rim = UIView()
     private let checkBadge = UIView()
     private let checkIcon = UIImageView()
+    private let sheenLayer = FocusTilt.makeSheenLayer()
+    private let tilt = FocusTilt()
     private var loadedURL: String?
 
     private static let focusScale: CGFloat = 1.08
@@ -1311,6 +1313,8 @@ private final class NewProfileAvatarCell: UICollectionViewCell {
 
         contentView.addSubview(disc)
         for view in [picture, initial, rim] as [UIView] { disc.addSubview(view) }
+        picture.layer.addSublayer(sheenLayer)
+        FocusTilt.layoutSheen(sheenLayer, in: picture.bounds)
         disc.addSubview(checkBadge)
         style(animated: false)
     }
@@ -1319,6 +1323,7 @@ private final class NewProfileAvatarCell: UICollectionViewCell {
 
     override func prepareForReuse() {
         super.prepareForReuse()
+        tilt.detach(from: self, reset: true)
         loadedURL = nil
         picture.image = nil
         picture.accessibilityIdentifier = nil
@@ -1352,6 +1357,7 @@ private final class NewProfileAvatarCell: UICollectionViewCell {
 
     private func style(animated: Bool) {
         let focused = isFocused
+        tilt.setActive(focused, on: self, target: contentView, sheen: sheenLayer, style: .card)
         let outlines = FixedFocusRing.outlines
         let change = {
             self.rim.layer.borderColor = UIColor.white.withAlphaComponent(focused && outlines == .high ? 0.75 : 0.30).cgColor
