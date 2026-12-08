@@ -1350,18 +1350,22 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   it (loading, the first titles or a word changed: placeholders in its
   place, focus staying on the words, the titles taking over in one fade
   and swelling once, as Search's; the old titles left under a changed
-  sentence read as nothing happening), starting points (presets) and the count beside them. TMDB's
+  sentence read as nothing happening), starting points (presets) and the count beside them (TMDB's total as "About 1,200 movies": Cue drops a few itself; all loaded, the real number). TMDB's
   discover behind it; anime = Animation + Japanese; fantasy / sci-fi
   shows split TMDB's one genre by fantasy's keywords; TMDB's shows have no
   Romance: a show with romance's keywords is one (`TMDBService.showGenres`,
   in its traits: facts line, taste, Discover); movies & shows
   mixed one of each in turn. Rating by IMDb's own file and the badges'
-  rules (Cue drops, so the count shows only when exact); order "best
+  rules (Cue drops, so then the count is what's loaded, "60+"); order "best
   for you" (the default: the rows' taste, `CueRows.tasteModel`, over
   three pages of the best known at a time), best known, popular now, top
-  rated, newest; watched included or hidden (a choice). The sentence
+  rated (TMDB's list reordered by IMDb's weighted rating, three pages at
+  a time: TMDB's averages run high where few vote), newest (never past
+  today, whatever the year word, but a span all to come: Next Season);
+  watched included or hidden (a choice). Only titles with an IMDb id
+  (they play by it). The sentence
   kept per profile. Search stays its own tab. The sentence's first pills level
-  with Home's billboard card's top; the count (when exact) at the first
+  with Home's billboard card's top; the count at the first
   line's right, on the rows' edge. Under it one side-scrolling line
   (Search's way; pills 18 pt apart (24 read loose), focused growing 10 pt a side at most:
   6 % made long ones touch): Add to Home, then 15
@@ -1424,8 +1428,9 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   Watched, in your order, its name the sentence in title case with
   Discover's compass before it ("Anime Shows About Isekai") or a name of
   your own — never one made up for it (an automatic "This Season's
-  Anime" was rejected: fragile); its first 25 in the sentence's order,
-  fetched at launch and when added (`DiscoverPins`, per profile, on the
+  Anime" was rejected: fragile); its first 25 in the sentence's order
+  (Not for Me out; "watched hidden" kept on Home, refilled from the next
+  10), fetched at launch and when added (`DiscoverPins`, per profile, on the
   device). Arranged in Settings → Home & Details → Your Rows
   (`YourRowsPage`: Edit to order; a row's page: Open in Discover (the tab
   with that sentence, focus on its name in the bar), Rename, Remove from

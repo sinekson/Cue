@@ -736,22 +736,24 @@ final class DiscoverModel: ObservableObject, PreparedPage {
         }
     }
 
-    /// TMDB's total is the count only while Cue drops nothing itself.
-    var countIsExact: Bool {
+    /// TMDB's total is near the count while Cue drops only the odd title
+    /// itself (no IMDb id, no poster): shown as "about".
+    var totalHolds: Bool {
         pick(.rating) == "any" && pick(.watched) != "hidden" && option(.era).quarter == nil
     }
 
     /// The next titles from `start`: TMDB's pages until a screenful is
     /// kept (IMDb's ratings, watched titles and a season's long runners are
     /// Cue's to drop), at most five (a season's ten: it drops many);
-    /// "best for you" ranks three pages of the best known at a time, fetched
-    /// concurrently on the initial burst.
+    /// "best for you" and "top rated" reorder three pages at a time,
+    /// fetched concurrently on the initial burst.
     private func chunk(from start: Int) async -> (page: TMDBService.BrowsePage, next: Int) {
         await IMDbRatings.ready()
         guard !Task.isCancelled else { return (TMDBService.BrowsePage(items: [], total: 0, hasMore: false), start) }
         let model = pick(.order) == "foryou" ? await CueRows.tasteModel() : nil
         guard !Task.isCancelled else { return (TMDBService.BrowsePage(items: [], total: 0, hasMore: false), start) }
-        let least = model == nil ? 1 : 3
+        // Reordered here (best for you, top rated): three pages at a time.
+        let least = model != nil || pick(.order) == "top" ? 3 : 1
         let rating = pick(.rating)
         let hideSeen = pick(.watched) == "hidden"
         let quarter = option(.era).quarter?()
@@ -807,6 +809,7 @@ final class DiscoverModel: ObservableObject, PreparedPage {
         }
         guard !Task.isCancelled else { return (TMDBService.BrowsePage(items: [], total: 0, hasMore: false), start) }
         if let model { items = await Self.rank(items, by: model) }
+        if pick(.order) == "top" { items = Self.byIMDb(items) }
         return (TMDBService.BrowsePage(items: items, total: total, hasMore: more), page)
     }
 
@@ -845,6 +848,17 @@ final class DiscoverModel: ObservableObject, PreparedPage {
         return zip(items, keep).filter(\.1).map(\.0)
     }
 
+    /// Top rated: TMDB's list, ordered by IMDb's weighted rating, Cue's
+    /// one measure of quality (TMDB's averages run high where few vote:
+    /// anime, fan favourites). A title IMDb doesn't know goes after, in
+    /// TMDB's order.
+    private static func byIMDb(_ items: [MetaItem]) -> [MetaItem] {
+        let scores = items.map { CueRows.standing($0.id) ?? -1 }
+        return zip(items, scores).enumerated()
+            .sorted { $0.element.1 != $1.element.1 ? $0.element.1 > $1.element.1 : $0.offset < $1.offset }
+            .map(\.element.0)
+    }
+
     /// Best for you: the rows' fit for your taste, a little of the quality.
     private static func rank(_ items: [MetaItem], by model: CueRows.Model) async -> [MetaItem] {
         let keys = items.map { [$0.id, $0.type] }
@@ -868,13 +882,16 @@ final class DiscoverModel: ObservableObject, PreparedPage {
             for await (side, result) in group { all[side] = result }
             return all
         }
-        let lists = sides.compactMap { pages[$0] }
+        // Only titles with an IMDb id: Cue plays by it, and its ratings
+        // are IMDb's (the rows and Search leave the rest out too).
+        let asked = sides.compactMap { pages[$0] }
+        let lists = asked.map { $0.items.filter { $0.id.hasPrefix("tt") } }
         var items: [MetaItem] = []
-        for index in 0..<(lists.map(\.items.count).max() ?? 0) {
-            for list in lists where index < list.items.count { items.append(list.items[index]) }
+        for index in 0..<(lists.map(\.count).max() ?? 0) {
+            for list in lists where index < list.count { items.append(list[index]) }
         }
-        return TMDBService.BrowsePage(items: items, total: lists.reduce(0) { $0 + $1.total },
-                                      hasMore: lists.contains(where: \.hasMore))
+        return TMDBService.BrowsePage(items: items, total: asked.reduce(0) { $0 + $1.total },
+                                      hasMore: asked.contains(where: \.hasMore))
     }
 
     private func fetch(page: Int, isMovie: Bool) async -> TMDBService.BrowsePage {
@@ -885,6 +902,7 @@ final class DiscoverModel: ObservableObject, PreparedPage {
                 return TMDBService.BrowsePage(items: [], total: 0, hasMore: false)
             }
         }
+        if pick(.order) == "new" { Self.capNewest(&query, isMovie: isMovie) }
         // "16,14": every genre asked (Style's Animation and the Genre slot).
         if let genres = query["with_genres"] {
             query["with_genres"] = genres.split(separator: ",").map(String.init).uniqued().joined(separator: ",")
@@ -902,6 +920,18 @@ final class DiscoverModel: ObservableObject, PreparedPage {
             break
         }
         return await TMDBService.browse(filter: query, isMovie: isMovie, page: page)
+    }
+
+    /// Newest: nothing not out yet, whatever the year word says (the
+    /// 2020s ran to 2029, unreleased films first). A span that starts after
+    /// today (Next Season) is all to come: left as it is, or a show's cap on
+    /// its first air date would drop every new show in it.
+    private static func capNewest(_ query: inout [String: String], isMovie: Bool) {
+        let today = Date().formatted(.iso8601.year().month().day())
+        let key = isMovie ? "primary_release_date" : "first_air_date"
+        let start = query["\(key).gte"] ?? (isMovie ? nil : query["air_date.gte"])
+        if let start, start > today { return }
+        query["\(key).lte"] = min(query["\(key).lte"] ?? today, today)
     }
 
     // MARK: The choices
@@ -1136,10 +1166,10 @@ final class DiscoverModel: ObservableObject, PreparedPage {
                 Option(id: "top", word: "top rated first", name: "Top Rated") { query, _ in
                     query["sort_by"] = "vote_average.desc"; floor(300, &query); return true
                 },
+                // (Capped at today once every word is in: `capNewest`.)
                 Option(id: "new", word: "newest first", name: "Newest") { query, isMovie in
                     let key = isMovie ? "primary_release_date" : "first_air_date"
                     query["sort_by"] = "\(key).desc"
-                    if query["\(key).lte"] == nil { query["\(key).lte"] = Date().formatted(.iso8601.year().month().day()) }
                     floor(10, &query)
                     return true
                 },
@@ -1445,14 +1475,28 @@ private struct DiscoverSentence: View {
     }
 
     private struct Status: Equatable {
+        var lead: String? = nil
         let number: String?
         let label: String
+    }
+
+    /// TMDB's total, rounded to two figures ("about 1,200"): Cue drops a
+    /// few titles of it itself, so it's a size, not a count.
+    private static func about(_ total: Int) -> String {
+        guard total >= 100 else { return total.formatted(.number) }
+        let step = Int(pow(10, floor(log10(Double(total))) - 1))
+        return (Int((Double(total) / Double(step)).rounded()) * step).formatted(.number)
     }
 
     @ViewBuilder
     private var statusView: some View {
         let status = status
         HStack(alignment: .firstTextBaseline, spacing: 7) {
+            if let lead = status.lead {
+                Text(lead)
+                    .font(.system(size: 28, weight: .medium))
+                    .foregroundStyle(CueInk.secondary)
+            }
             if let number = status.number {
                 Text(number)
                     .font(.system(size: 28, weight: .semibold))
@@ -1472,10 +1516,12 @@ private struct DiscoverSentence: View {
         guard model.loadedOnce, !model.isLoading else {
             return Status(number: nil, label: "Looking…")
         }
+        var lead: String? = nil
         let number: String?
         let baseLabel: String
-        if model.countIsExact {
-            number = model.total.formatted(.number)
+        if model.totalHolds, model.hasMore {
+            lead = "About"
+            number = Self.about(model.total)
             baseLabel = model.countLabel(for: model.total)
         } else if model.items.isEmpty {
             number = model.hasMore ? nil : "0"
@@ -1488,7 +1534,7 @@ private struct DiscoverSentence: View {
             baseLabel = model.countLabel(for: model.items.count)
         }
         let label = model.isLoadingMore ? "\(baseLabel) · Loading…" : baseLabel
-        return Status(number: number, label: label)
+        return Status(lead: lead, number: number, label: label)
     }
 
     /// The word's choices in the menus' glass panel, under it; a pick
@@ -1764,7 +1810,7 @@ final class DiscoverPins: ObservableObject {
     /// `rows` as last made, and the day (a name can say "This Season"):
     /// Home's body asks on every run, a tab switch too, and the names are
     /// worked out from Discover's lists (~15 ms each time in Debug).
-    private var madeRows: (day: String, rows: [HomeRow])?
+    private var madeRows: (key: String, rows: [HomeRow])?
     private var loadedFor: Int?
     private var inFlight = Set<String>()
 
@@ -1906,20 +1952,32 @@ final class DiscoverPins: ObservableObject {
     private func fetch(_ pin: Pin, for profile: Int? = nil) async {
         let target = profile ?? loadedFor
         defer { if loadedFor == target { inFlight.remove(pin.id) } }
-        let fetched = Array(await DiscoverModel.titles(for: pin.slots, subject: pin.subject).prefix(25))
+        // A row's 25 and the titles next in line (Home's refill).
+        let fetched = Array(await DiscoverModel.titles(for: pin.slots, subject: pin.subject)
+            .prefix(Self.rowLength + CueRows.spareLength))
         guard loadedFor == target else { return }
         titles[pin.id] = fetched
     }
 
-    /// Home's rows: large rows.
+    private static let rowLength = 25
+
+    /// Home's rows: large rows. Not for Me is out, as from every row Cue
+    /// makes; a sentence hiding what you've watched leaves it out on Home
+    /// too, refilled from the titles next in line (`fresh`, `spare`).
     var rows: [HomeRow] {
-        let day = CueRows.dayKey(Date())
-        if let made = madeRows, made.day == day { return made.rows }
+        let notForMe = Set(TitleRatings.shared.snapshot().filter { $0.value.rating == .notForMe }.keys)
+        let key = CueRows.dayKey(Date()) + "|" + notForMe.sorted().joined(separator: ",")
+        if let made = madeRows, made.key == key { return made.rows }
         let rows = pins.compactMap { pin -> HomeRow? in
-            guard let items = titles[pin.id], !items.isEmpty else { return nil }
-            return HomeRow(id: Self.rowPrefix + pin.id, title: pin.rowName, items: items)
+            let kept = (titles[pin.id] ?? []).filter { !notForMe.contains($0.id) }
+            guard !kept.isEmpty else { return nil }
+            var row = HomeRow(id: Self.rowPrefix + pin.id, title: pin.rowName,
+                              items: Array(kept.prefix(Self.rowLength)))
+            row.spare = Array(kept.dropFirst(Self.rowLength))
+            row.fresh = pin.slots[.watched] == "hidden"
+            return row
         }
-        madeRows = (day, rows)
+        madeRows = (key, rows)
         return rows
     }
 
