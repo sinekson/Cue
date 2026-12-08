@@ -610,18 +610,20 @@ struct PinEntryView: View {
     }
 
     private func digitButton(_ digit: String) -> some View {
-        Button { append(digit) } label: {
-            Text(digit)
-                .font(.system(size: 40, weight: .semibold))
+        TiltPillButton(style: .pill, pressLift: ProfileGate.focusScale, action: { append(digit) }) { focused in
+            PinKeyFace(focused: focused) {
+                Text(digit)
+                    .font(.system(size: 40, weight: .semibold))
+            }
         }
-        .buttonStyle(PinKeyStyle())
     }
 
     private func actionButton(systemName: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: systemName).font(.system(size: 34, weight: .semibold))
+        TiltPillButton(style: .pill, pressLift: ProfileGate.focusScale, action: action) { focused in
+            PinKeyFace(focused: focused) {
+                Image(systemName: systemName).font(.system(size: 34, weight: .semibold))
+            }
         }
-        .buttonStyle(PinKeyStyle())
     }
 
     private func append(_ digit: String) {
@@ -646,20 +648,21 @@ struct PinEntryView: View {
     }
 }
 
-private struct PinKeyStyle: ButtonStyle {
-    @Environment(\.isFocused) private var isFocused
-    func makeBody(configuration: Configuration) -> some View {
+private struct PinKeyFace<Label: View>: View {
+    let focused: Bool
+    @ViewBuilder let label: () -> Label
+
+    var body: some View {
         // ONE foregroundStyle. An inner `.foregroundStyle(.white)` used to sit
         // above this and resolve the label first, so the outer conditional never
         // reached the glyph: a focused key drew white-on-0.9-white and the digit
         // vanished — on the keypad guarding a profile's PIN.
-        configuration.label
-            .foregroundStyle(isFocused ? FlatControl.contentOnFocus : FlatControl.content)
+        label()
+            .foregroundStyle(focused ? FlatControl.contentOnFocus : FlatControl.content)
             .frame(width: 90, height: 90)
-            .background(Circle().fill(isFocused ? FlatControl.focus : FlatControl.rest))
-            .scaleEffect(isFocused ? ProfileGate.focusScale : 1)
-            .animation(isFocused ? DetailActionButton.open : DetailActionButton.leave, value: isFocused)
-            .cardPressDip(configuration.isPressed)
+            .background(Circle().fill(focused ? FlatControl.focus : FlatControl.rest))
+            .scaleEffect(focused ? ProfileGate.focusScale : 1)
+            .animation(focused ? DetailActionButton.open : DetailActionButton.leave, value: focused)
     }
 }
 

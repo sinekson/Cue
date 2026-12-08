@@ -241,6 +241,8 @@ final class UISettingsLinkRow: UIView, UISettingsRowView {
     private let row = UIStackView()
     private let leading = UISettingsLeadingView()
     private lazy var plate = UISettingsPlate(row: self)
+    private let tilt = FocusTilt()
+    private var pressed = false
     /// The shown category (`compact` rows): the faint plate.
     var selected = false { didSet { if selected != oldValue { plate.show(lit: isFocused, faint: selected, animated: true) } } }
     var reachable: () -> Bool = { true }
@@ -318,24 +320,54 @@ final class UISettingsLinkRow: UIView, UISettingsRowView {
         plate.layout()
     }
 
+    private func updateLift() {
+        let scale: CGFloat = isFocused && !pressed ? 1.02 : 1
+        if pressed {
+            UIView.animate(withDuration: DetailActionButton.pressInTime, delay: 0,
+                           options: [.curveEaseOut, .beginFromCurrentState, .allowUserInteraction]) {
+                self.transform = .identity
+            }
+            return
+        }
+        UIView.animate(springDuration: 0.22, bounce: 0, initialSpringVelocity: 0, delay: 0,
+                       options: [.beginFromCurrentState, .allowUserInteraction]) {
+            self.transform = scale == 1 ? .identity : CGAffineTransform(scaleX: scale, y: scale)
+        }
+    }
+
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         super.didUpdateFocus(in: context, with: coordinator)
         let focused = context.nextFocusedView === self
         guard focused || context.previouslyFocusedView === self else { return }
+        if !focused { pressed = false }
         plate.show(lit: focused, faint: selected, animated: true)
         UIView.transition(with: self, duration: 0.12, options: [.transitionCrossDissolve, .beginFromCurrentState,
                                                                 .allowUserInteraction]) {
             self.paint(focused)
         }
-    }
-
-    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        guard presses.contains(where: { $0.type == .select }) else { return super.pressesEnded(presses, with: event) }
-        model.action()
+        updateLift()
+        tilt.setActive(focused, on: self, target: self, style: .row)
     }
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         guard presses.contains(where: { $0.type == .select }) else { return super.pressesBegan(presses, with: event) }
+        pressed = true
+        updateLift()
+    }
+
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        guard presses.contains(where: { $0.type == .select }) else { return super.pressesEnded(presses, with: event) }
+        pressed = false
+        updateLift()
+        model.action()
+    }
+
+    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        if pressed {
+            pressed = false
+            updateLift()
+        }
+        super.pressesCancelled(presses, with: event)
     }
 }
 
@@ -851,6 +883,7 @@ final class UISettingsTile: UIView, UISettingsGridTile {
     private let name = UISettings.label(23, .medium)
     private var lit: UISettingsHosted?
     private var faint: UISettingsHosted?
+    private let tilt = FocusTilt()
 
     static let picture: CGFloat = 80
     static func height(_ face: UISettingsRow.Tile.Face) -> CGFloat {
@@ -947,6 +980,7 @@ final class UISettingsTile: UIView, UISettingsGridTile {
         super.didUpdateFocus(in: context, with: coordinator)
         guard context.nextFocusedView === self || context.previouslyFocusedView === self else { return }
         show(animated: true)
+        tilt.setActive(isFocused, on: self, target: self, style: .card)
     }
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {

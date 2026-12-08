@@ -527,6 +527,7 @@ private final class MenuPanelRow: UICollectionViewCell {
     private let swatch = UIView()
     private let less = UIImageView()
     private let more = UIImageView()
+    private let tilt = FocusTilt()
     private var checks = true
     private var isDestructive = false
     private var isEnabled = true
@@ -660,6 +661,11 @@ private final class MenuPanelRow: UICollectionViewCell {
         face.transform = CGAffineTransform(scaleX: scale, y: scale)
     }
 
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        tilt.detach(from: self, reset: true)
+    }
+
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         super.didUpdateFocus(in: context, with: coordinator)
         let focused = isFocused
@@ -668,6 +674,7 @@ private final class MenuPanelRow: UICollectionViewCell {
             detail.running = focused
         }
         focusChange { self.paint() }
+        tilt.setActive(focused, on: self, target: face, sublayer: true, style: .row)
     }
 }
 

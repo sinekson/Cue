@@ -232,6 +232,7 @@ final class FocusTilt {
         static let ranked = Style(maxAngle: 0.058, maxShift: 7, sheenOpacity: 0.21, foregroundShift: 4, maxEdgeLift: nil)
         static let wide = Style(maxAngle: 0.022, maxShift: 6, sheenOpacity: 0.15, foregroundShift: 6, maxEdgeLift: nil)
         static let pill = Style(maxAngle: 0.010, maxShift: 8, sheenOpacity: 0, foregroundShift: 0, maxEdgeLift: 1.5)
+        static let row = Style(maxAngle: 0.008, maxShift: 5, sheenOpacity: 0, foregroundShift: 0, maxEdgeLift: 1.5)
     }
 
     private static let settleKey = "cue.focusTilt.settle"
@@ -304,21 +305,24 @@ final class FocusTilt {
     private var style: Style = .card
     private var lastOffset: UIOffset = .zero
     private var settleToken = 0
+    private var targetUsesSublayer = false
 
     func setActive(_ active: Bool, on host: UIView, target: UIView,
                    sheen: CALayer? = nil, foreground: UIView? = nil, elevate: CALayer? = nil,
-                   style: Style) {
+                   sublayer: Bool? = nil, style: Style) {
         let enabled = active && PerformanceSettingsStore.shared.motionOn
+        let useSublayer = sublayer ?? (target === host)
         if enabled {
             self.style = style
             if attachedHost === host, targetView === target, sheenLayer === sheen,
-               foregroundView === foreground, elevatedLayer === elevate, probe != nil {
+               foregroundView === foreground, elevatedLayer === elevate,
+               targetUsesSublayer == useSublayer, probe != nil {
                 return
             }
             if let oldHost = attachedHost, let oldProbe = probe {
                 oldHost.removeMotionEffect(oldProbe)
             }
-            resetStored(animated: false, resetElevation: true)
+            resetStored(animated: false, resetElevation: true, oldSublayer: targetUsesSublayer)
             settleToken &+= 1
             lastOffset = .zero
             target.layer.removeAnimation(forKey: Self.settleKey)
@@ -335,6 +339,7 @@ final class FocusTilt {
             foregroundView = foreground
             elevatedHostLayer = host.layer
             elevatedLayer = elevate
+            targetUsesSublayer = useSublayer
             host.layer.zPosition = 200
             elevate?.zPosition = 200
             if let sheen, style.sheenOpacity > 0 {
@@ -354,20 +359,22 @@ final class FocusTilt {
                 return
             }
             let oldHost = attachedHost
+            let oldSublayer = targetUsesSublayer
             if let oldHost, let oldProbe = probe {
                 oldHost.removeMotionEffect(oldProbe)
             }
             probe = nil
             attachedHost = nil
+            targetUsesSublayer = false
             lastOffset = .zero
             settleToken &+= 1
             let token = settleToken
             let hostLayer = host.layer
             let extraLayer = elevate ?? elevatedLayer
             let oldHostLayer = elevatedHostLayer
-            let settling = reset(target: target, host: host, sheen: sheen, foreground: foreground)
-            if targetView !== target || sheenLayer !== sheen || foregroundView !== foreground {
-                resetStored(animated: true, resetElevation: false, oldHost: oldHost)
+            let settling = reset(target: target, sublayer: useSublayer, sheen: sheen, foreground: foreground)
+            if targetView !== target || sheenLayer !== sheen || foregroundView !== foreground || oldSublayer != useSublayer {
+                resetStored(animated: true, resetElevation: false, oldSublayer: oldSublayer)
             }
             if settling {
                 hostLayer.zPosition = 100
@@ -392,7 +399,7 @@ final class FocusTilt {
     }
 
     func detach(from host: UIView, reset shouldReset: Bool) {
-        let oldHost = attachedHost
+        let oldSublayer = targetUsesSublayer
         if let oldProbe = probe {
             host.removeMotionEffect(oldProbe)
             if attachedHost === host {
@@ -400,6 +407,7 @@ final class FocusTilt {
                 attachedHost = nil
             }
         }
+        targetUsesSublayer = false
         lastOffset = .zero
         settleToken &+= 1
         host.layer.zPosition = 0
@@ -413,7 +421,7 @@ final class FocusTilt {
             sheenLayer?.removeAnimation(forKey: Self.settleKey)
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            resetStored(animated: false, resetElevation: true, oldHost: oldHost)
+            resetStored(animated: false, resetElevation: true, oldSublayer: oldSublayer)
             CATransaction.commit()
         }
         targetView = nil
@@ -423,8 +431,8 @@ final class FocusTilt {
         elevatedLayer = nil
     }
 
-    private func setTiltTransform(_ transform: CATransform3D, on target: UIView, host: UIView?) {
-        if target === host {
+    private func setTiltTransform(_ transform: CATransform3D, on target: UIView, sublayer: Bool) {
+        if sublayer {
             target.layer.sublayerTransform = transform
         } else {
             target.layer.transform = transform
@@ -485,8 +493,8 @@ final class FocusTilt {
     }
 
     @discardableResult
-    private func reset(target: UIView, host: UIView?, sheen: CALayer?, foreground: UIView?) -> Bool {
-        let tilted = animateLayerToIdentity(target.layer, sublayer: target === host)
+    private func reset(target: UIView, sublayer: Bool, sheen: CALayer?, foreground: UIView?) -> Bool {
+        let tilted = animateLayerToIdentity(target.layer, sublayer: sublayer)
         if let foreground {
             _ = animateLayerToIdentity(foreground.layer, sublayer: false)
         }
@@ -496,11 +504,10 @@ final class FocusTilt {
         return tilted
     }
 
-    private func resetStored(animated: Bool, resetElevation: Bool, oldHost: UIView? = nil) {
-        let host = oldHost ?? attachedHost
+    private func resetStored(animated: Bool, resetElevation: Bool, oldSublayer: Bool) {
         if animated {
             if let targetView {
-                _ = animateLayerToIdentity(targetView.layer, sublayer: targetView === host)
+                _ = animateLayerToIdentity(targetView.layer, sublayer: oldSublayer)
             }
             if let foregroundView {
                 _ = animateLayerToIdentity(foregroundView.layer, sublayer: false)
@@ -512,7 +519,7 @@ final class FocusTilt {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             if let targetView {
-                setTiltTransform(CATransform3DIdentity, on: targetView, host: host)
+                setTiltTransform(CATransform3DIdentity, on: targetView, sublayer: oldSublayer)
             }
             foregroundView?.layer.transform = CATransform3DIdentity
             sheenLayer?.opacity = 0
@@ -547,7 +554,7 @@ final class FocusTilt {
         let h = max(-1, min(1, offset.horizontal))
         let v = max(-1, min(1, offset.vertical))
         if h == 0, v == 0, hypot(lastOffset.horizontal, lastOffset.vertical) > 0.06 {
-            _ = reset(target: target, host: attachedHost, sheen: sheenLayer, foreground: foregroundView)
+            _ = reset(target: target, sublayer: targetUsesSublayer, sheen: sheenLayer, foreground: foregroundView)
             lastOffset = .zero
             return
         }
@@ -564,7 +571,7 @@ final class FocusTilt {
         defer { CATransaction.commit() }
 
         setTiltTransform(Self.transform(for: clamped, size: target.bounds.size, style: style),
-                         on: target, host: attachedHost)
+                         on: target, sublayer: targetUsesSublayer)
 
         if let foreground = foregroundView, style.foregroundShift != 0 {
             foreground.layer.transform = CATransform3DMakeTranslation(
