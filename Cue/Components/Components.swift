@@ -1899,3 +1899,13 @@ private struct EndFadeLayout: Layout {
         subviews.first?.place(at: bounds.origin, anchor: .topLeading, proposal: .unspecified)
     }
 }
+
+extension UIScrollView {
+    /// No scroll bar and no index, ever: tvOS shows them on a held scroll
+    /// (Discover's grid had one at the right). Every scroll view of Cue's.
+    func hideScrollBars() {
+        showsVerticalScrollIndicator = false
+        showsHorizontalScrollIndicator = false
+        indexDisplayMode = .alwaysHidden
+    }
+}

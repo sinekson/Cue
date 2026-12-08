@@ -443,7 +443,7 @@ final class FixedFocusRowCell: UICollectionViewCell, UICollectionViewDataSource,
         headerStack.spacing = FixedFocusHeaderButton.spacing
         headerStack.alpha = 0
         headerScroll.clipsToBounds = false
-        headerScroll.showsHorizontalScrollIndicator = false
+        headerScroll.hideScrollBars()
         headerScroll.contentInsetAdjustmentBehavior = .never
         headerScroll.addSubview(headerStack)
         headerBlock.addSubview(headerScroll)
@@ -795,7 +795,7 @@ final class FixedFocusRowCell: UICollectionViewCell, UICollectionViewDataSource,
         let view = UICollectionView(frame: .zero, collectionViewLayout: flow)
         view.backgroundColor = .clear
         view.clipsToBounds = false
-        view.showsHorizontalScrollIndicator = false
+        view.hideScrollBars()
         view.contentInsetAdjustmentBehavior = .never
         // No memory: the way in is always the row's current card (see
         // `indexPathForPreferredFocusedView`). A remembered card that's no

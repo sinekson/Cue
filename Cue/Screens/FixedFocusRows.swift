@@ -754,7 +754,7 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
         outer.clipsToBounds = false
         // The system never scrolls: only our animation moves the rows.
         outer.isScrollEnabled = false
-        outer.showsVerticalScrollIndicator = false
+        outer.hideScrollBars()
         outer.contentInsetAdjustmentBehavior = .never
         outer.dataSource = self
         outer.delegate = self

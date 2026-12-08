@@ -778,6 +778,7 @@ final class SearchRowController: UIViewController, UICollectionViewDataSource,
                                                name: PictureRelease.restore, object: nil)
         layout.scrollDirection = .horizontal
         collectionView = UICollectionView(frame: view.bounds, collectionViewLayout: layout)
+        collectionView.hideScrollBars()
         collectionView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         collectionView.backgroundColor = .clear
         // The lifted card and its shadow reach past the row.

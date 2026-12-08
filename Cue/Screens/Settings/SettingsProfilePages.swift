@@ -449,7 +449,7 @@ final class NewProfileController: UIViewController, UICollectionViewDataSource, 
         categoryScroll.frame = CGRect(x: Self.stageInset, y: Self.categoryY,
                                       width: Self.stageWidth, height: Self.categoryHeight)
         categoryScroll.clipsToBounds = false
-        categoryScroll.showsHorizontalScrollIndicator = false
+        categoryScroll.hideScrollBars()
         categoryScroll.contentInsetAdjustmentBehavior = .never
         categoryScroll.delegate = self
         contentView.addSubview(categoryScroll)
@@ -468,7 +468,7 @@ final class NewProfileController: UIViewController, UICollectionViewDataSource, 
         avatarCollection.frame = CGRect(x: 0, y: Self.rowY, width: 1920, height: Self.rowHeight)
         avatarCollection.backgroundColor = .clear
         avatarCollection.clipsToBounds = false
-        avatarCollection.showsHorizontalScrollIndicator = false
+        avatarCollection.hideScrollBars()
         avatarCollection.contentInsetAdjustmentBehavior = .never
         avatarCollection.remembersLastFocusedIndexPath = false
         avatarCollection.dataSource = self

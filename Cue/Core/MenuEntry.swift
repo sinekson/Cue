@@ -739,7 +739,9 @@ final class MenuPanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
         // focused row tilted left or right reaches past its edges, which
         // the list's (and the fade's) edge would cut.
         layout.sectionInset = UIEdgeInsets(top: 0, left: MenuPanel.inset, bottom: 0, right: MenuPanel.inset)
-        return UICollectionView(frame: .zero, collectionViewLayout: layout)
+        let list = UICollectionView(frame: .zero, collectionViewLayout: layout)
+        list.hideScrollBars()
+        return list
     }()
     private let heading = UILabel()
     /// The list's window: rows scrolled past an end fade out over its last

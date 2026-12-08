@@ -275,7 +275,7 @@ class UISettingsPageView: UIView, UIScrollViewDelegate {
         clipsToBounds = false
         scroll.delegate = self
         scroll.clipsToBounds = false
-        scroll.showsVerticalScrollIndicator = false
+        scroll.hideScrollBars()
         scroll.contentInsetAdjustmentBehavior = .never
         holder.clipsToBounds = false
         addSubview(holder)

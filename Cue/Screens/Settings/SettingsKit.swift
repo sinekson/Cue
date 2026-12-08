@@ -1092,7 +1092,7 @@ struct SettingsScrollingPage<Accessory: View, Content: View>: View {
     /// it (where you are is the breadcrumbs', over the columns).
     private var cardsBody: some View {
         ScrollViewReader { proxy in
-            ScrollView(.vertical) {
+            ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
                     content
                 }
@@ -1110,7 +1110,7 @@ struct SettingsScrollingPage<Accessory: View, Content: View>: View {
 
     private var appleBody: some View {
         ScrollViewReader { proxy in
-            ScrollView(.vertical) {
+            ScrollView(.vertical, showsIndicators: false) {
                 content
                     .padding(.top, Self.edge)
                     .padding(.bottom, 80)

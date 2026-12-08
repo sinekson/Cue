@@ -148,6 +148,7 @@ final class FolderGridController: UIViewController, UICollectionViewDataSource, 
         collectionView = UICollectionView(frame: view.bounds, collectionViewLayout: layout)
         collectionView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         collectionView.backgroundColor = .clear
+        collectionView.hideScrollBars()
         // Scrolling up, posters go under the header's edge — not over it.
         collectionView.clipsToBounds = true
         collectionView.contentInsetAdjustmentBehavior = .never
