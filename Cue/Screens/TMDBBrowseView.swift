@@ -763,14 +763,16 @@ final class DiscoverModel: ObservableObject, PreparedPage {
         let step = reordered || genre != nil || quarter != nil ? 3 : 1
         let rating = pick(.rating)
         let hideSeen = pick(.watched) == "hidden"
-        let end = start + (quarter == nil && genre == nil ? 5 : 10)
+        // Top rated's first batch wider: the best of it found among more.
+        let reach = start == 1 && pick(.order) == "top" ? 6 : step
+        let end = start + max(quarter == nil && genre == nil ? 5 : 10, reach)
         var items: [MetaItem] = []
         var known = Set<String>()
         var total = 0
         var more = true
         var page = start
         while more, page < end, page == start || items.count < 18 {
-            let batch = page ..< min(page + step, end)
+            let batch = page ..< min(page + (page == start ? reach : step), end)
             let results = await withTaskGroup(of: (Int, TMDBService.BrowsePage).self) { group in
                 for p in batch { group.addTask { await (p, self.fetch(page: p)) } }
                 var all: [Int: TMDBService.BrowsePage] = [:]
@@ -805,12 +807,11 @@ final class DiscoverModel: ObservableObject, PreparedPage {
 
     /// The rating word by IMDb's own numbers, the badges' rules.
     private static func passes(_ item: MetaItem, rating: String) -> Bool {
-        guard rating != "any" else { return true }
-        guard let imdb = IMDbRatings.rating(item.id) else { return false }
         switch rating {
-        case "good": return imdb.value >= 7 && imdb.votes >= 1_000
-        case "acclaimed": return imdb.value >= 8 && imdb.votes >= 50_000
-        case "gems": return imdb.value >= 7.5 && (1_000...20_000).contains(imdb.votes)
+        case "good": return CueRows.isRated(item.id, atLeast: 7)
+        case "high": return CueRows.isRated(item.id, atLeast: 8)
+        case "acclaimed": return CueRows.isAcclaimed(item.id)
+        case "gems": return CueRows.isGem(item.id)
         default: return true
         }
     }
@@ -1090,11 +1091,17 @@ final class DiscoverModel: ObservableObject, PreparedPage {
                 Option(id: "any", word: "any rating", name: "Any Rating"),
                 // IMDb decides (`passes`); TMDB only narrows loosely
                 // first: its votes are far fewer, its scores close.
+                // Well and Highly Rated: the score alone (1,000 votes);
+                // Acclaimed: as high, agreed by many (50,000); Hidden Gems:
+                // as high, known to few (`CueRows.isGem`, the badges').
                 Option(id: "good", word: "well rated", name: "Well Rated (7+)") { query, _ in
                     query["vote_average.gte"] = "6.5"; floor(50, &query); return true
                 },
-                Option(id: "acclaimed", word: "acclaimed", name: "Acclaimed (8+)") { query, _ in
-                    query["vote_average.gte"] = "7.2"; floor(500, &query); return true
+                Option(id: "high", word: "highly rated", name: "Highly Rated (8+)") { query, _ in
+                    query["vote_average.gte"] = "7.0"; floor(50, &query); return true
+                },
+                Option(id: "acclaimed", word: "acclaimed", name: "Acclaimed") { query, _ in
+                    query["vote_average.gte"] = "7.2"; floor(200, &query); return true
                 },
                 Option(id: "gems", word: "hidden gems", name: "Hidden Gems") { query, _ in
                     query["vote_average.gte"] = "6.8"; floor(20, &query); query["vote_count.lte"] = "3000"; return true
@@ -1111,8 +1118,10 @@ final class DiscoverModel: ObservableObject, PreparedPage {
                 Option(id: "popular", word: "popular now first", name: "Popular Now") { query, _ in
                     query["sort_by"] = "popularity.desc"; floor(20, &query); return true
                 },
+                // Top rated: the best known asked (TMDB's averages run high
+                // where few vote), ordered by IMDb's (`byIMDb`).
                 Option(id: "top", word: "top rated first", name: "Top Rated") { query, _ in
-                    query["sort_by"] = "vote_average.desc"; floor(300, &query); return true
+                    query["sort_by"] = "vote_count.desc"; floor(50, &query); return true
                 },
                 // (Capped at today once every word is in: `capNewest`.)
                 Option(id: "new", word: "newest first", name: "Newest") { query, isMovie in

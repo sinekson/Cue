@@ -1128,7 +1128,17 @@ enum CueRows {
         return min(max((steady - 5.5) / 3, 0), 1)
     }
 
-    /// Hidden gem and Acclaimed, on IMDb's rating alone.
+    /// IMDb's rating at least `value`, from 1,000 votes (Discover's Well
+    /// Rated, 7+, and Highly Rated, 8+: any number known, unlike Acclaimed's
+    /// many).
+    static func isRated(_ imdbID: String?, atLeast value: Double) -> Bool {
+        guard let rating = IMDbRatings.rating(imdbID) else { return false }
+        return rating.value >= value && rating.votes >= 1_000
+    }
+
+    /// Hidden gem and Acclaimed, on IMDb's rating alone: rated as highly,
+    /// a gem known to few (1,000–20,000 votes), Acclaimed by many (50,000):
+    /// the badges' and Discover's rating word alike.
     static func isGem(_ imdbID: String?) -> Bool {
         guard let rating = IMDbRatings.rating(imdbID) else { return false }
         return rating.value >= 7.5 && (1_000...20_000).contains(rating.votes)

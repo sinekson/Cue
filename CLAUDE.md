@@ -1405,12 +1405,18 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   loaded; a title AniList has no answer for, and a genre it lacks,
   Crime, War…, TMDB's); genres are Cue's
   (`Genres`, below); movies & shows
-  mixed one of each in turn. Rating by IMDb's own file and the badges'
-  rules (Cue drops, so then the count is what's loaded, "60+"); order "best
+  mixed one of each in turn. Rating by IMDb's own file (Cue drops, so
+  then the count is what's loaded, "60+"), each word one meaning
+  (decided 2026-12-08: Acclaimed as "8+" showed three romance anime):
+  Well Rated 7+ and Highly Rated 8+, the score alone (1,000 votes,
+  `CueRows.isRated`); Acclaimed and Hidden Gems the badges' own
+  (`isAcclaimed`: 8+ agreed by many, 50,000 votes; `isGem`: 7.5+ known
+  to few, 1,000–20,000); order "best
   for you" (the default: the rows' taste, `CueRows.tasteModel`, over
   three pages of the best known at a time), best known, popular now, top
-  rated (TMDB's list reordered by IMDb's weighted rating, three pages at
-  a time: TMDB's averages run high where few vote), newest (never past
+  rated (TMDB's best known, six pages first, then three at a time,
+  ordered by IMDb's weighted rating: asking TMDB by its average missed
+  IMDb's best, TMDB's averages run high where few vote), newest (never past
   today, whatever the year word, but a span all to come: Next Season);
   watched included or hidden (a choice). Only titles with an IMDb id
   (they play by it). The sentence
