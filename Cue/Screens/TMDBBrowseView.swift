@@ -1571,10 +1571,9 @@ private struct SentenceWord: View {
             .lineLimit(1)
             .padding(.horizontal, 20)
             .frame(height: 58)
-            .foregroundStyle(isFocused ? FlatControl.contentOnFocus : set ? CueInk.primary : CueInk.tertiary)
-            .background(Capsule().fill(isFocused ? FlatControl.focus : set ? FlatControl.selected : FlatControl.rest))
-            .scaleEffect(isFocused ? 1.05 : 1)
-            .animation(FlatControl.focusChange, value: isFocused)
+            .modifier(FlatPillFocus(lit: isFocused,
+                                    rest: set ? CueInk.primary : CueInk.tertiary,
+                                    fill: set ? FlatControl.selected : FlatControl.rest))
     }
 }
 
@@ -1614,10 +1613,11 @@ private struct LineChip: View {
     /// Between pills; focused, one grows at most `grow` each side (6 % of
     /// a long one ate the gap and touched its neighbours).
     static let gap: CGFloat = 24
-    private static let grow: CGFloat = 8
+    private static let grow: CGFloat = 10
 
     var body: some View {
-        let ink = isFocused ? FlatControl.contentOnFocus : active ? CueInk.primary : FlatControl.content
+        let restInk = active ? CueInk.primary : CueInk.body
+        let ink = isFocused ? FlatControl.contentOnFocus : restInk
         let width = (name as NSString).size(withAttributes: [.font: Self.font]).width
         let long = width > Self.room
         let pill = min(width, Self.room) + 44 + (checked || icon != nil ? 32 : 0)
@@ -1638,10 +1638,10 @@ private struct LineChip: View {
         }
         .padding(.horizontal, 22)
         .frame(height: 52)
-        .foregroundStyle(ink)
-        .background(Capsule().fill(isFocused ? FlatControl.focus : active ? FlatControl.selected : FlatControl.rest))
-        .scaleEffect(isFocused ? scale : 1)
-        .animation(FlatControl.focusChange, value: isFocused)
+        .modifier(FlatPillFocus(lit: isFocused,
+                                rest: restInk,
+                                fill: active ? FlatControl.selected : FlatControl.rest,
+                                scale: scale))
     }
 }
 

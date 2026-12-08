@@ -1766,6 +1766,9 @@ struct ActionFace: ViewModifier {
     /// The pill as the current one of a set (the row's season): the flat
     /// light grey (`FlatControl.selected`), not the glass.
     var current = false
+    /// A flat pill in the page (Discover's words and chips): this fill with
+    /// the faint top highlight rim (`pillEdge`).
+    var flatFill: Color? = nil
     /// The pill's glass without our dark tint (Details' buttons).
     var untintedGlass = false
     /// With nothing behind it at rest: a soft shadow under the content (over
@@ -1791,8 +1794,10 @@ struct ActionFace: ViewModifier {
                 ZStack {
                     // (Faded, not added / removed: a pill popping in or out
                     // flickered.)
-                    if current {
-                        Capsule().fill(FlatControl.selected).opacity(pill ? 1 : 0)
+                    if let fill = flatFill ?? (current ? FlatControl.selected : nil) {
+                        Capsule().fill(fill)
+                            .overlay(Capsule().strokeBorder(Self.pillEdge, lineWidth: 1))
+                            .opacity(pill ? 1 : 0)
                     } else {
                         Color.clear.liquidGlass(in: Capsule(), untinted: untintedGlass)
                             .opacity(pill ? 1 : 0)
@@ -1804,6 +1809,25 @@ struct ActionFace: ViewModifier {
                 }
             }
             .animation(lit ? open : leave, value: lit)
+    }
+}
+
+/// A flat capsule pill in the page (Discover's words & chips, Settings'
+/// capsule buttons): `ActionFace` with `flatFill` + `pillEdge` at rest,
+/// white capsule + drop shadow on focus, and `TopNavFocus`'s snappy spring.
+struct FlatPillFocus: ViewModifier {
+    let lit: Bool
+    let rest: Color
+    var fill: Color = FlatControl.rest
+    var scale: CGFloat = DetailActionButton.focusScale
+
+    func body(content: Content) -> some View {
+        content
+            .modifier(ActionFace(lit: lit, rest: rest, flatFill: fill, restShadow: false,
+                                 open: TopNavFocus.open, leave: TopNavFocus.leave,
+                                 leaveFade: TopNavFocus.leaveFade))
+            .scaleEffect(lit ? scale : 1)
+            .animation(lit ? TopNavFocus.open : TopNavFocus.leave, value: lit)
     }
 }
 

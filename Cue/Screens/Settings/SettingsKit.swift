@@ -1175,16 +1175,11 @@ struct SettingsCapsuleButton: View {
         var body: some View {
             Text(title)
                 .font(SettingsLook(cards: cards).name)
-                .foregroundStyle(focused ? (cards ? .black : SettingsMetrics.focusedText)
-                                 : (cards ? CueInk.primary : SettingsMetrics.primaryText))
                 .padding(.horizontal, cards ? 24 : 36)
                 .frame(height: cards ? 52 : 71)
-                .background {
-                    Capsule(style: .continuous).fill(focused ? FlatControl.focus : FlatControl.rest)
-                        .shadow(color: .black.opacity(focused ? 0.3 : 0), radius: 16, y: 8)
-                }
-                .scaleEffect(focused ? SettingsCapsuleButton.focusScale : 1)
-                .animation(.smooth(duration: 0.18), value: focused)
+                .modifier(FlatPillFocus(lit: focused,
+                                        rest: cards ? CueInk.primary : SettingsMetrics.primaryText,
+                                        scale: SettingsCapsuleButton.focusScale))
         }
     }
 }
