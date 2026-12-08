@@ -149,8 +149,11 @@ extension TMDBService {
 
     /// A page of a person's movies or shows, read through a discover
     /// query as TMDB would (Discover's words on a person's page): genres
-    /// (all asked), language, dates, votes, the order; keywords aren't in
-    /// credits (ignored). The best known: `fame`.
+    /// (all asked), language, dates, votes, the order. Keywords aren't in
+    /// credits: asked only when a word needs them (a show's Fantasy,
+    /// Sci-Fi, Romance…: `Genres.query`), each title's traits (kept a
+    /// month), and only for the titles the rest let through. The best
+    /// known: `fame`.
     static func credits(_ credits: PersonCredits, filter: [String: String], isMovie: Bool,
                         page: Int) async -> BrowsePage {
         func ids(_ key: String) -> Set<Int> {
@@ -164,7 +167,7 @@ extension TMDBService {
         let minAverage = filter["vote_average.gte"].flatMap(Double.init)
         let minVotes = filter["vote_count.gte"].flatMap(Int.init)
         let maxVotes = filter["vote_count.lte"].flatMap(Int.init)
-        let kept = credits.entries.filter { entry in
+        var kept = credits.entries.filter { entry in
             guard entry.raw.isMovie == isMovie else { return false }
             let genres = Set(entry.genres)
             if !with.isSubset(of: genres) || !without.isDisjoint(with: genres) { return false }
@@ -175,6 +178,25 @@ extension TMDBService {
             if let minVotes, entry.votes < minVotes { return false }
             if let maxVotes, entry.votes > maxVotes { return false }
             return true
+        }
+        // "a|b,c": every group asked, any keyword of a group (TMDB's).
+        let groups = (filter["with_keywords"] ?? "").split(separator: ",").map {
+            Set($0.split(separator: "|").compactMap { Int($0) })
+        }.filter { !$0.isEmpty }
+        if !groups.isEmpty {
+            let known = await withTaskGroup(of: (Int, [Int]?).self) { group in
+                for entry in kept {
+                    let id = entry.raw.tmdbID
+                    group.addTask { (id, await traits(tmdbID: id, isMovie: isMovie, bulk: true)?.keywords) }
+                }
+                var all: [Int: Set<Int>] = [:]
+                for await (id, keywords) in group { if let keywords { all[id] = Set(keywords) } }
+                return all
+            }
+            kept = kept.filter { entry in
+                guard let keywords = known[entry.raw.tmdbID] else { return false }
+                return groups.allSatisfy { !$0.isDisjoint(with: keywords) }
+            }
         }
         let order = filter["sort_by"] ?? "vote_count.desc"
         let list: [PersonCredits.Entry] = kept.sorted { a, b in

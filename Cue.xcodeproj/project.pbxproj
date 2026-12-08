@@ -60,6 +60,7 @@
 		4E26801ED0884B05F541BCF1 /* SettingsAppearanceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 712779A7D0FAC18FB2447A3B /* SettingsAppearanceView.swift */; };
 		4E5AF1989B50FA9B34C8D326 /* AppGroupResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 586DFC0A2C5A9D694A40702C /* AppGroupResolver.swift */; };
 		4FAA65A442928A42A1EE0268 /* EpisodeRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = C260FB90E1BB991E81A4E53B /* EpisodeRow.swift */; };
+		4FAFB7AC9ABDFE1AF64FE3BE /* TMDBThemes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CE3FC54B36D45ACBDAF020D /* TMDBThemes.swift */; };
 		547C540C741FAF7EB3178865 /* SeriesEpisodes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 279282F873907A9D62AB4FD6 /* SeriesEpisodes.swift */; };
 		54F98C002C117AFF264095E9 /* Appearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = C425BE81CD5E81D7F713DD2D /* Appearance.swift */; };
 		5742EAE4C20349A62E1B454D /* SubtitleStyles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E0D6BA33060FCE55875171A /* SubtitleStyles.swift */; };
@@ -279,6 +280,7 @@
 		97A546F899E6FDBB27E2F459 /* CueTopShelf.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = CueTopShelf.entitlements; sourceTree = "<group>"; };
 		998DD287B81C52DB585ACDEA /* FixedFocusLayouts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FixedFocusLayouts.swift; sourceTree = "<group>"; };
 		9C75E8CFD93E97C2BE92DB13 /* SyncCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncCoordinator.swift; sourceTree = "<group>"; };
+		9CE3FC54B36D45ACBDAF020D /* TMDBThemes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TMDBThemes.swift; sourceTree = "<group>"; };
 		A2A56658D7C95131E443DE00 /* FixedFocusCardParts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FixedFocusCardParts.swift; sourceTree = "<group>"; };
 		A43B53E1ECE04FB2661CD6C0 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		A4BBC739E3399FA6DA063F27 /* ProfilesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfilesView.swift; sourceTree = "<group>"; };
@@ -440,6 +442,7 @@
 				F5D591A220B6DBB42B4C3752 /* TMDBSearch.swift */,
 				B29E984CC24F20ED1674FE03 /* TMDBService.swift */,
 				6439CC305D061645070B93A4 /* TMDBSettings.swift */,
+				9CE3FC54B36D45ACBDAF020D /* TMDBThemes.swift */,
 				BB2898B3BCA41E241FB0FB56 /* TMDBUpcoming.swift */,
 			);
 			path = TMDB;
@@ -851,6 +854,7 @@
 				314F78F6F012203CFF7BF161 /* TMDBSearch.swift in Sources */,
 				78AE6E812FCCD6DC26C114EB /* TMDBService.swift in Sources */,
 				C1233146060E7CBB95FF9B65 /* TMDBSettings.swift in Sources */,
+				4FAFB7AC9ABDFE1AF64FE3BE /* TMDBThemes.swift in Sources */,
 				1903F596B742BD69FB888658 /* TMDBUpcoming.swift in Sources */,
 				02A6243379718EE0046C764F /* TitleBlock.swift in Sources */,
 				62DFD913114A13DF10FFD61D /* TitleMenu.swift in Sources */,

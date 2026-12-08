@@ -212,10 +212,14 @@ final class DiscoverModel: ObservableObject, PreparedPage {
         func with(_ slot: Slot, _ id: String) -> [Slot: String] { base.merging([slot: id]) { $1 } }
         let least = 4
         var out: [[Slot: String]] = []
-        // Genres.
+        // Genres: only the known ones (a show's lumped Sci-Fi & Fantasy,
+        // unread, may be neither: the page reads its keywords and would
+        // come back short).
         var genres: [String: Int] = [:]
         for title in titles {
-            for word in Set(title.genres.compactMap(genreWord)) {
+            let known = Genres.cue(title.genres, isMovie: title.isMovie, keywords: nil)
+                .filter { Genres.parts($0) == [$0] }
+            for word in Set(known.compactMap(genreWord)) {
                 genres[word, default: 0] += 1
             }
         }
@@ -1039,21 +1043,9 @@ final class DiscoverModel: ObservableObject, PreparedPage {
                 ("Thriller", "thriller"), ("War", "war"), ("Western", "western"),
             ].map { genre($0.0, $0.1) }
         case .theme:
-            return [Option(id: "any", word: "anything", name: "Anything")] + [
-                ("237451", "isekai", "Isekai"), ("10046", "mecha", "Mecha"), ("9914", "slice of life", "Slice of Life"),
-                ("291483", "gentle things", "Iyashikei"), ("4379", "time travel", "Time Travel"),
-                ("10854", "time loops", "Time Loops"), ("33465|336874", "parallel worlds", "Parallel Worlds"),
-                ("9882", "space", "Set in Space"), ("4565", "dystopias", "Dystopias"),
-                ("4458|359337|12332", "the apocalypse", "After the Apocalypse"), ("12190", "cyberpunk", "Cyberpunk"),
-                ("2343", "magic", "Magic"), ("12554", "dragons", "Dragons"), ("616", "witches", "Witches"),
-                ("2035", "myths & legends", "Myths & Legends"), ("9715", "superheroes", "Superheroes"),
-                ("12377", "zombies", "Zombies"), ("3133", "vampires", "Vampires"), ("162846", "ghosts", "Ghosts"),
-                ("10051", "heists", "Heists"), ("470|383851", "spies", "Spies"), ("10714", "serial killers", "Serial Killers"),
-                ("9748", "revenge", "Revenge"), ("1462", "samurai", "Samurai"), ("779", "martial arts", "Martial Arts"),
-                ("10683", "growing up", "Coming of Age"), ("10349", "survival", "Survival"),
-                ("9672", "true stories", "Based on a True Story"), ("818", "books", "Based on a Book"),
-                ("326438", "twist endings", "Twist Endings"),
-            ].map { keyword($0.0, $0.1, $0.2) }
+            return [Option(id: "any", word: "anything", name: "Anything")] + Themes.discover.compactMap { pick in
+                Themes.theme(pick.id).map { keyword($0.keywords, pick.word, $0.name) }
+            }
         case .origin:
             return [Option(id: "any", word: "any language", name: "Any Language")] + [
                 ("en", "English"), ("ja", "Japanese"), ("ko", "Korean"), ("zh", "Chinese"), ("hi", "Hindi"),
@@ -2167,6 +2159,58 @@ extension AnimeIDs {
     }
 }
 
+extension AnimeIDs {
+    /// TMDB's id ("t:1234" a show, "m:1234" a film) to AniList's entries
+    /// (a show's seasons and cours share it).
+    @MainActor private static var byTMDB: Task<[String: [Int]], Never>?
+
+    @MainActor static func anilist(tmdb: Int, isMovie: Bool) async -> [Int] {
+        if byTMDB == nil {
+            byTMDB = Task {
+                let all = await map()
+                return await Task.detached(priority: .utility) {
+                    var out: [String: [Int]] = [:]
+                    for (id, ref) in all {
+                        if let tmdb = ref.tmdb { out["\(ref.isMovie ? "m" : "t"):\(tmdb)", default: []].append(id) }
+                    }
+                    return out
+                }.value
+            }
+        }
+        return await byTMDB?.value["\(isMovie ? "m" : "t"):\(tmdb)"] ?? []
+    }
+}
+
+/// An anime's genres, AniList's (decided 2026-12-08): curated per title,
+/// nothing lumped (TMDB's Sci-Fi & Fantasy, and no Romance for shows at
+/// all, read from its keywords, mislabelled: Spice and Wolf lost Fantasy
+/// and Romance). An anime is a title on Fribb's list (`AnimeIDs`); its
+/// genres those of at least half its entries (a show's seasons), kept on
+/// disk a month. Nil: not an anime, or AniList didn't answer (TMDB's then,
+/// asked again next time). `Genres.anime` reads them.
+@MainActor
+enum AnimeGenres {
+    private static let cache = DiskCache<[String]>(name: "anilist-genres")
+    private static let keep: TimeInterval = 30 * 24 * 60 * 60
+
+    static func genres(tmdbID: Int, isMovie: Bool) async -> [String]? {
+        let key = "\(isMovie ? "m" : "t"):\(tmdbID)"
+        if let hit = await cache.value(for: key, ttl: keep) { return hit }
+        let entries = await AnimeIDs.anilist(tmdb: tmdbID, isMovie: isMovie)
+        guard !entries.isEmpty, let found = await AnimeFranchise.nodes(entries) else { return nil }
+        let lists = entries.compactMap { found[$0]?.genres }
+        guard !lists.isEmpty else { return nil }
+        var counts: [String: Int] = [:]
+        for list in lists { for genre in Set(list) { counts[genre, default: 0] += 1 } }
+        // AniList's order, those on at least half the entries.
+        let genres = lists.flatMap { $0 }.reduce(into: [String]()) { out, genre in
+            if !out.contains(genre), counts[genre, default: 0] * 2 >= lists.count { out.append(genre) }
+        }
+        await cache.store(genres, for: key)
+        return genres
+    }
+}
+
 /// An anime's franchise as AniList sees it (decided 2026-11-29): TMDB's
 /// "Ended" is the TV show's, while the story may go on (Demon Slayer's
 /// Infinity Castle films). Its entries (`AnimeIDs`) and the sequels after
@@ -2187,9 +2231,10 @@ enum AnimeFranchise {
         var airing: Date?
     }
 
-    private struct Link: Sendable { let id: Int; let status: String?; let anime: Bool }
-    private struct Node: Sendable {
+    struct Link: Sendable { let id: Int; let status: String?; let anime: Bool }
+    struct Node: Sendable {
         let id: Int
+        let genres: [String]
         let status: String?
         let format: String?
         let start: Date?
@@ -2244,7 +2289,7 @@ enum AnimeFranchise {
 
     /// The entries, from this run's answers or the next batch (gathered
     /// for 0.4 s, 50 a request).
-    private static func nodes(_ ids: [Int]) async -> [Int: Node]? {
+    static func nodes(_ ids: [Int]) async -> [Int: Node]? {
         // Answers kept a few hours (the records ask once a day).
         if Date().timeIntervalSince(knownSince) > 6 * 60 * 60 { known = [:]; knownSince = Date() }
         let missing = ids.filter { known[$0] == nil }
@@ -2290,6 +2335,7 @@ enum AnimeFranchise {
             struct Relations: Decodable { let edges: [Edge] }
             struct Media: Decodable {
                 let id: Int
+                let genres: [String]?
                 let status: String?
                 let format: String?
                 let startDate: Day?
@@ -2300,7 +2346,7 @@ enum AnimeFranchise {
         }
         let query = """
         query($ids: [Int]) { Page(perPage: 50) { media(id_in: $ids, type: ANIME) {
-          id status format startDate { year month day } nextAiringEpisode { airingAt }
+          id genres status format startDate { year month day } nextAiringEpisode { airingAt }
           relations { edges { relationType node { id type status } } } } } }
         """
         var request = URLRequest(url: URL(string: "https://graphql.anilist.co")!)
@@ -2325,7 +2371,7 @@ enum AnimeFranchise {
                     guard let year = day.year, let month = day.month, let date = day.day else { return nil }
                     return calendar.date(from: DateComponents(year: year, month: month, day: date))
                 }
-                return Node(id: media.id, status: media.status, format: media.format, start: start,
+                return Node(id: media.id, genres: media.genres ?? [], status: media.status, format: media.format, start: start,
                             airing: media.nextAiringEpisode.map { Date(timeIntervalSince1970: TimeInterval($0.airingAt)) },
                             sequels: (media.relations?.edges ?? []).filter { $0.relationType == "SEQUEL" }
                                 .map { Link(id: $0.node.id, status: $0.node.status, anime: $0.node.type == "ANIME") })

@@ -735,8 +735,9 @@ enum CacheStorage {
     private static let tmdbFiles = ["tmdb-raw", "tmdb-imdb-ids", "tmdb-facts-v2", "tmdb-traits", "cue-rows"]
     private static let ratingFiles = ["title-records.json", "mdblist-ratings-v2", "imdb-ratings.bin", "marks", "faces.json"]
     private static let trailerFiles = ["trailers.json"]
-    /// AniList's ids to IMDb's and TMDB's (Upcoming's anime, `AnimeIDs`).
-    private static let animeFiles = ["anime-ids.json"]
+    /// AniList's ids to IMDb's and TMDB's (`AnimeIDs`), anime's genres
+    /// (`AnimeGenres`).
+    private static let animeFiles = ["anime-ids.json", "anilist-genres"]
     /// In CueCache but not a cache: kept.
     private static func kept(_ name: String) -> Bool {
         name == "collections-library.json" || name.hasPrefix("background-")
@@ -834,7 +835,7 @@ enum CacheStorage {
     private static let tidyRules: [(name: String, days: Double, cap: Int64?)] = [
         ("tmdb-raw", 60, 128 << 20), ("meta", 30, 64 << 20), ("tmdb-imdb-ids", 90, nil),
         ("tmdb-traits", 30, nil), ("tmdb-card-pictures", 30, nil), ("tmdb-facts-v2", 2, nil),
-        ("tmdb-news", 2, nil), ("mdblist-ratings-v2", 14, nil),
+        ("tmdb-news", 2, nil), ("mdblist-ratings-v2", 14, nil), ("anilist-genres", 30, nil),
     ]
     private static let retired = ["tmdb-wide-pictures", "tmdb-facts"]
 

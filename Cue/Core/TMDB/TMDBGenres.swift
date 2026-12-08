@@ -6,10 +6,14 @@ import Foundation
 /// TMDB numbers genres per side, lumps a few for shows ("Sci-Fi &
 /// Fantasy", "War & Politics") and has none for others (Romance). Cue's id
 /// for a genre is the films' where films have it (a show's Romance is
-/// 10749 as a film's), a show-only one keeps TMDB's (Reality, Talk). A
-/// show's part of a lumped genre, or a genre TMDB lacks for shows, is read
-/// from its keywords; where they aren't known (a list's titles), or say
-/// neither part, TMDB's lumped genre stays (`lumped`).
+/// 10749 as a film's), a show-only one keeps TMDB's (Reality, Talk). An
+/// anime's genres are AniList's (`anime`, `AnimeGenres`: curated, nothing
+/// lumped). Another show's part of a lumped genre is read from its
+/// keywords; where they aren't known (a list's titles), or say neither
+/// part, TMDB's lumped genre stays (`lumped`). Genres TMDB lacks for shows
+/// (Romance, Horror, Thriller, History) are never read from keywords
+/// (decided 2026-12-08: the rules for them fixed one title and broke
+/// another); keywords only ask TMDB for them (Discover, the rows).
 enum Genres {
     /// How shows find a genre on TMDB.
     enum OnShows {
@@ -19,10 +23,10 @@ enum Genres {
         /// `whole`: Discover asks for all of the lumped genre (most of it
         /// is this part: Action & Adventure's neither are mostly action).
         case within(Int, keywords: String, whole: Bool = false)
-        /// By keywords alone (TMDB has no such show genre); `unless`: not
-        /// for a show in those genres (History: no period-set fantasy;
-        /// Romance: TMDB's "romance" keyword is any love story, Better
-        /// Call Saul's and Sword Art Online's too).
+        /// Asked for by keywords (TMDB has no such show genre), never read
+        /// into a show's genres; `unless`: not a show in those genres
+        /// (History: no period-set fantasy; Romance: TMDB's "romance"
+        /// keyword is any love story, Better Call Saul's too).
         case keywords(String, unless: [Int] = [])
         /// Not for shows.
         case none
@@ -97,7 +101,7 @@ enum Genres {
         Genre(id: 27, name: "Horror", shows: .keywords(horrorKeywords)),
         Genre(id: 10402, name: "Music", shows: .none),
         Genre(id: 9648, name: "Mystery", shows: .own(9648)),
-        Genre(id: 10749, name: "Romance", shows: .keywords(romanceKeywords, unless: [80, 10759])),
+        Genre(id: 10749, name: "Romance", shows: .keywords(romanceKeywords, unless: [80])),
         Genre(id: 878, name: "Science Fiction", shows: .within(10765, keywords: sciFiKeywords)),
         Genre(id: 10770, name: "TV Movie", shows: .none),
         Genre(id: 53, name: "Thriller", shows: .keywords(thrillerKeywords)),
@@ -118,9 +122,6 @@ enum Genres {
         10765: ("Sci-Fi & Fantasy", [878, 14]),
     ]
 
-    /// The genres shows get by keywords, in the order they're placed.
-    private static let byKeywords = [27, 53, 10749, 36]
-
     private static let byID = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
 
     static func genre(_ id: Int) -> Genre? { byID[id] }
@@ -136,11 +137,33 @@ enum Genres {
         Set(list.split(separator: "|").compactMap { Int($0) })
     }
 
-    /// TMDB's genres for a title as Cue's: a film's as they are; a show's
-    /// mapped onto Cue's ids, the lumped ones split and the missing ones
-    /// added by its keywords when known (nil: a list's title, none known).
-    /// The same answer whether TMDB's or Cue's ids go in.
-    static func cue(_ tmdb: [Int], isMovie: Bool, keywords: [Int]?) -> [Int] {
+    /// AniList's genres as Cue's (the rest, Slice of Life, Mecha, Sports,
+    /// Supernatural…, aren't genres here: Discover's themes say some).
+    static let aniList: [String: Int] = [
+        "Action": 28, "Adventure": 12, "Comedy": 35, "Drama": 18, "Fantasy": 14, "Horror": 27,
+        "Mystery": 9648, "Romance": 10749, "Sci-Fi": 878, "Thriller": 53,
+    ]
+
+    /// An anime's genres: Animation, then AniList's in TMDB's order where
+    /// TMDB has them (a lumped one: its parts AniList has), then AniList's
+    /// others. AniList decides which, TMDB what comes first.
+    static func anime(_ tmdb: [Int], _ anilist: [String]) -> [Int] {
+        let theirs = anilist.compactMap { aniList[$0] }
+        var out = [16]
+        for id in tmdb {
+            for part in parts(id) where theirs.contains(part) && !out.contains(part) { out.append(part) }
+        }
+        for id in theirs where !out.contains(id) { out.append(id) }
+        return out
+    }
+
+    /// TMDB's genres for a title as Cue's: an anime's AniList's (`anime`:
+    /// given, else TMDB's as any other's); a film's as they are; a show's
+    /// mapped onto Cue's ids, the lumped ones split by its keywords when
+    /// known (nil: a list's title, none known). The same answer whether
+    /// TMDB's or Cue's ids go in.
+    static func cue(_ tmdb: [Int], isMovie: Bool, keywords: [Int]?, anime: [String]? = nil) -> [Int] {
+        if let anime, anime.contains(where: { aniList[$0] != nil }) { return self.anime(tmdb, anime) }
         guard !isMovie else { return tmdb }
         let known = keywords.map(Set.init)
         var out: [Int] = []
@@ -158,17 +181,6 @@ enum Genres {
                 return false
             }
             if found.isEmpty { add(id) } else { found.forEach { add($0.id) } }
-        }
-        // By keywords: after its first genre ("Animation, Romance, Comedy"),
-        // the most telling first.
-        guard let known else { return out }
-        var place = min(1, out.count)
-        for id in byKeywords {
-            guard let genre = byID[id], case let .keywords(list, unless) = genre.shows, !out.contains(id),
-                  !ids(list).isDisjoint(with: known) else { continue }
-            if !Set(tmdb + out).isDisjoint(with: unless + unless.flatMap(parts)) { continue }
-            out.insert(id, at: place)
-            place += 1
         }
         return out
     }

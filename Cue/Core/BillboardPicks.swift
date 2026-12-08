@@ -1307,6 +1307,17 @@ enum CueRows {
         }
     }
 
+    /// A theme's row (`Themes`), where it has one.
+    private static func themeRow(_ theme: Themes.Theme) -> Recipe? {
+        guard let group = theme.group else { return nil }
+        let media: Recipe.Media = switch theme.media {
+        case .both: .both
+        case .films: .movie
+        case .shows: .series
+        }
+        return keyword(theme.id, theme.name, group, theme.keywords, media: media)
+    }
+
     private static func genres(_ ids: String) -> [String: String] { ["with_genres": ids] }
 
     /// A row of shows by Cue's genres (`Genres`: a show's lumped or missing
@@ -1387,116 +1398,14 @@ enum CueRows {
             // Anime
             show("anime.shows", "Anime Series", "anime", genres("16") + japanese),
             film("anime.films", "Anime Movies", "anime", genres("16") + japanese + ["vote_count.gte": "80"]),
-            keyword("isekai", "Isekai", "anime", "237451", media: .series),
-            keyword("shounen", "Shōnen Anime", "anime", "207826", media: .series),
-            keyword("seinen", "Seinen Anime", "anime", "195668", media: .series),
-            keyword("shoujo", "Shōjo Anime", "anime", "206437", media: .series),
-            keyword("mecha", "Mecha", "anime", "10046"),
             show("sliceoflife", "Slice of Life", "anime", ["with_keywords": "9914"] + japanese),
             cueGenre("anime.action", "Action Anime", "anime", ["Animation", "Action"], japanese),
             cueGenre("anime.fantasy", "Fantasy Anime", "anime", ["Animation", "Fantasy"], japanese),
             show("anime.comedy", "Comedy Anime", "anime", genres("16,35") + japanese),
             show("anime.mystery", "Anime Mysteries", "anime", genres("16,9648") + japanese),
-            keyword("iyashikei", "Iyashikei: Gentle Anime", "anime", "291483", media: .series),
 
-            // Themes
-            keyword("timetravel", "Time Travel", "scifi.k", "4379"),
-            keyword("heists", "Heists", "crime.k", "10051", media: .movie),
-            keyword("truestory", "Based on a True Story", "true", "9672"),
-            keyword("books", "Based on a Book", "book", "818"),
-            keyword("superheroes", "Superheroes", "superhero", "9715"),
-            keyword("zombies", "Zombies", "horror.k", "12377"),
-            keyword("vampires", "Vampires", "horror.k", "3133"),
-            keyword("space", "Set in Space", "scifi.k", "9882"),
-            keyword("aliens", "Aliens", "scifi.k", "9951"),
-            keyword("dystopia", "Dystopian Futures", "scifi.k", "4565"),
-            keyword("apocalypse", "After the Apocalypse", "scifi.k", "4458|359337|12332"),
-            keyword("survival", "Survival Stories", "survival", "10349"),
-            keyword("serialkillers", "Serial Killers", "crime.k", "10714"),
-            keyword("spies", "Spies", "spy", "470|383851"),
-            keyword("martialarts", "Martial Arts", "action.k", "779", media: .movie),
-            keyword("revenge", "Revenge", "action.k", "9748", media: .movie),
-            keyword("comingofage", "Coming of Age", "youth", "10683"),
-            keyword("roadtrips", "Road Trips", "adventure.k", "7312", media: .movie),
-            keyword("twists", "Twist Endings", "thriller.k", "326438", media: .movie),
-            keyword("cyberpunk", "Cyberpunk", "scifi.k", "12190"),
-            keyword("ai", "Artificial Intelligence", "scifi.k", "310"),
-            keyword("robots", "Robots", "scifi.k", "14544"),
-            keyword("dinosaurs", "Dinosaurs", "creature", "12616", media: .movie),
-            keyword("sharks", "Sharks", "creature", "15097", media: .movie),
-            keyword("monsters", "Monsters", "creature", "1299|11100|161791", media: .movie),
-            keyword("ghosts", "Ghost Stories", "horror.k", "162846"),
-            keyword("haunted", "Haunted Houses", "horror.k", "3358", media: .movie),
-            keyword("witches", "Witches", "fantasy.k", "616"),
-            keyword("magic", "Magic", "fantasy.k", "2343"),
-            keyword("dragons", "Dragons", "fantasy.k", "12554"),
-            keyword("pirates", "Pirates", "adventure.k", "12988"),
-            keyword("samurai", "Samurai", "action.k", "1462"),
-            keyword("gangsters", "Gangsters", "crime.k", "3149|10391", media: .movie),
-            keyword("organisedcrime", "Organised Crime", "crime.k", "10291|10391", media: .series),
-            keyword("courtroom", "Courtroom Dramas", "legal", "33519"),
-            keyword("lawyers", "Legal Dramas", "legal", "10909", media: .series),
-            keyword("hospital", "Medical Dramas", "medical", "11612", media: .series),
-            keyword("cops", "Cops", "crime.k", "6149", media: .series),
-            keyword("detectives", "Detectives", "crime.k", "703"),
-            keyword("sports", "Sports Stories", "sports", "333328"),
-            keyword("boxing", "Boxing", "sports", "209476", media: .movie),
-            keyword("racing", "Racing", "sports", "830", media: .movie),
-            keyword("cooking", "Cooking", "food", "1918|18293", media: .series),
-            keyword("musicals", "Musicals", "music", "4344", media: .movie),
-            keyword("videogames", "Based on Video Games", "adaptation", "41645"),
-            keyword("comics", "Based on Comics", "adaptation", "9717"),
-            keyword("fairytales", "Fairy Tales", "fantasy.k", "3205", media: .movie),
-            keyword("mythology", "Myths & Legends", "fantasy.k", "2035"),
-            keyword("rome", "Ancient Rome", "history.k", "5049"),
-            keyword("ww2", "World War II", "war.k", "1956"),
-            keyword("coldwar", "The Cold War", "war.k", "2106"),
-            keyword("smalltowns", "Small Towns", "place", "1415"),
-            keyword("conspiracies", "Conspiracies", "thriller.k", "10410"),
-            keyword("cults", "Cults", "thriller.k", "6158"),
-            keyword("hackers", "Hackers", "thriller.k", "2157"),
-            keyword("prison", "Prison", "crime.k", "378"),
-            keyword("disasters", "Disasters", "action.k", "10617", media: .movie),
-            keyword("foundfootage", "Found Footage", "horror.k", "163053", media: .movie),
-            keyword("slashers", "Slashers", "horror.k", "12339", media: .movie),
-            keyword("folkhorror", "Folk Horror", "horror.k", "209568", media: .movie),
-            keyword("supernatural", "Supernatural", "horror.k", "6152"),
-            keyword("parallelworlds", "Parallel Worlds", "scifi.k", "33465|336874"),
-            keyword("timeloops", "Time Loops", "scifi.k", "10854"),
-            keyword("satire", "Satire", "comedy.k", "8201"),
-            keyword("parodies", "Parodies", "comedy.k", "9755", media: .movie),
-            keyword("mockumentaries", "Mockumentaries", "comedy.k", "11800"),
-            keyword("sitcoms", "Sitcoms", "comedy.k", "193171", media: .series),
-            keyword("darkcomedies", "Dark Comedies", "comedy.k", "10123"),
-            keyword("workplace", "Workplace Comedies", "comedy.k", "210605", media: .series),
+            // Themes (the rest: `Themes.all`, after this list)
             film("standup", "Stand-Up Comedy", "comedy.k", ["with_keywords": "9716", "vote_count.gte": "20"]),
-            keyword("psychological", "Psychological Thrillers", "thriller.k", "12565"),
-            keyword("political", "Political Thrillers", "thriller.k", "209817"),
-            keyword("truecrime", "True Crime", "true", "33722"),
-            keyword("biopics", "Biopics", "true", "5565", media: .movie),
-            keyword("nature", "The Natural World", "docs", "18330"),
-            keyword("spaceoperas", "Space Operas", "scifi.k", "161176"),
-            keyword("swordsorcery", "Sword & Sorcery", "fantasy.k", "234213"),
-            keyword("assassins", "Assassins", "action.k", "782", media: .movie),
-            keyword("conartists", "Con Artists", "crime.k", "10453"),
-            keyword("whodunits", "Whodunits", "mystery.k", "12570|207046"),
-            keyword("perioddramas", "Period Dramas", "history.k", "15060"),
-            keyword("neonoir", "Neo-Noir", "crime.k", "207268", media: .movie),
-            keyword("noir", "Film Noir", "classic", "9807", media: .movie),
-            keyword("cosmichorror", "Cosmic Horror", "horror.k", "215959", media: .movie),
-            keyword("werewolves", "Werewolves", "horror.k", "12564", media: .movie),
-            keyword("possession", "Possessions & Exorcisms", "horror.k", "2626|9712", media: .movie),
-            keyword("bodyhorror", "Body Horror", "horror.k", "283085", media: .movie),
-            keyword("vigilantes", "Vigilantes", "action.k", "7002"),
-            keyword("cartels", "Cartels", "crime.k", "10175"),
-            keyword("undercover", "Undercover", "crime.k", "1568"),
-            keyword("deathgames", "Death Games", "thriller.k", "295702|285633|227620"),
-            keyword("virtualworlds", "Virtual Worlds", "scifi.k", "4563"),
-            keyword("invasions", "Alien Invasions", "scifi.k", "14909"),
-            keyword("anthologies", "Anthologies", "format", "9706", media: .series),
-            keyword("friendship", "Friendship", "youth", "6054"),
-            keyword("highschool", "High School", "youth", "6270"),
-            keyword("families", "Family Stories", "drama.k", "10235"),
 
             // Languages and countries
             show("kdramas", "Korean Dramas", "world", ["with_original_language": "ko"] + genres("18")),
@@ -1567,7 +1476,7 @@ enum CueRows {
             show("apple", "Apple Originals", "network", ["with_networks": "2552"]),
             show("netflix", "Netflix Originals", "network", ["with_networks": "213"]),
             show("showtime", "Showtime", "network", ["with_networks": "67"]),
-        ] + seasonal(now: now)
+        ] + Themes.all.compactMap(themeRow) + seasonal(now: now)
     }
 
     /// Rows for the time of year, only while it lasts (from, to: month and

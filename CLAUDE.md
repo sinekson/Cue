@@ -167,7 +167,9 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   background (`Background.swift`) and appearance (`Appearance.swift`). A new
   token goes here, never as a literal in a screen.
 - `Cue/Core/TMDB/`: `TMDBGenres.swift` (`Genres`: Cue's one genre list,
-  below); `TMDBService` by concern: the client and its caches
+  below); `TMDBThemes.swift` (`Themes`: Cue's one theme list, the
+  catalogue's keyword rows, Discover's "about" word, Details' tags first;
+  `Tags`: Details' tags curated, below); `TMDBService` by concern: the client and its caches
   (`TMDBService.swift`), ids, search, Details' data, browse pages and
   their subjects, the billboard's picks, Cue's rows' lists, Upcoming's
   dates; `TMDBSettings` (kept for the sync's round-trip).
@@ -1339,27 +1341,37 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   To check on the TV: Match Content's blackout mid-grow.)
 - **Genres** (`Genres`, `TMDBGenres.swift`, 2026-12-08): one list for
   films and shows, read the same everywhere (a title's traits, the facts
-  line, the taste, Discover's words and starting points, Details' chips).
-  Cue's id is the films' (a show's Romance is 10749), a show-only one
-  TMDB's (Reality, Talk). TMDB's shows lump some and lack others, read
-  from a show's keywords (lists checked 2026-12-08 against TMDB's
-  best-known shows of each): Sci-Fi & Fantasy is Fantasy with fantasy's
-  keywords, Science Fiction with sci-fi's, both with both, and stays as
-  it is with neither ("everything else is sci-fi" made Lucifer, Naruto
-  and Jujutsu Kaisen sci-fi); War & Politics is War; Horror, Thriller,
-  Romance and History by their keywords, in that order after the first
-  genre (History never on a Sci-Fi & Fantasy show: period-set fantasy;
-  "historical fiction" and "history" left out: fantasy K-dramas, Doctor
-  Who; Romance never on a Crime or Action & Adventure show: TMDB's
-  "romance" keyword is any love story, Better Call Saul's too); Action & Adventure the same way (action's keywords: fights,
-  superheroes…; adventure's: quests, pirates…; TMDB tags adventure
-  little, so Discover's Action asks for the whole lump). A lumped one
-  left unsplit (neither, or a list's title with no keywords) counts as
-  both in the taste and is never shown (`Genres.shown`, decided
-  2026-12-08: no double genres anywhere): left out where the title has
-  another genre, alone its first part. Every traits read goes through it
-  (old cached traits too). A new genre rule goes there, never into a
-  screen.
+  line, the taste, Discover's words and starting points, Details' chips;
+  Details' facts line takes About's, never the add-on's: Cinemeta's are
+  IMDb's three, alphabetical). Cue's id is the films' (a show's Romance
+  is 10749), a show-only one TMDB's (Reality, Talk). One source per kind,
+  no guessing from keywords (decided 2026-12-08: rules reading Romance,
+  Horror, Thriller and History from keywords fixed one title and broke
+  another; Spice and Wolf lost Fantasy and Romance): films TMDB's as they
+  are; **anime AniList's** (`AnimeGenres` beside `AnimeFranchise`, a
+  title on Fribb's list, the genres of at least half its entries, a
+  month on disk; AniList decides which, TMDB's order what comes first,
+  Animation always first; Slice of Life, Mecha, Sports… aren't genres
+  here; no answer, TMDB's); other shows TMDB's, its lumps split by
+  keywords only (Sci-Fi & Fantasy: Fantasy with fantasy's keywords,
+  Science Fiction with sci-fi's, both with both; Action & Adventure the
+  same way; War & Politics is War), so they never get Romance, Horror,
+  Thriller or History (IMDb's genres were talked over: no free API, its
+  file 232 MB with three alphabetical genres). A lumped one left unsplit
+  counts as both in the taste and is never shown (`Genres.shown`, no
+  double genres anywhere): left out where the title has another genre,
+  alone its first part. Keywords still ask TMDB for a show genre it lacks
+  (Discover, the catalogue's rows: `OnShows.keywords`; Romance not on
+  Crime shows). Every traits read goes through it (old cached traits
+  too). A new genre rule goes there, never into a screen.
+- **Themes and tags** (`Themes`, `Tags`, `TMDBThemes.swift`, 2026-12-08):
+  one theme list (TMDB keywords): the catalogue's keyword rows, Discover's
+  "about" word (`Themes.discover`, its order and words). Details' tags are
+  TMDB's keywords curated: TMDB's mood words (dark, thoughtful, amused…),
+  one of the title's genre chips said again ("romance" stays where
+  Romance isn't a chip), bookkeeping (sequel, stingers, anime…) and a
+  city beside its place ("albuquerque, new mexico") out; Cue's themes
+  first, then TMDB's order; 16 at most (up to 33 before).
 - **Discover** (in progress, 2026-11-19; `DiscoverModel`/`DiscoverView`
   at the end of `TMDBBrowseView.swift`): finding by kind, not name. One
   sentence of words to change, "Show me [genre] [style] [movies] about
@@ -1432,7 +1444,10 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   in order the tail was rarely reached); a browse page's come in
   together, the related ones mixed in. A person's titles are their credits (roles, voice
   too, and directing; no talk or news), filtered by the words on the
-  device (`TMDBService.credits(_:filter:…)`); a studio's or network's
+  device (`TMDBService.credits(_:filter:…)`; credits carry no keywords:
+  a word needing them, a show's Fantasy, Sci-Fi or Romance, reads the
+  traits of the titles the rest let through; the starting points count
+  only genres known without them); a studio's or network's
   TMDB's discover. Pinned, the row keeps its subject ("Movies & Shows
   with Bryan Cranston"); Your Rows' Open in Discover pushes its page on
   the tab. The old browse page (header with bio, Movies | Series pill)
@@ -1825,10 +1840,9 @@ as its show info was read (45 s of dropped frames after a launch).
   storyboard on the named colour, `UIUserInterfaceStyle` Automatic; all
   reverted). Check if the TV does the same, then try those there.
 - Genres (2026-12-08, in order): Cue's genre list done (`Genres`, with
-  Horror, Thriller, History for shows); next a person's page
-  reads keywords only when a word needs them (Romance, Fantasy, a theme);
-  Details' tags curated (Cue's themes first, TMDB's bookkeeping dropped);
-  one theme list for Discover and the catalogue rows.
+  Horror, Thriller, History for shows), a person's page reading
+  keywords when a word needs them, Details' tags and one theme list
+  done (2026-12-08).
 - Details' Trailers & Extras (TMDB videos, no image galleries — parked
   until the playback work): after More Like This, before Cast & Crew.
 - Presses mid-animation (the rule under Design rules): rows, pages,

@@ -428,6 +428,16 @@ final class DetailViewModel: ObservableObject {
         companies = detail.companies
         about = detail.about
         collection = detail.collection
+        // The facts line's genre from About's (Cue's: `Genres`), whatever
+        // the title came with (a Continue Watching entry: the add-on's).
+        if case let names = detail.about.genres.map(\.name), !names.isEmpty, meta.genres != names {
+            meta = MetaItem(
+                id: meta.id, type: meta.type, name: meta.name,
+                poster: meta.poster, background: meta.background, logo: meta.logo,
+                description: meta.description, releaseInfo: meta.releaseInfo,
+                imdbRating: meta.imdbRating, runtime: meta.runtime,
+                genres: names, cast: meta.cast, videos: meta.videos)
+        }
     }
 
     /// Fetch MDBList source ratings, resolving a tmdb id to imdb first if needed.

@@ -40,6 +40,12 @@ extension TMDBService {
     }
 
     private static let traitsCache = DiskCache<TitleTraits>(name: "tmdb-traits")
+
+    /// An animated title's AniList genres, if it's an anime (`AnimeGenres`).
+    static func animeGenres(_ genres: [Int], tmdbID: Int, isMovie: Bool) async -> [String]? {
+        guard genres.contains(16) else { return nil }
+        return await AnimeGenres.genres(tmdbID: tmdbID, isMovie: isMovie)
+    }
     private static let traitsTTL: TimeInterval = 30 * 24 * 60 * 60
 
     /// The language's two letters (logos are tagged by those alone).
@@ -53,7 +59,8 @@ extension TMDBService {
         let key = "\(isMovie ? "m" : "t"):\(tmdbID):\(language)"
         if var hit = await traitsCache.value(for: key, ttl: traitsTTL), !pictures || hit.backdrop != nil,
            hit.cast != nil {
-            hit.genres = Genres.cue(hit.genres, isMovie: isMovie, keywords: hit.keywords)
+            hit.genres = Genres.cue(hit.genres, isMovie: isMovie, keywords: hit.keywords,
+                                    anime: await animeGenres(hit.genres, tmdbID: tmdbID, isMovie: isMovie))
             return hit
         }
         struct Body: Decodable {
@@ -120,12 +127,14 @@ extension TMDBService {
                                   : (body.created_by ?? [])).prefix(2))
         for person in cast + crew { if let name = person.name { labels["p:\(person.id)"] = name } }
         let date = isMovie ? body.release_date : body.first_air_date
+        let tmdbGenres = (body.genres ?? []).map(\.id)
+        let anime = await animeGenres(tmdbGenres, tmdbID: tmdbID, isMovie: isMovie)
         let facts = TitleTraits(
             imdbID: (imdb?.hasPrefix("tt") == true) ? imdb : nil,
             name: isMovie ? body.title : body.name,
             year: date.flatMap { Int($0.prefix(4)) },
             logo: imageURL(logo?.file_path, size: "original"),
-            genres: Genres.cue((body.genres ?? []).map(\.id), isMovie: isMovie, keywords: keywords.map(\.id)),
+            genres: Genres.cue(tmdbGenres, isMovie: isMovie, keywords: keywords.map(\.id), anime: anime),
             keywords: keywords.map(\.id),
             companies: companies.map(\.id),
             networks: networks.map(\.id),

@@ -39,7 +39,7 @@ struct DetailAbout: View {
             Genres.genre(named: name).map { TMDBService.Genre(id: $0.id, name: $0.name) }
         }
     }
-    private var keywords: [TMDBService.Keyword] { about?.keywords ?? [] }
+    private var keywords: [TMDBService.Keyword] { Tags.curated(about?.keywords ?? [], genres: genres.map(\.name)) }
 
     static let boxGap: CGFloat = 64
     static var boxWidth: CGFloat {

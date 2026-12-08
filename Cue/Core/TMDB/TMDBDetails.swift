@@ -566,6 +566,8 @@ extension TMDBService {
                                               backdropURL: imageURL(bt.backdrop_path, size: "w780"))
         }
         let originalTitle = isMovie ? body.original_title : body.original_name
+        let tmdbGenres = (body.genres ?? []).map(\.id)
+        let anime = await animeGenres(tmdbGenres, tmdbID: tmdbID, isMovie: isMovie)
         detail.about = About(
             originalTitle: originalTitle,
             countries: (body.production_countries ?? []).compactMap(\.name),
@@ -574,8 +576,9 @@ extension TMDBService {
             budget: body.budget.flatMap { $0 > 0 ? $0 : nil },
             revenue: body.revenue.flatMap { $0 > 0 ? $0 : nil },
             lastAirDate: isMovie ? nil : body.last_air_date,
-            genres: Genres.shown(Genres.cue((body.genres ?? []).map(\.id), isMovie: isMovie,
-                                            keywords: (body.keywords?.keywords ?? body.keywords?.results ?? []).map(\.id)))
+            genres: Genres.shown(Genres.cue(tmdbGenres, isMovie: isMovie,
+                                            keywords: (body.keywords?.keywords ?? body.keywords?.results ?? []).map(\.id),
+                                            anime: anime))
                 .compactMap { id in Genres.name(id).map { Genre(id: id, name: $0) } },
             keywords: (body.keywords?.keywords ?? body.keywords?.results ?? []).map { Keyword(id: $0.id, name: $0.name) })
         // A show's networks first (where it airs), then the studios.
