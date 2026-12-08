@@ -448,7 +448,6 @@ final class ProfileStore: ObservableObject {
             }
         }
         TitleRatings.shared.forgetProfile(id)
-        CueRows.Memory.shared.forgetProfile(id)
         NSLog("[CueProfiles] deleted profile %d — retired %d stored keys", id, removed)
     }
 

@@ -260,17 +260,15 @@ enum BillboardPicks {
         // The rows build's taste, when it has made one (never built here:
         // the launch waits on the picks).
         let model: CueRows.Model? = tmdb ? await MainActor.run { CueRows.latestModel } : nil
-        // Passed over (rows' and the billboard's own): a little further back.
-        let passes = await MainActor.run { CueRows.Memory.shared.snapshot() }
         async let newItems = newForYou(history, addonManager: addonManager)
         async let becauseItems: [BillboardPick] = tmdb
-            ? becausePicks(history, model: model, passes: passes, day: today, resting: resting.union(notForMe)) : []
+            ? becausePicks(history, model: model, day: today, resting: resting.union(notForMe)) : []
         async let trendingItems: [BillboardPick] = tmdb
-            ? trendingPicks(seen: history.seen, passes: passes, day: today) : []
+            ? trendingPicks(seen: history.seen, day: today) : []
         let pool = tmdb ? await MainActor.run { CueRows.latestPool } : []
         let excluded = history.seen.union(resting).union(notForMe)
         let (newPicks, because, trending) = await (newItems, becauseItems, trendingItems)
-        let (forYou, acclaimed) = poolPicks(pool, model: model, seen: excluded, passes: passes, day: today)
+        let (forYou, acclaimed) = poolPicks(pool, model: model, seen: excluded, day: today)
 
         // THE MIX (decided 2026-12-08): your shows' news first (theirs to
         // follow: no bar), then for you (Because You Watched and your best
@@ -363,7 +361,7 @@ enum BillboardPicks {
         return [latest] + others.prefix(seedsUsed - 1)
     }
 
-    private static func becausePicks(_ history: History, model: CueRows.Model?, passes: CueRows.Passes, day: String,
+    private static func becausePicks(_ history: History, model: CueRows.Model?, day: String,
                                      resting: Set<String>) async -> [BillboardPick] {
         let seeds = becauseSeeds(history.recent, day: day)
         let seen = history.seen
@@ -406,7 +404,6 @@ enum BillboardPicks {
                             : (fits[item.id] ?? 0) / best
                         return CueRows.bangerScore(fit: fit, item.id, traits: found[item.id]?.traits)
                             + 0.1 * CueRows.jitter(day, "billboard.because", item.id)
-                            - passes.rotation(item.id)
                     }
                     let items = candidates.enumerated()
                         .sorted { score($0.offset, $0.element) > score($1.offset, $1.element) }
@@ -430,7 +427,7 @@ enum BillboardPicks {
 
     /// TMDB's first twenty that clear the bar, in the day's order: the
     /// higher a little more often first.
-    private static func trendingPicks(seen: Set<String>, passes: CueRows.Passes, day: String) async -> [BillboardPick] {
+    private static func trendingPicks(seen: Set<String>, day: String) async -> [BillboardPick] {
         let trending = await TMDBService.trending(limit: trendingRead)
         let traits = await withTaskGroup(of: (String, CueRows.Traits?).self) { group in
             for item in trending where !seen.contains(item.id) {
@@ -446,7 +443,6 @@ enum BillboardPicks {
         }
         func score(_ entry: (Int, BillboardPick)) -> Double {
             CueRows.jitter(day, "billboard.trending", entry.1.id) * (1 - Double(entry.0) / Double(trendingRead * 2))
-                - passes.rotation(entry.1.id)
         }
         return ranked.sorted { score($0) > score($1) }.map(\.1)
     }
@@ -454,10 +450,10 @@ enum BillboardPicks {
     /// From the titles the taste was read against (`CueRows.latestPool`):
     /// your best matches (Top Picks' rule) and the acclaimed nearest you.
     private static func poolPicks(_ pool: [CueRows.Title], model: CueRows.Model?, seen: Set<String>,
-                                  passes: CueRows.Passes, day: String)
+                                  day: String)
         -> (forYou: [BillboardPick], acclaimed: [BillboardPick]) {
         guard let model, !pool.isEmpty else { return ([], []) }
-        let picks = CueRows.topPicks(pool, model: model, seen: seen, passes: passes, day: day)
+        let picks = CueRows.topPicks(pool, model: model, seen: seen, day: day)
             .filter { CueRows.clears($0.item.id, traits: $0.traits) }
             .map { BillboardPick(item: $0.item, reason: .row(title: "Top Picks for You")) }
         let taken = Set(picks.map(\.id))
@@ -467,7 +463,7 @@ enum BillboardPicks {
             .filter { !seen.contains($0.item.id) && !taken.contains($0.item.id)
                 && CueRows.isAcclaimed($0.item.id) && unique.insert($0.item.id).inserted }
             .map { ($0, CueRows.bangerScore(fit: model.affinity($0) / top, $0.item.id)
-                    + 0.2 * CueRows.jitter(day, "billboard.acclaimed", $0.item.id) - passes.rotation($0.item.id)) }
+                    + 0.2 * CueRows.jitter(day, "billboard.acclaimed", $0.item.id)) }
             .sorted { $0.1 > $1.1 }
             .map { BillboardPick(item: $0.0.item, reason: .card(CardBadge(kind: .acclaimed, text: "Acclaimed"))) }
         return (picks, acclaimed)
@@ -643,8 +639,6 @@ enum CueRows {
         let title: String
         /// One plain sentence ("Anime is 64 % of what you watch.").
         let reason: String
-        /// What else went into it: how you've used the row lately.
-        var notes: [String]? = nil
     }
 
     /// A title left out of the rows, for the Why page: dropped (`note`:
@@ -1741,7 +1735,6 @@ enum CueRows {
         let left: Set<String>
         /// Not for Me: out of every row.
         let out: Set<String>
-        let passes: Passes
         let day: String
         /// What you watched (For You's "Like …"), and today's top 10.
         let known: [Known]
@@ -1763,7 +1756,7 @@ enum CueRows {
                           own: Bool = false, ranked: Bool = false, reasons: Bool = false,
                           showcase: Showcase? = nil, shape: CardShape = .poster,
                           subtitles: [String: String]? = nil, whys given: [String: String]? = nil,
-                          reason: String, notes: [String]? = nil) -> Bool {
+                          reason: String) -> Bool {
             var unique = Set<String>()
             let candidates = titles.filter {
                 unique.insert($0.item.id).inserted && !out.contains($0.item.id)
@@ -1780,7 +1773,6 @@ enum CueRows {
                         + 0.25 * (1 - Double(index) / count)
                         + 0.15 * CueRows.jitter(day, id, title.item.id)
                         - 0.35 * Double(used[title.item.id] ?? 0)
-                        - passes.rotation(title.item.id)
                         - (left.contains(title.item.id) ? 0.3 : 0)
                     return (title, score)
                 }
@@ -1825,7 +1817,7 @@ enum CueRows {
                             art: showcase?.art, shape: ranked ? .ranked : showcase != nil ? .tall : shape,
                             subtitles: subtitles, whys: whys.isEmpty ? nil : whys,
                             spare: spare.isEmpty ? nil : spare.map(\.item), fresh: fresh ? true : nil))
-            why.append(Why(tab: tab, title: title, reason: reason, notes: notes))
+            why.append(Why(tab: tab, title: title, reason: reason))
             return true
         }
     }
@@ -2077,7 +2069,7 @@ enum CueRows {
     /// where it leaves the row short; then the rest after them, so the
     /// row fills): fit and goodness multiplied (`bangerScore`). `limit`
     /// nil: all of them, ranked (Today's Pick looks further down).
-    static func topPicks(_ pool: [Title], model: Model, seen: Set<String>, passes: Passes,
+    static func topPicks(_ pool: [Title], model: Model, seen: Set<String>,
                          day: String, limit: Int? = rowLength) -> [Title] {
         var unique = Set<String>()
         let candidates = pool.filter {
@@ -2091,7 +2083,7 @@ enum CueRows {
         func score(_ title: Title) -> Double {
             let fit = model.taste.isEmpty ? size[title.item.id] ?? 0 : model.affinity(title) / top
             return bangerScore(fit: fit, title.item.id, traits: title.traits)
-                + 0.05 * jitter(day, "picks", title.item.id) - passes.rotation(title.item.id)
+                + 0.05 * jitter(day, "picks", title.item.id)
         }
         var bar = pickBar
         var good = candidates.filter { clears($0.item.id, traits: $0.traits, bar: bar) }
@@ -2136,11 +2128,11 @@ enum CueRows {
 
     /// New rows, `degraded` when TMDB failed too many of their lists.
     static func build(watches: [Watch], standings: Standings, seeds: [String], last: Saved?,
-                      passes: Passes, ratings: [String: TitleRatings.Entry]) async -> Saved {
+                      ratings: [String: TitleRatings.Entry]) async -> Saved {
         let health = Health()
         var saved = await $health.withValue(health) {
             await make(watches: watches, standings: standings, seeds: seeds, last: last,
-                       passes: passes, ratings: ratings)
+                       ratings: ratings)
         }
         saved.health = health.summary
         saved.degraded = health.degraded ? true : nil
@@ -2148,10 +2140,8 @@ enum CueRows {
     }
 
     private static func make(watches: [Watch], standings full: Standings, seeds: [String], last: Saved?,
-                             passes heard: Passes, ratings: [String: TitleRatings.Entry]) async -> Saved {
+                             ratings: [String: TitleRatings.Entry]) async -> Saved {
         let now = Date()
-        // Passes of titles you know say nothing: you know them.
-        let passes = heard.forgetting(Set(watches.map(\.id)).union(ratings.keys))
         let day = dayKey(now)
         let region = region
         // Finished or being watched: out of the rows. Left: allowed, further
@@ -2192,24 +2182,14 @@ enum CueRows {
         let topRelevance = max(zip(recipes, relevance).filter { !$0.0.about.isEmpty }.map(\.1.value).max() ?? 0, 0.0001)
         var score: [String: Double] = [:]
         var reason: [String: String] = [:]
-        var notes: [String: [String]] = [:]
         for (recipe, rel) in zip(recipes, relevance) {
             let chance = jitter(day, recipe.id)
             let fit = recipe.about.isEmpty ? recipe.broad : rel.value / topRelevance
-            // Rows you go through without looking along sink; rows you
-            // explore rise a little.
-            let (passed, explored) = passes.row(recipe.id, day: day)
-            let habit = 0.06 * Double(min(explored, 2)) - 0.08 * Double(min(passed, 3))
             let inSeason = recipe.season == nil ? 0 : 0.3
             let value = (taste.isEmpty
                 ? chance + 0.3 * recipe.broad
-                : 0.65 * fit + 0.35 * chance - (previous.contains(recipe.id) ? 0.12 : 0)) + habit + inSeason
+                : 0.65 * fit + 0.35 * chance - (previous.contains(recipe.id) ? 0.12 : 0)) + inSeason
             score[recipe.id] = value
-            func days(_ n: Int) -> String { n == 1 ? "1 day" : "\(n) days" }
-            var said: [String] = []
-            if passed > 0 { said.append("You scrolled past it on \(days(passed)) lately, so it comes up less.") }
-            if explored > 0 { said.append("You looked through it on \(days(explored)) lately, so it comes up more.") }
-            notes[recipe.id] = said
             if let season = recipe.season {
                 reason[recipe.id] = "It's \(season): here while the season lasts."
             } else if taste.isEmpty {
@@ -2440,7 +2420,7 @@ enum CueRows {
             for recipe in spaced(picks) where layout.themed.count < count {
                 insert(upTo: layout.themed.count)
                 guard let titles = fetched[recipe.id] else { continue }
-                if layout.add("r.\(recipe.id)", recipe.title, titles, reason: reason[recipe.id] ?? "", notes: notes[recipe.id]) {
+                if layout.add("r.\(recipe.id)", recipe.title, titles, reason: reason[recipe.id] ?? "") {
                     layout.themed.append(recipe.id)
                 }
             }
@@ -2532,7 +2512,7 @@ enum CueRows {
         // TODAY'S PICK (the full-width card): your best match, the same all
         // day, not one up in the last week; on Home nowhere else that day
         // (not Top Picks, no row, not the billboard: `HomeViewModel`).
-        let allPicks = topPicks(pool, model: model, seen: seen.union(left).union(out), passes: passes, day: day,
+        let allPicks = topPicks(pool, model: model, seen: seen.union(left).union(out), day: day,
                                 limit: nil)
         let picksList = Array(allPicks.prefix(rowLength))
         // Today's Pick: the best of them that clears its own, higher bar
@@ -2552,7 +2532,7 @@ enum CueRows {
             spotlights[spotlight.item.id] = now
         }
         var home = Layout(tab: "home", model: model, seen: seen, left: left,
-                          out: out.union([spotlight?.item.id].compactMap { $0 }), passes: passes, day: day,
+                          out: out.union([spotlight?.item.id].compactMap { $0 }), day: day,
                           known: known, top10: top10, curated: curated)
         // HOME: the special rows at fixed places, `homeLarge` large rows
         // between them by score — the catalogue's and your own (Because You
@@ -2569,7 +2549,7 @@ enum CueRows {
         for recipe in homeRecipes {
             guard let titles = fetched[recipe.id] else { continue }
             large.append(Large(score: score[recipe.id] ?? 0, group: recipe.group) { layout in
-                guard layout.add("r.\(recipe.id)", recipe.title, titles, reason: reason[recipe.id] ?? "", notes: notes[recipe.id]) else { return false }
+                guard layout.add("r.\(recipe.id)", recipe.title, titles, reason: reason[recipe.id] ?? "") else { return false }
                 layout.themed.append(recipe.id)
                 return true
             })
@@ -2593,8 +2573,7 @@ enum CueRows {
             guard let titles = fetched[recipe.id] else { return nil }
             return Large(score: 0, group: recipe.group) { layout in
                 guard layout.add("r.\(recipe.id)", recipe.title, titles,
-                                 reason: outsideReason,
-                                 notes: notes[recipe.id]) else { return false }
+                                 reason: outsideReason) else { return false }
                 layout.themed.append(recipe.id)
                 return true
             }
@@ -2952,205 +2931,6 @@ extension CueRows {
             else { out.append((season, ids)) }
         }
         return out
-    }
-}
-
-// MARK: - What you pass over
-
-extension CueRows {
-    /// What you looked at on Cue's rows and left: a title the focus rested
-    /// on (`dwell`) and didn't open, a row gone through without moving
-    /// along it. Days, not times: one count a day. On the device, per
-    /// profile, the last `keep` days. Titles only rotate (decided
-    /// 2026-11-24): a few passes move one back a little, making room,
-    /// never out and never the taste (focus resting is no judgement: out
-    /// after three days hid shows you liked); titles you have history with
-    /// (watched, started, saved, rated) don't count (`forgetting`).
-    struct Passes: Codable, Sendable {
-        /// Title id: the days it was looked at and not opened.
-        var titles: [String: [String]] = [:]
-        /// Catalogue row (recipe id): the days gone through, and explored.
-        var passedRows: [String: [String]] = [:]
-        var exploredRows: [String: [String]] = [:]
-
-        static let keep = 30
-        /// A title's passes count this long, at most `rotationCap` of them,
-        /// each `rotationStep` back in its rows.
-        static let titleWindow = 14
-        static let rotationCap = 3
-        static let rotationStep = 0.08
-        /// A row's habit: the last two weeks.
-        static let rowWindow = 14
-
-
-        /// How far back a title moves: its recent passes, capped.
-        func rotation(_ id: String) -> Double {
-            let since = CueRows.dayKey(Date().addingTimeInterval(-Double(Self.titleWindow) * 86_400))
-            let recent = (titles[id] ?? []).filter { $0 >= since }.count
-            return Self.rotationStep * Double(min(recent, Self.rotationCap))
-        }
-
-        /// Without the titles you know.
-        func forgetting(_ ids: Set<String>) -> Passes {
-            var out = self
-            out.titles = titles.filter { !ids.contains($0.key) }
-            return out
-        }
-
-        func row(_ recipe: String, day: String) -> (passed: Int, explored: Int) {
-            let since = CueRows.dayKey(Date().addingTimeInterval(-Double(Self.rowWindow) * 86_400))
-            let explored = (exploredRows[recipe] ?? []).filter { $0 >= since }
-            let passed = (passedRows[recipe] ?? []).filter { $0 >= since && !explored.contains($0) }
-            return (passed.count, explored.count)
-        }
-
-        mutating func prune(today: String) {
-            let since = CueRows.dayKey(Date().addingTimeInterval(-Double(Self.keep) * 86_400))
-            func trim(_ map: inout [String: [String]]) {
-                map = map.compactMapValues { days in
-                    let kept = days.filter { $0 >= since }
-                    return kept.isEmpty ? nil : kept
-                }
-            }
-            trim(&titles)
-            trim(&passedRows)
-            trim(&exploredRows)
-        }
-    }
-
-    /// Records `Passes` from Home's, Movies' and Series' focus.
-    @MainActor final class Memory {
-        static let shared = Memory()
-
-        /// Focus resting this long on a title is looking at it.
-        static let dwell: Double = 1.5
-        /// Moving this far along a row is exploring it.
-        static let explore = 2
-
-        private var passes = Passes()
-        private var profile: Int?
-        private var dwellTask: Task<Void, Never>?
-        private var saveTask: Task<Void, Never>?
-        private var current: (row: String, furthest: Int)?
-
-        private static var activeProfile: Int {
-            UserDefaults.standard.object(forKey: ProfileStore.activeKey) as? Int ?? 1
-        }
-
-        private static func url(_ profile: Int) -> URL {
-            FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-                .appendingPathComponent("CueCache/cue-rows/passes-p\(profile).json")
-        }
-
-        /// This profile's passes (read again after a profile change).
-        func snapshot() -> Passes {
-            load()
-            return passes
-        }
-
-        private func load() {
-            let active = Self.activeProfile
-            guard profile != active else { return }
-            saveTask?.cancel()
-            saveTask = nil
-            profile = active
-            current = nil
-            passes = (try? Data(contentsOf: Self.url(active)))
-                .flatMap { try? JSONDecoder().decode(Passes.self, from: $0) } ?? Passes()
-        }
-
-        func forgetProfile(_ id: Int) {
-            guard profile == id else { return }
-            saveTask?.cancel()
-            saveTask = nil
-            profile = nil
-            current = nil
-            passes = Passes()
-        }
-
-        /// The catalogue row behind a row id ("cue.home.r.horror"), if any.
-        private static func recipe(_ row: String) -> String? {
-            guard row.hasPrefix("cue."), let range = row.range(of: ".r.") else { return nil }
-            return String(row[range.upperBound...])
-        }
-
-        func focused(row: String, item: MetaItem, index: Int) {
-            guard row.hasPrefix("cue.") else { finishRow(); dwellTask?.cancel(); return }
-            load()
-            if current?.row != row {
-                finishRow()
-                current = (row, index)
-            } else if let furthest = current?.furthest, index > furthest {
-                current?.furthest = index
-            }
-            dwellTask?.cancel()
-            let id = item.id
-            dwellTask = Task { [weak self] in
-                try? await Task.sleep(for: .seconds(Self.dwell))
-                guard !Task.isCancelled, let self else { return }
-                self.mark(id)
-            }
-        }
-
-        /// The billboard card focused on a title by you (Left/Right, coming
-        /// in), not its own paging: a rest there is a pass as in a row.
-        func billboardFocused(_ item: MetaItem) {
-            load()
-            finishRow()
-            dwellTask?.cancel()
-            let id = item.id
-            dwellTask = Task { [weak self] in
-                try? await Task.sleep(for: .seconds(Self.dwell))
-                guard !Task.isCancelled, let self else { return }
-                self.mark(id)
-            }
-        }
-
-        func opened(_ id: String) {
-            load()
-            dwellTask?.cancel()
-            if passes.titles.removeValue(forKey: id) != nil { save() }
-            if let row = current?.row, let recipe = Self.recipe(row) {
-                note(&passes.exploredRows, recipe)
-                current = nil
-            }
-        }
-
-        private func mark(_ id: String) {
-            note(&passes.titles, id)
-        }
-
-        private func finishRow() {
-            guard let (row, furthest) = current else { return }
-            current = nil
-            guard let recipe = Self.recipe(row) else { return }
-            if furthest >= Self.explore { note(&passes.exploredRows, recipe) }
-            else { note(&passes.passedRows, recipe) }
-        }
-
-        private func note(_ map: inout [String: [String]], _ key: String) {
-            let today = CueRows.dayKey(Date())
-            guard map[key]?.last != today else { return }
-            map[key, default: []].append(today)
-            save()
-        }
-
-        private func save() {
-            saveTask?.cancel()
-            guard let profile else { return }
-            saveTask = Task { [weak self] in
-                try? await Task.sleep(for: .seconds(2))
-                guard !Task.isCancelled, let self, self.profile == profile else { return }
-                self.passes.prune(today: CueRows.dayKey(Date()))
-                let snapshot = self.passes
-                let url = Self.url(profile)
-                await Task.detached(priority: .utility) {
-                    try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
-                                                             withIntermediateDirectories: true)
-                    if let data = try? JSONEncoder().encode(snapshot) { try? data.write(to: url, options: .atomic) }
-                }.value
-            }
-        }
     }
 }
 

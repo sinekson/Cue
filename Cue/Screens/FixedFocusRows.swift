@@ -926,8 +926,6 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
         let featured = isFeatured(rowIndex)
         onFocusItem(item, featured ? FixedFocusBillboardPosition(index: itemIndex, count: row.items.count) : nil)
         TitlePreloader.shared.focused(rows: rows, row: rowIndex, index: itemIndex)
-        // Home's billboard, moved by you (its own paging sets `paging`).
-        if featured, !paging, row.id == Spotlight.featuredRowID { CueRows.Memory.shared.billboardFocused(item) }
         preloadReachable(row: rowIndex, index: itemIndex)
         onDepth(depth(of: rowIndex))
         // Back on the SAME card from outside the rows (a menu closing, down

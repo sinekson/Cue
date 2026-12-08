@@ -666,15 +666,10 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   a page per kind of trait with "× usual" and Discover on Select; Home's
   rows as a list, a page each.)
   Each row says which tabs show it (`HomeRow.tabs`).
-  Passed over (`CueRows.Memory`, `Passes`), rotation only (decided
-  2026-11-24): focus resting 1.5 s on a title of Cue's rows without
-  opening it counts once a day; each pass of the last 14 days moves it
-  0.08 back in its rows, three at most (`rotation`); never out, never the
-  taste, no page; titles you have history with (watched, started, saved,
-  rated) never count (`forgetting`) (three days out for 30 was before:
-  it hid Demon Slayer, known and liked, its new season unwatched); a
-  catalogue row gone through without moving 2 along it sinks, one explored
-  or opened from rises (last 14 days). Seasonal rows only in their dates
+  Where focus rests says nothing (decided 2026-12-08: passed-over titles
+  moved back in their rows and the billboard, and rows scrolled past
+  sank, too many false positives, worse once the cards tilted: sitting
+  on a card to tilt it is fine); don't bring it back. Seasonal rows only in their dates
   (Halloween, Christmas, New Year, Thanksgiving, Valentine's, winter, Pride,
   summer), lifted while they last (This Anime Season was dropped
   2026-11-19: Discover's This Season pinned does it). Talk and news shows never in a row.
@@ -816,10 +811,7 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   chance. Talked about: TMDB's trending twenty clearing the bar, in the
   day's order. Acclaimed: IMDb 8+ on 50,000 votes from the pool, nearest
   your taste.
-  A title on the first five pages rests 4 days after (news never). Passes
-  as the rows' (rotation only, the same record): 1.5 s on a page you
-  moved to, not opened, moves it back a little; its own paging isn't
-  looking.
+  A title on the first five pages rests 4 days after (news never).
 - **Billboard** (Details shares it): the cards' badges in their words
   and symbols, no plates (the text is on the shade; outlined chips read as
   stickers): one line under the logo, the status ("✓ Ended 2019"), one

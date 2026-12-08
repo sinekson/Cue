@@ -884,6 +884,13 @@ enum CacheStorage {
             freed += allocated(url, fm)
             if (try? fm.removeItem(at: url)) != nil { removed += 1 }
         }
+        // The passed-over record, retired 2026-12-08 (`passes-p<n>.json`).
+        let rows = cue.appendingPathComponent("cue-rows")
+        for url in (try? fm.contentsOfDirectory(at: rows, includingPropertiesForKeys: nil)) ?? []
+        where url.lastPathComponent.hasPrefix("passes-p") {
+            freed += allocated(url, fm)
+            if (try? fm.removeItem(at: url)) != nil { removed += 1 }
+        }
         let keys: [URLResourceKey] = [.contentModificationDateKey, .totalFileAllocatedSizeKey]
         for rule in tidyRules {
             let folder = cue.appendingPathComponent(rule.name)

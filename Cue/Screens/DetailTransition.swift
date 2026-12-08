@@ -181,7 +181,6 @@ final class DetailTransition {
         let small = target.insetBy(dx: target.width * 0.025, dy: target.height * 0.025)
         let card = grown?.card ?? StageTrailer.carriedFrame(for: item.id) ?? Self.focusedCard(in: window) ?? small
         let carriedFrame = grown == nil ? StageTrailer.carriedFrame(for: item.id) : nil
-        if stage == nil { CueRows.Memory.shared.opened(item.id) }
         if let back {
             backInto[item.id] = back
         } else if stage == nil, let cell = UIFocusSystem.focusSystem(for: window)?.focusedItem as? FixedFocusShowcaseCell,

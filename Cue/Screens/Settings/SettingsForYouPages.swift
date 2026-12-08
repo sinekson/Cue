@@ -135,7 +135,6 @@ private final class UIWhyRowPage: UISettingsPage {
         let items = row?.items ?? []
         var rows: [UISettingsRow] = [.actions(.init(
             id: "row.top", title: items.count == 1 ? "1 Title" : "\(items.count) Titles", detail: why.reason, actions: []))]
-        if let notes = why.notes, !notes.isEmpty { rows.append(.note(notes.joined(separator: " "))) }
         let open = env.openTitle
         let ranked = row?.shape == .ranked
         rows += items.enumerated().map { index, item in
