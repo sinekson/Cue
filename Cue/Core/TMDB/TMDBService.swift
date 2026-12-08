@@ -260,6 +260,7 @@ enum TMDBService {
         // failed here lost the title from every row.)
         for attempt in 0... {
             do {
+                if !servedFromCache(request) { try await TMDBPace.shared.wait() }
                 let (data, response) = try await session.data(for: request)
                 guard let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) else {
                     return data
@@ -276,6 +277,32 @@ enum TMDBService {
 
     /// A rate-limited or dropped request's further tries (`fetchData`).
     private static let retries = 3
+
+    /// Whether the HTTP cache answers the request without the network (a
+    /// stored response still inside its max-age): it costs TMDB nothing,
+    /// so it doesn't wait for a slot (the launch reads the rows' lists so).
+    private static func servedFromCache(_ request: URLRequest) -> Bool {
+        guard let cached = session.configuration.urlCache?.cachedResponse(for: request),
+              let http = cached.response as? HTTPURLResponse,
+              let control = http.value(forHTTPHeaderField: "Cache-Control")?.lowercased(),
+              !control.contains("no-cache"), !control.contains("no-store"),
+              let maxAge = control.split(separator: ",")
+                  .map({ $0.trimmingCharacters(in: .whitespaces) })
+                  .first(where: { $0.hasPrefix("max-age=") })
+                  .flatMap({ Double($0.dropFirst("max-age=".count)) }),
+              let dated = http.value(forHTTPHeaderField: "Date").flatMap(httpDate.date(from:))
+        else { return false }
+        let age = (http.value(forHTTPHeaderField: "Age").flatMap(Double.init) ?? 0) + Date().timeIntervalSince(dated)
+        return age < maxAge
+    }
+
+    private static let httpDate: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "GMT")
+        f.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+        return f
+    }()
 
     /// Whether TMDB takes the key; nil when TMDB couldn't be reached.
     static func check(apiKey candidate: String) async -> Bool? {
@@ -301,5 +328,34 @@ enum TMDBService {
         guard let urlString, urlString.contains("image.tmdb.org") else { return urlString }
         return urlString.replacingOccurrences(
             of: "/t/p/w[0-9]+/", with: "/t/p/original/", options: .regularExpression)
+    }
+}
+
+
+/// Every request to TMDB's API waits for a slot: at most `limit` in any
+/// second, however many parts of the app ask at once (TMDB allows about
+/// 40 a second per address; over it, 429s). A sliding window, not a steady
+/// drip: a burst goes out at once up to the limit, the rest as the
+/// window's oldest slots pass. Retries take a slot too.
+actor TMDBPace {
+    static let shared = TMDBPace()
+    static let limit = 35
+
+    /// The last `limit` slots handed out, in order: a new one comes a
+    /// second after the oldest of them at the earliest.
+    private var slots: [ContinuousClock.Instant] = []
+    private var waitsLogged = ContinuousClock.Instant.now - .seconds(60)
+
+    func wait() async throws {
+        let now = ContinuousClock.now
+        let slot = slots.count >= Self.limit ? max(now, slots[0] + .seconds(1)) : now
+        slots.append(slot)
+        if slots.count > Self.limit { slots.removeFirst() }
+        guard slot > now else { return }
+        if slot - now > .milliseconds(500), now - waitsLogged > .seconds(10) {
+            waitsLogged = now
+            AppProbe.warn("tmdb", "pace: waiting \(slot - now) for a slot (\(Self.limit)/s)")
+        }
+        try await Task.sleep(until: slot, clock: .continuous)
     }
 }
