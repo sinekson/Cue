@@ -227,13 +227,13 @@ final class FocusTilt {
         let maxEdgeLift: CGFloat?
 
         // The sheen's strength on overlay (`makeSheenLayer`): 1.5× what plain
-        // white over the picture had, then its centre about a quarter up.
-        static let card = Style(maxAngle: 0.062, maxShift: 7, sheenOpacity: 0.37, foregroundShift: 0, maxEdgeLift: nil)
-        static let landscape = Style(maxAngle: 0.042, maxShift: 7, sheenOpacity: 0.33, foregroundShift: 0, maxEdgeLift: nil)
-        static let showcase = Style(maxAngle: 0.042, maxShift: 7, sheenOpacity: 0.33, foregroundShift: 5, maxEdgeLift: nil)
-        static let ranked = Style(maxAngle: 0.058, maxShift: 7, sheenOpacity: 0.37, foregroundShift: 4, maxEdgeLift: nil)
+        // white over the picture had, then its centre about a fifth up.
+        static let card = Style(maxAngle: 0.062, maxShift: 7, sheenOpacity: 0.34, foregroundShift: 0, maxEdgeLift: nil)
+        static let landscape = Style(maxAngle: 0.042, maxShift: 7, sheenOpacity: 0.30, foregroundShift: 0, maxEdgeLift: nil)
+        static let showcase = Style(maxAngle: 0.042, maxShift: 7, sheenOpacity: 0.30, foregroundShift: 5, maxEdgeLift: nil)
+        static let ranked = Style(maxAngle: 0.058, maxShift: 7, sheenOpacity: 0.34, foregroundShift: 4, maxEdgeLift: nil)
         /// Today's Pick, the full-width card.
-        static let wide = Style(maxAngle: 0.022, maxShift: 6, sheenOpacity: 0.26, foregroundShift: 6, maxEdgeLift: nil)
+        static let wide = Style(maxAngle: 0.022, maxShift: 6, sheenOpacity: 0.24, foregroundShift: 6, maxEdgeLift: nil)
         static let pill = Style(maxAngle: 0.010, maxShift: 8, sheenOpacity: 0, foregroundShift: 0, maxEdgeLift: 1.5)
         static let row = Style(maxAngle: 0.008, maxShift: 5, sheenOpacity: 0, foregroundShift: 0, maxEdgeLift: 1.5)
     }
@@ -244,7 +244,10 @@ final class FocusTilt {
     /// fall off toward its edges than the first one ((1 - r²)² at 90 %),
     /// still with no rim to see (2026-12-08). Its height tapers toward its
     /// sides (to 60 % at the ends): taller in the middle, lower out at the
-    /// sides than a plain ellipse.
+    /// sides than a plain ellipse; above and below it a faint skirt reaches
+    /// further, dimmer than the band's edges.
+    private static let skirtReach = 2.0 / 1.55
+
     private static let sheenImage: CGImage? = {
         let side = 256
         var pixels = [UInt8](repeating: 0, count: side * side * 4)
@@ -255,7 +258,14 @@ final class FocusTilt {
                 let taper = 1 - 0.4 * u * u
                 let r2 = u * u + (v / taper) * (v / taper)
                 guard r2 < 1 else { continue }
-                let alpha = UInt8((pow(1 - r2, 3) * 255).rounded())
+                // The band itself keeps its size: the image is taller than
+                // it by `skirtReach`, that room a faint skirt dimmer than
+                // the band's own edges.
+                let vc = v * skirtReach
+                let c2 = u * u + (vc / taper) * (vc / taper)
+                let core = c2 < 1 ? pow(1 - c2, 3) : 0
+                let skirt = 0.18 * (1 - r2) * (1 - r2)
+                let alpha = UInt8(((core + skirt * (1 - core)) * 255).rounded())
                 let i = (y * side + x) * 4
                 // Premultiplied white.
                 pixels[i] = alpha; pixels[i + 1] = alpha; pixels[i + 2] = alpha; pixels[i + 3] = alpha
@@ -290,9 +300,10 @@ final class FocusTilt {
         // A wide band (a round spot the card's size was tried 2026-12-08,
         // a ball as Apple TV's, nearly even with a soft rim, and a slight
         // oval: the band was better, their shapes read cheap). Taller since,
-        // its light tapering toward the sides (`sheenImage`; 0.95 of the
-        // card, then 1.35 untapered, were before).
-        layer.bounds = CGRect(origin: .zero, size: CGSize(width: bounds.width * 2.4, height: bounds.height * 1.55))
+        // its light tapering toward the sides and a faint skirt reaching
+        // further (`sheenImage`; 0.95 of the card, then 1.35 untapered,
+        // then 1.55 with no skirt, 2.4 wide, were before).
+        layer.bounds = CGRect(origin: .zero, size: CGSize(width: bounds.width * 2.15, height: bounds.height * 2.0))
         if layer.opacity == 0 {
             layer.position = restPosition(in: bounds)
         }
