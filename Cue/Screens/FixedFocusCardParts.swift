@@ -227,34 +227,45 @@ final class FocusTilt {
         let maxEdgeLift: CGFloat?
 
         // The sheen's strength on overlay (`makeSheenLayer`): 1.5× what plain
-        // white over the picture had.
-        static let card = Style(maxAngle: 0.062, maxShift: 7, sheenOpacity: 0.32, foregroundShift: 0, maxEdgeLift: nil)
-        static let landscape = Style(maxAngle: 0.042, maxShift: 7, sheenOpacity: 0.29, foregroundShift: 0, maxEdgeLift: nil)
-        static let showcase = Style(maxAngle: 0.042, maxShift: 7, sheenOpacity: 0.29, foregroundShift: 5, maxEdgeLift: nil)
-        static let ranked = Style(maxAngle: 0.058, maxShift: 7, sheenOpacity: 0.32, foregroundShift: 4, maxEdgeLift: nil)
-        static let wide = Style(maxAngle: 0.022, maxShift: 6, sheenOpacity: 0.23, foregroundShift: 6, maxEdgeLift: nil)
+        // white over the picture had, then its centre about a quarter up.
+        static let card = Style(maxAngle: 0.062, maxShift: 7, sheenOpacity: 0.37, foregroundShift: 0, maxEdgeLift: nil)
+        static let landscape = Style(maxAngle: 0.042, maxShift: 7, sheenOpacity: 0.33, foregroundShift: 0, maxEdgeLift: nil)
+        static let showcase = Style(maxAngle: 0.042, maxShift: 7, sheenOpacity: 0.33, foregroundShift: 5, maxEdgeLift: nil)
+        static let ranked = Style(maxAngle: 0.058, maxShift: 7, sheenOpacity: 0.37, foregroundShift: 4, maxEdgeLift: nil)
+        /// Today's Pick, the full-width card.
+        static let wide = Style(maxAngle: 0.022, maxShift: 6, sheenOpacity: 0.26, foregroundShift: 6, maxEdgeLift: nil)
         static let pill = Style(maxAngle: 0.010, maxShift: 8, sheenOpacity: 0, foregroundShift: 0, maxEdgeLift: 1.5)
         static let row = Style(maxAngle: 0.008, maxShift: 5, sheenOpacity: 0, foregroundShift: 0, maxEdgeLift: 1.5)
     }
 
     private static let settleKey = "cue.focusTilt.settle"
 
+    /// The band's light: a little brighter in its middle and quicker to
+    /// fall off toward its edges than the first one ((1 - r²)² at 90 %),
+    /// still with no rim to see (2026-12-08). Its height tapers toward its
+    /// sides (to 60 % at the ends): taller in the middle, lower out at the
+    /// sides than a plain ellipse.
     private static let sheenImage: CGImage? = {
-        let side: CGFloat = 256
-        let size = CGSize(width: side, height: side)
-        let image = UIGraphicsImageRenderer(size: size).image { context in
-            let stops = (0...15).map { CGFloat($0) / 15 }
-            let colors = stops.map { r in
-                let falloff = (1 - r * r) * (1 - r * r)
-                return UIColor.white.withAlphaComponent(falloff * 0.90).cgColor
-            } as CFArray
-            guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
-                                            colors: colors, locations: stops) else { return }
-            let center = CGPoint(x: side / 2, y: side / 2)
-            context.cgContext.drawRadialGradient(gradient, startCenter: center, startRadius: 0,
-                                                 endCenter: center, endRadius: side / 2, options: [])
+        let side = 256
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        for y in 0..<side {
+            let v = (Double(y) + 0.5) / Double(side) * 2 - 1
+            for x in 0..<side {
+                let u = (Double(x) + 0.5) / Double(side) * 2 - 1
+                let taper = 1 - 0.4 * u * u
+                let r2 = u * u + (v / taper) * (v / taper)
+                guard r2 < 1 else { continue }
+                let alpha = UInt8((pow(1 - r2, 3) * 255).rounded())
+                let i = (y * side + x) * 4
+                // Premultiplied white.
+                pixels[i] = alpha; pixels[i + 1] = alpha; pixels[i + 2] = alpha; pixels[i + 3] = alpha
+            }
         }
-        return image.cgImage
+        return pixels.withUnsafeMutableBytes { buffer in
+            CGContext(data: buffer.baseAddress, width: side, height: side, bitsPerComponent: 8,
+                      bytesPerRow: side * 4, space: CGColorSpaceCreateDeviceRGB(),
+                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage()
+        }
     }()
 
     private static func restPosition(in bounds: CGRect) -> CGPoint {
@@ -276,9 +287,12 @@ final class FocusTilt {
         guard !bounds.isEmpty else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        // A wide band (a round spot the card's size was tried 2026-12-08:
-        // the band was better).
-        layer.bounds = CGRect(origin: .zero, size: CGSize(width: bounds.width * 2.4, height: bounds.height * 0.95))
+        // A wide band (a round spot the card's size was tried 2026-12-08,
+        // a ball as Apple TV's, nearly even with a soft rim, and a slight
+        // oval: the band was better, their shapes read cheap). Taller since,
+        // its light tapering toward the sides (`sheenImage`; 0.95 of the
+        // card, then 1.35 untapered, were before).
+        layer.bounds = CGRect(origin: .zero, size: CGSize(width: bounds.width * 2.4, height: bounds.height * 1.55))
         if layer.opacity == 0 {
             layer.position = restPosition(in: bounds)
         }
