@@ -226,11 +226,13 @@ final class FocusTilt {
         let foregroundShift: CGFloat
         let maxEdgeLift: CGFloat?
 
-        static let card = Style(maxAngle: 0.062, maxShift: 7, sheenOpacity: 0.21, foregroundShift: 0, maxEdgeLift: nil)
-        static let landscape = Style(maxAngle: 0.042, maxShift: 7, sheenOpacity: 0.19, foregroundShift: 0, maxEdgeLift: nil)
-        static let showcase = Style(maxAngle: 0.042, maxShift: 7, sheenOpacity: 0.19, foregroundShift: 5, maxEdgeLift: nil)
-        static let ranked = Style(maxAngle: 0.058, maxShift: 7, sheenOpacity: 0.21, foregroundShift: 4, maxEdgeLift: nil)
-        static let wide = Style(maxAngle: 0.022, maxShift: 6, sheenOpacity: 0.15, foregroundShift: 6, maxEdgeLift: nil)
+        // The sheen's strength on overlay (`makeSheenLayer`): 1.5× what plain
+        // white over the picture had.
+        static let card = Style(maxAngle: 0.062, maxShift: 7, sheenOpacity: 0.32, foregroundShift: 0, maxEdgeLift: nil)
+        static let landscape = Style(maxAngle: 0.042, maxShift: 7, sheenOpacity: 0.29, foregroundShift: 0, maxEdgeLift: nil)
+        static let showcase = Style(maxAngle: 0.042, maxShift: 7, sheenOpacity: 0.29, foregroundShift: 5, maxEdgeLift: nil)
+        static let ranked = Style(maxAngle: 0.058, maxShift: 7, sheenOpacity: 0.32, foregroundShift: 4, maxEdgeLift: nil)
+        static let wide = Style(maxAngle: 0.022, maxShift: 6, sheenOpacity: 0.23, foregroundShift: 6, maxEdgeLift: nil)
         static let pill = Style(maxAngle: 0.010, maxShift: 8, sheenOpacity: 0, foregroundShift: 0, maxEdgeLift: 1.5)
         static let row = Style(maxAngle: 0.008, maxShift: 5, sheenOpacity: 0, foregroundShift: 0, maxEdgeLift: 1.5)
     }
@@ -259,9 +261,13 @@ final class FocusTilt {
         CGPoint(x: bounds.midX, y: bounds.midY - bounds.height * 0.44)
     }
 
+    /// Blended as overlay (2026-12-08): light on the picture, its bright
+    /// parts lifted most and black left black. Plain white over it (screen
+    /// is the same for white) greyed the dark parts: a haze, not light.
     static func makeSheenLayer() -> CALayer {
         let layer = CALayer()
         layer.contents = sheenImage
+        layer.compositingFilter = "overlayBlendMode"
         layer.opacity = 0
         return layer
     }
@@ -270,6 +276,8 @@ final class FocusTilt {
         guard !bounds.isEmpty else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        // A wide band (a round spot the card's size was tried 2026-12-08:
+        // the band was better).
         layer.bounds = CGRect(origin: .zero, size: CGSize(width: bounds.width * 2.4, height: bounds.height * 0.95))
         if layer.opacity == 0 {
             layer.position = restPosition(in: bounds)
