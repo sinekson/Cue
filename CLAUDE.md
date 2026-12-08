@@ -314,15 +314,22 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   the press, the new appear 0.1 s later, no fade (at once was too fast;
   fades, 30 % and 75 % of the drift, drifting with the picture: on a pane
   over it). Only on tall cards and the open large card (New & Notable: its own badge
-  alone); posters have none. Two at most: a show's news first
+  alone); posters have none. Two at most (a show's news replaces its status: "Returns Mar 4" over
+  Returning, "New episode" over Airing, 2026-12-08: both wrapped a
+  line for one fact): a show's news first
   (`TitleRecords.news`, TMDB's dates: New episode, out in 14 days, unwatched, one of the
   three before it watched; Season N, begun in 14 days; Returns Mar 4,
   within 90), then one more. Top Picks: always a reason, made with the rows
-  (`CueRows.reason`): someone in your taste ("With …" cast, "From …"
+  (`CueRows.reasons`, 2026-12-08: a broad genre won too often), most
+  personal first: someone in your taste ("With …" cast, "From …"
   director or creator; animation only the latter: voice actors said
-  nothing), else your strongest trait it carries (genre, language, a
-  catalogue row's keyword: TMDB's others are noise), else Hidden gem, else
-  "Like <a title you watched>". Other rows, the first that holds: Season /
+  nothing); "Like <a title you watched>" where they share 45 % of what
+  it is (`likeShare`); a theme (a catalogue row's keyword: TMDB's others
+  are noise), studio or network you lean to ("From MAPPA"); your
+  language, or Anime; a broad genre; a looser "Like". Never quality (all
+  clear the bar: a film shows Hidden gem or Acclaimed beside its reason,
+  `HomeRow.badges`). One reason at most twice in the row, the next best
+  after (`varied`). Other rows, the first that holds: Season /
   Series finale (TMDB's episode type, aired in 7 days; "Finale Mar 4"
   next), With someone in your taste, Hidden gem (IMDb 7.5+, 1,000–20,000
   votes), Acclaimed (IMDb 8+, 50,000 votes), Miniseries, Top 10

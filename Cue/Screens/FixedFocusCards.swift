@@ -2021,8 +2021,11 @@ final class FixedFocusBadges: UIView {
         } else { apply() }
     }
 
+    /// A show's news says its status better ("Returns 17 Feb" over
+    /// RETURNING, "New episode" over AIRING): the status goes then.
     func show(status: String?, _ badges: [CardBadge], rating: Badge? = nil) {
-        show([status.map(Self.status)].compactMap { $0 }
+        let news = badges.contains { $0.kind == .news || $0.kind == .returns }
+        show([news ? nil : status.map(Self.status)].compactMap { $0 }
                 + badges.map { Badge(symbol: Self.symbol($0.kind), text: $0.text) },
              rating: rating)
     }

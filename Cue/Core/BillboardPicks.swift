@@ -698,7 +698,7 @@ enum CueRows {
     }
 
     /// Raised when a change to how rows are made should show at once.
-    static let version = 35
+    static let version = 36
     /// Today's Pick (the full-width card) doesn't show a title again for
     /// this long.
     static let spotlightRest: TimeInterval = 7 * 24 * 60 * 60
@@ -1795,12 +1795,13 @@ enum CueRows {
             let spare = ranked || showcase != nil || (shape != .poster && shape != .plain)
                 ? [] : Array(allowed.dropFirst(shown.count).prefix(CueRows.spareLength))
             for title in shown { used[title.item.id, default: 0] += 1 }
-            var badges: [String: CardBadge] = [:]
+            var badges: [String: CardBadge] = reasons
+                ? CueRows.varied(Array(shown + spare), model: model, known: known, curated: curated) : [:]
             for title in shown + spare {
                 if let showcase {
                     badges[title.item.id] = showcase.badges[title.item.id]
                 } else if reasons {
-                    badges[title.item.id] = CueRows.reason(title, model: model, known: known, curated: curated)
+                    continue
                 } else if let person = CueRows.person(title, taste: model.taste) {
                     badges[title.item.id] = person
                 } else if id != "top10", top10.contains(title.item.id) {
@@ -1844,28 +1845,75 @@ enum CueRows {
     /// trait of yours it carries most (Anime, Heist, Korean), else a hidden
     /// gem, else the title you watched it's most like.
     static func reason(_ title: Title, model: Model, known: [Known], curated: Set<String>) -> CardBadge? {
-        if let person = person(title, taste: model.taste) { return person }
-        let mine = features(title.traits).filter { feature in
-            guard let family = feature.first, "gkln".contains(family), feature != "l:en",
+        reasons(title, model: model, known: known, curated: curated).first
+    }
+
+    /// Why a title fits you, most personal first (decided 2026-12-08: a broad
+    /// genre won too often, "Animation" saying nothing): someone in your
+    /// taste; "Like <a title you watched>" where it shares much of what the
+    /// title is (`likeShare`); a theme, studio or network you lean to; your
+    /// language or anime; a broad genre; a looser "Like". Quality is never
+    /// the reason (every pick clears the bar: it's a fact, `HomeRow.badges`).
+    /// Each step's next best after it, for a row's variety (`varied`).
+    static func reasons(_ title: Title, model: Model, known: [Known], curated: Set<String>) -> [CardBadge] {
+        var out: [CardBadge] = []
+        if let person = person(title, taste: model.taste) { out.append(person) }
+        let own = features(title.traits)
+        func strength(_ feature: String) -> Double { weight(feature) * model.idf(feature) }
+        let whole = own.reduce(0) { $0 + strength($1) }
+        let likes = known.filter { $0.weight > 0 && $0.traits.name != nil && $0.traits.imdbID != title.item.id }
+            .map { k in (k, features(k.traits).intersection(own).reduce(0) { $0 + strength($1) }) }
+            .sorted { $0.1 > $1.1 }
+        if let strong = likes.first, whole > 0, strong.1 / whole >= likeShare, let name = strong.0.traits.name {
+            out.append(CardBadge(kind: .taste, text: "Like " + name))
+        }
+        let mine = own.filter { feature in
+            guard let family = feature.first, "gklnc".contains(family), feature != "l:en",
                   family != "k" || curated.contains(feature),
                   (model.taste.shares[feature] ?? 0) >= 0.1 else { return false }
             return true
-        }
-        if let trait = mine.max(by: { model.pull($0) * weight($0) * model.idf($0) < model.pull($1) * weight($1) * model.idf($1) }) {
-            let anime = title.traits.language == "ja" && title.traits.genres.contains(16)
-            let text = anime && (trait == "g:16" || trait == "l:ja") ? "Anime" : label(trait, model.taste)
-            return CardBadge(kind: .taste, text: text)
-        }
-        let traits = title.traits
-        if isGem(title.item.id) { return CardBadge(kind: .gem, text: "Hidden gem") }
-        let own = features(traits)
-        let like = known.filter { $0.weight > 0 && $0.traits.name != nil }.max { a, b in
-            func overlap(_ k: Known) -> Double {
-                features(k.traits).intersection(own).reduce(0) { $0 + weight($1) * model.idf($1) }
+        }.sorted { model.pull($0) * strength($0) > model.pull($1) * strength($1) }
+        let anime = title.traits.language == "ja" && title.traits.genres.contains(16)
+        func badge(_ feature: String) -> CardBadge {
+            switch feature.first {
+            case "c", "n": return CardBadge(kind: .taste, text: "From " + label(feature, model.taste))
+            default: return CardBadge(kind: .taste, text: label(feature, model.taste))
             }
-            return overlap(a) < overlap(b)
         }
-        return like?.traits.name.map { CardBadge(kind: .taste, text: "Like " + $0) }
+        // Themes and makers, then a language (anime said so), then genres.
+        out += mine.filter { "knc".contains($0.first!) }.prefix(2).map(badge)
+        if anime, mine.contains("g:16") || mine.contains("l:ja") {
+            out.append(CardBadge(kind: .taste, text: "Anime"))
+        } else {
+            out += mine.filter { $0.first == "l" }.prefix(1).map(badge)
+        }
+        out += mine.filter { $0.first == "g" && !(anime && $0 == "g:16") }.prefix(2).map(badge)
+        if let loose = likes.first(where: { $0.1 > 0 }), let name = loose.0.traits.name,
+           !out.contains(where: { $0.text == "Like " + name }) {
+            out.append(CardBadge(kind: .taste, text: "Like " + name))
+        }
+        var seen = Set<String>()
+        return out.filter { seen.insert($0.text).inserted }
+    }
+
+    /// "Like …" only where the two share this much of what the title is.
+    static let likeShare = 0.45
+    /// One reason at most this often in a row: the next best after it.
+    static let reasonRepeats = 2
+
+    /// A row's reasons in its order, none said more than `reasonRepeats`
+    /// times where another reason fits.
+    static func varied(_ titles: [Title], model: Model, known: [Known], curated: Set<String>) -> [String: CardBadge] {
+        var counts: [String: Int] = [:]
+        var out: [String: CardBadge] = [:]
+        for title in titles {
+            let options = reasons(title, model: model, known: known, curated: curated)
+            guard let pick = options.first(where: { counts[$0.text, default: 0] < reasonRepeats }) ?? options.first
+            else { continue }
+            counts[pick.text, default: 0] += 1
+            out[title.item.id] = pick
+        }
+        return out
     }
 
     // MARK: New & Notable

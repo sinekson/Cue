@@ -165,6 +165,10 @@ struct HomeRow: Identifiable {
         default: second = own ?? facts.first
         }
         if let second { out.append(second) }
+        // A film has no status: a fact beside its reason (a show's first
+        // place is its news or status).
+        if !item.isSeries, out.count < 2,
+           let fact = facts.first(where: { $0 != second && $0.kind != second?.kind }) { out.append(fact) }
         return out
     }
 
