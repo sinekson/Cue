@@ -96,6 +96,12 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   Play/Pause on (the button is then the Log's alone, press and hold), in
   the player the flag on the shelf's tab row. Read it: Settings → Developer → Sessions, or
   `scripts/probe.sh <ip> log [days]` (`curl <ip>:8123/log?days=2`).
+  Claude's Bash sandbox can't reach the TV (the LAN is blocked; only the
+  sim on localhost answers): run `scripts/tv-log.sh <file> [days] [ip]`
+  in the user's Terminal panel (`run_in_terminal`), which finds the TV on
+  the Mac's network (192.168.0.85 on 2026-12-08, DHCP) and saves the log,
+  then read the file. The Log's "tmdb … …" line is the request asked,
+  before the cap's wait and the HTTP cache.
   Disk writes, for flash wear (`DiskWrites`, 2026-11-27: the kernel's
   count of the app's bytes written, playback and the rest, per day for
   400 days, saved every 15 min and on background): `curl <ip>:8123/writes`,
