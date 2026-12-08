@@ -1768,8 +1768,8 @@ struct ActionFace: ViewModifier {
     /// The pill as the current one of a set (the row's season): the flat
     /// light grey (`FlatControl.selected`), not the glass.
     var current = false
-    /// A flat pill in the page (Discover's words and chips): this fill with
-    /// the faint top highlight rim (`pillEdge`).
+    /// A flat pill in the page (Discover's words and chips): this fill, no
+    /// edge (flat: the one outline is focus's).
     var flatFill: Color? = nil
     /// The pill's glass without our dark tint (Details' buttons).
     var untintedGlass = false
@@ -1793,8 +1793,7 @@ struct ActionFace: ViewModifier {
         static let native = FocusShadow(opacity: 0.25, radius: 20, y: 12)
     }
 
-    /// A flat pill's edge (Search's): a faint light edge
-    /// brighter along the top.
+    /// Search's scope pill's edge: a faint light edge brighter along the top.
     static let pillEdge = LinearGradient(colors: [.white.opacity(0.22), .white.opacity(0.06)],
                                          startPoint: .top, endPoint: .bottom)
 
@@ -1809,7 +1808,6 @@ struct ActionFace: ViewModifier {
                     // flickered.)
                     if let fill = flatFill ?? (current ? FlatControl.selected : nil) {
                         Capsule().fill(fill)
-                            .overlay(Capsule().strokeBorder(Self.pillEdge, lineWidth: 1))
                             .opacity(pill ? 1 : 0)
                     } else {
                         Color.clear.liquidGlass(in: Capsule(), untinted: untintedGlass)
@@ -1826,7 +1824,7 @@ struct ActionFace: ViewModifier {
 }
 
 /// A flat capsule pill in the page (Discover's words & chips, Settings'
-/// capsule buttons): `ActionFace` with `flatFill` + `pillEdge` at rest,
+/// capsule buttons): `ActionFace` with `flatFill` at rest,
 /// white capsule + drop shadow on focus, and `TopNavFocus`'s snappy spring.
 struct FlatPillFocus: ViewModifier {
     let lit: Bool
