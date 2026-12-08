@@ -861,24 +861,10 @@ enum CueRows {
         }
     }
 
-    /// TMDB's show genres as the film genres they stand for (Sci-Fi &
-    /// Fantasy: both), so a film and a show share a taste.
-    static func genre(_ id: Int) -> [String] {
-        switch id {
-        case 10759: return ["g:28", "g:12"]
-        case 10765: return ["g:878", "g:14"]
-        case 10768: return ["g:10752"]
-        default: return ["g:\(id)"]
-        }
-    }
-
-    static let genreNames: [Int: String] = [
-        28: "Action", 12: "Adventure", 16: "Animation", 35: "Comedy", 80: "Crime",
-        99: "Documentary", 18: "Drama", 10751: "Family", 14: "Fantasy", 36: "History",
-        27: "Horror", 10402: "Music", 9648: "Mystery", 10749: "Romance", 878: "Science Fiction",
-        10770: "TV Movie", 53: "Thriller", 10752: "War", 37: "Western", 10762: "Kids",
-        10763: "News", 10764: "Reality", 10766: "Soap", 10767: "Talk",
-    ]
+    /// A title's genre (Cue's, `Genres`) as the taste's features: a lumped
+    /// one a show's keywords couldn't split counts as both (Sci-Fi &
+    /// Fantasy), so a film and a show share a taste.
+    static func genre(_ id: Int) -> [String] { Genres.parts(id).map { "g:\($0)" } }
 
     static func features(_ traits: Traits) -> Set<String> {
         var out = Set<String>()
@@ -902,7 +888,7 @@ enum CueRows {
     static func label(_ feature: String, _ taste: Taste) -> String {
         let value = String(feature.dropFirst(2))
         switch feature.first {
-        case "g": return genreNames[Int(value) ?? 0] ?? feature
+        case "g": return Genres.name(Int(value) ?? 0) ?? feature
         case "l": return Locale.current.localizedString(forLanguageCode: value) ?? value
         case "o": return Locale.current.localizedString(forRegionCode: value) ?? value
         case "d": return "The \(value)s"
@@ -1233,6 +1219,10 @@ enum CueRows {
         let broad: Double
         /// In season (Christmas, Halloween…): lifted while it lasts, and why.
         var season: String? = nil
+        /// A row by Cue's genres (`cueGenre`): what it's about, in place of
+        /// its query's genres and keywords (a show's Fantasy asks TMDB for
+        /// Sci-Fi & Fantasy and fantasy's keywords; it's about Fantasy).
+        var cueGenres: [Int] = []
 
         /// What the row leaves out, as traits.
         var excluded: [String] {
@@ -1254,14 +1244,18 @@ enum CueRows {
             var out: [[String]] = []
             for (query, isMovie) in [(movie, true), (tv, false)] {
                 guard let query else { continue }
-                for condition in Self.conditions(query, isMovie: isMovie) where !out.contains(condition) {
+                for condition in Self.conditions(query, isMovie: isMovie, genres: cueGenres.isEmpty)
+                where !out.contains(condition) {
                     out.append(condition)
                 }
             }
+            for id in cueGenres where !out.contains(CueRows.genre(id)) { out.append(CueRows.genre(id)) }
             return out
         }
 
-        static func conditions(_ query: [String: String], isMovie: Bool) -> [[String]] {
+        /// `genres`: the query's genres and keywords count (false: the
+        /// row's `cueGenres` say it).
+        static func conditions(_ query: [String: String], isMovie: Bool, genres: Bool = true) -> [[String]] {
             var out: [[String]] = []
             func split(_ key: String, _ make: (String) -> [String]) {
                 guard let value = query[key] else { return }
@@ -1269,8 +1263,10 @@ enum CueRows {
                     out.append(part.split(separator: "|").flatMap { make(String($0)) })
                 }
             }
-            split("with_genres") { Int($0).map(CueRows.genre) ?? [] }
-            split("with_keywords") { ["k:\($0)"] }
+            if genres {
+                split("with_genres") { Int($0).map(CueRows.genre) ?? [] }
+                split("with_keywords") { ["k:\($0)"] }
+            }
             split("with_original_language") { ["l:\($0)"] }
             split("with_origin_country") { ["o:\($0)"] }
             split("with_companies") { ["c:\($0)"] }
@@ -1313,6 +1309,18 @@ enum CueRows {
 
     private static func genres(_ ids: String) -> [String: String] { ["with_genres": ids] }
 
+    /// A row of shows by Cue's genres (`Genres`: a show's lumped or missing
+    /// ones by keywords), with `extra` (anime's language), about them.
+    private static func cueGenre(_ id: String, _ title: String, _ group: String, _ names: [String],
+                                 _ extra: [String: String] = [:]) -> Recipe {
+        var query = extra
+        let found = names.compactMap(Genres.genre(named:))
+        for genre in found { _ = Genres.query(genre, isMovie: false, &query) }
+        var recipe = show(id, title, group, query)
+        recipe.cueGenres = found.map(\.id)
+        return recipe
+    }
+
     private static func date(_ date: Date) -> String { dayKey(date) }
 
     /// Every row Cue can make beyond the fixed ones (trending, cinemas,
@@ -1332,18 +1340,22 @@ enum CueRows {
         return [
             // Genres
             film("action.films", "Action Movies", "action", genres("28")),
-            show("action.shows", "Action & Adventure Series", "action", genres("10759")),
+            cueGenre("action.shows", "Action Series", "action", ["Action"]),
             film("adventure", "Adventure Movies", "adventure", genres("12")),
             film("comedy.films", "Comedies", "comedy", genres("35")),
             show("comedy.shows", "Comedy Series", "comedy", genres("35")),
             film("crime.films", "Crime Movies", "crime", genres("80")),
             show("crime.shows", "Crime Series", "crime", genres("80")),
             film("thrillers", "Thrillers", "thriller", genres("53")),
+            cueGenre("thriller.shows", "Thriller Series", "thriller", ["Thriller"]),
             film("horror", "Horror Movies", "horror", genres("27")),
+            cueGenre("horror.shows", "Horror Series", "horror", ["Horror"]),
             film("scifi.films", "Sci-Fi Movies", "scifi", genres("878")),
-            show("scifi.shows", "Sci-Fi & Fantasy Series", "scifi", genres("10765")),
+            cueGenre("scifi.shows", "Sci-Fi Series", "scifi", ["Science Fiction"]),
             film("fantasy.films", "Fantasy Movies", "fantasy", genres("14")),
+            cueGenre("fantasy.shows", "Fantasy Series", "fantasy", ["Fantasy"]),
             film("romance", "Romantic Movies", "romance", genres("10749")),
+            cueGenre("romance.shows", "Romance Series", "romance", ["Romance"]),
             film("romcoms", "Romantic Comedies", "romance", genres("10749,35")),
             film("animation.films", "Animated Movies", "animation", genres("16") + ["without_keywords": "210024"]),
             show("animation.adult", "Animated Series for Grown-Ups", "animation",
@@ -1355,9 +1367,10 @@ enum CueRows {
             film("mystery.films", "Mystery Movies", "mystery", genres("9648")),
             show("mystery.shows", "Mystery Series", "mystery", genres("9648")),
             film("war.films", "War Movies", "war", genres("10752")),
-            show("war.shows", "War & Politics Series", "war", genres("10768")),
+            cueGenre("war.shows", "War Series", "war", ["War"]),
             both("westerns", "Westerns", "western", movie: genres("37"), tv: genres("37")),
             film("history.films", "Historical Movies", "history", genres("36")),
+            cueGenre("history.shows", "Historical Series", "history", ["History"]),
             film("music.films", "Music Movies", "music", genres("10402")),
             show("reality", "Reality TV", "reality", genres("10764") + ["vote_count.gte": "10"]),
             film("drama.films", "Dramas", "drama", genres("18")),
@@ -1380,8 +1393,8 @@ enum CueRows {
             keyword("shoujo", "Shōjo Anime", "anime", "206437", media: .series),
             keyword("mecha", "Mecha", "anime", "10046"),
             show("sliceoflife", "Slice of Life", "anime", ["with_keywords": "9914"] + japanese),
-            show("anime.action", "Action Anime", "anime", genres("16,10759") + japanese),
-            show("anime.fantasy", "Fantasy Anime", "anime", genres("16,10765") + japanese),
+            cueGenre("anime.action", "Action Anime", "anime", ["Animation", "Action"], japanese),
+            cueGenre("anime.fantasy", "Fantasy Anime", "anime", ["Animation", "Fantasy"], japanese),
             show("anime.comedy", "Comedy Anime", "anime", genres("16,35") + japanese),
             show("anime.mystery", "Anime Mysteries", "anime", genres("16,9648") + japanese),
             keyword("iyashikei", "Iyashikei: Gentle Anime", "anime", "291483", media: .series),

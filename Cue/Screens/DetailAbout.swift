@@ -35,7 +35,9 @@ struct DetailAbout: View {
     /// TMDB's genres (else the catalog's, where TMDB knows the name).
     var genres: [TMDBService.Genre] {
         if let genres = about?.genres, !genres.isEmpty { return genres }
-        return (meta.genres ?? []).compactMap { TMDBService.genre(named: $0, isMovie: !meta.isSeries) }
+        return (meta.genres ?? []).compactMap { name in
+            Genres.genre(named: name).map { TMDBService.Genre(id: $0.id, name: $0.name) }
+        }
     }
     private var keywords: [TMDBService.Keyword] { about?.keywords ?? [] }
 

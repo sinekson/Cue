@@ -574,7 +574,9 @@ extension TMDBService {
             budget: body.budget.flatMap { $0 > 0 ? $0 : nil },
             revenue: body.revenue.flatMap { $0 > 0 ? $0 : nil },
             lastAirDate: isMovie ? nil : body.last_air_date,
-            genres: (body.genres ?? []).map { Genre(id: $0.id, name: $0.name) },
+            genres: Genres.shown(Genres.cue((body.genres ?? []).map(\.id), isMovie: isMovie,
+                                            keywords: (body.keywords?.keywords ?? body.keywords?.results ?? []).map(\.id)))
+                .compactMap { id in Genres.name(id).map { Genre(id: id, name: $0) } },
             keywords: (body.keywords?.keywords ?? body.keywords?.results ?? []).map { Keyword(id: $0.id, name: $0.name) })
         // A show's networks first (where it airs), then the studios.
         let networks = (body.networks ?? []).compactMap { n -> Company? in
@@ -954,11 +956,4 @@ extension TMDBService {
         return await mapToMetaItems(raw)
     }
 
-    /// A genre's name by its id, films' or shows'.
-    static func genre(id: Int) -> String? { movieGenres[id] ?? tvGenres[id] }
-
-    /// A genre by its name, as TMDB has it for films / shows (nil: none).
-    static func genre(named name: String, isMovie: Bool) -> Genre? {
-        (isMovie ? movieGenres : tvGenres).first { $0.value == name }.map { Genre(id: $0.key, name: $0.value) }
-    }
 }

@@ -166,7 +166,8 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   picture's deep colour for plates and source cards); and the
   background (`Background.swift`) and appearance (`Appearance.swift`). A new
   token goes here, never as a literal in a screen.
-- `Cue/Core/TMDB/`: `TMDBService` by concern: the client and its caches
+- `Cue/Core/TMDB/`: `TMDBGenres.swift` (`Genres`: Cue's one genre list,
+  below); `TMDBService` by concern: the client and its caches
   (`TMDBService.swift`), ids, search, Details' data, browse pages and
   their subjects, the billboard's picks, Cue's rows' lists, Upcoming's
   dates; `TMDBSettings` (kept for the sync's round-trip).
@@ -504,7 +505,8 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   the last 60 titles watched, started or saved (shows weigh more per
   episode, halving every 120 days): genres, language, keywords, networks,
   studios, countries, decade, each lifted where it's rarer than in what's
-  popular. A catalogue of ~190 named rows (genres, anime, themes by TMDB
+  popular. A catalogue of ~195 named rows (genres, films' and shows' by
+  Cue's genres (`Genres.query`: Fantasy Series, Thriller Series…), anime, themes by TMDB
   keyword, languages, eras, studios, networks, "for anyone" rows) scored
   65 % fit, 35 % the day's seeded chance, less if up yesterday; at most two
   of a kind, never side by side; a row that leaves something out
@@ -1335,6 +1337,29 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   before: the stage's SwiftUI card grew as its picture went black, then
   the film rose out of the black; it glitched while the stream started.
   To check on the TV: Match Content's blackout mid-grow.)
+- **Genres** (`Genres`, `TMDBGenres.swift`, 2026-12-08): one list for
+  films and shows, read the same everywhere (a title's traits, the facts
+  line, the taste, Discover's words and starting points, Details' chips).
+  Cue's id is the films' (a show's Romance is 10749), a show-only one
+  TMDB's (Reality, Talk). TMDB's shows lump some and lack others, read
+  from a show's keywords (lists checked 2026-12-08 against TMDB's
+  best-known shows of each): Sci-Fi & Fantasy is Fantasy with fantasy's
+  keywords, Science Fiction with sci-fi's, both with both, and stays as
+  it is with neither ("everything else is sci-fi" made Lucifer, Naruto
+  and Jujutsu Kaisen sci-fi); War & Politics is War; Horror, Thriller,
+  Romance and History by their keywords, in that order after the first
+  genre (History never on a Sci-Fi & Fantasy show: period-set fantasy;
+  "historical fiction" and "history" left out: fantasy K-dramas, Doctor
+  Who; Romance never on a Crime or Action & Adventure show: TMDB's
+  "romance" keyword is any love story, Better Call Saul's too); Action & Adventure the same way (action's keywords: fights,
+  superheroes…; adventure's: quests, pirates…; TMDB tags adventure
+  little, so Discover's Action asks for the whole lump). A lumped one
+  left unsplit (neither, or a list's title with no keywords) counts as
+  both in the taste and is never shown (`Genres.shown`, decided
+  2026-12-08: no double genres anywhere): left out where the title has
+  another genre, alone its first part. Every traits read goes through it
+  (old cached traits too). A new genre rule goes there, never into a
+  screen.
 - **Discover** (in progress, 2026-11-19; `DiscoverModel`/`DiscoverView`
   at the end of `TMDBBrowseView.swift`): finding by kind, not name. One
   sentence of words to change, "Show me [genre] [style] [movies] about
@@ -1357,10 +1382,8 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   place, focus staying on the words, the titles taking over in one fade
   and swelling once, as Search's; the old titles left under a changed
   sentence read as nothing happening), starting points (presets) and the count beside them (TMDB's total as "About 1,200 movies": Cue drops a few itself; all loaded, the real number). TMDB's
-  discover behind it; anime = Animation + Japanese; fantasy / sci-fi
-  shows split TMDB's one genre by fantasy's keywords; TMDB's shows have no
-  Romance: a show with romance's keywords is one (`TMDBService.showGenres`,
-  in its traits: facts line, taste, Discover); movies & shows
+  discover behind it; anime = Animation + Japanese; genres are Cue's
+  (`Genres`, below); movies & shows
   mixed one of each in turn. Rating by IMDb's own file and the badges'
   rules (Cue drops, so then the count is what's loaded, "60+"); order "best
   for you" (the default: the rows' taste, `CueRows.tasteModel`, over
@@ -1801,9 +1824,11 @@ as its show info was read (45 s of dropped frames after a launch).
   the sim whatever the app gave: a light launch image variant, a launch
   storyboard on the named colour, `UIUserInterfaceStyle` Automatic; all
   reverted). Check if the TV does the same, then try those there.
-- Genres, soon: TMDB's show genres lack Romance (done by keywords for
-  now, `TMDBService.showGenres`), Horror, Thriller, History; a person's
-  page ignores keywords (Romance, Fantasy for shows); look at it again.
+- Genres (2026-12-08, in order): Cue's genre list done (`Genres`, with
+  Horror, Thriller, History for shows); next a person's page
+  reads keywords only when a word needs them (Romance, Fantasy, a theme);
+  Details' tags curated (Cue's themes first, TMDB's bookkeeping dropped);
+  one theme list for Discover and the catalogue rows.
 - Details' Trailers & Extras (TMDB videos, no image galleries — parked
   until the playback work): after More Like This, before Cast & Crew.
 - Presses mid-animation (the rule under Design rules): rows, pages,

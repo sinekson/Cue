@@ -525,8 +525,8 @@ final class FixedFocusShowcaseCell: UICollectionViewCell, FixedFocusDestinationI
     }
 
     /// The facts line; a Top 10's slim one: its genre and year.
-    /// The facts' parts. TMDB's paired TV genres cut short ("Action &
-    /// Adventure": Action): the first half fits the card.
+    /// The facts' parts. A paired TV genre saved before `Genres.shown`
+    /// (a library entry's) cut short ("Action & Adventure": Action).
     private func line(_ item: MetaItem) -> [String] {
         func short(_ genre: String) -> String { genre.components(separatedBy: " & ")[0] }
         guard rank != nil else {

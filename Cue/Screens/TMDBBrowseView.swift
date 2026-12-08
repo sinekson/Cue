@@ -152,6 +152,7 @@ final class DiscoverModel: ObservableObject, PreparedPage {
         }
         let own = Option(id: "g\(id)", word: name.lowercased(), name: name) { query, side in
             guard side == isMovie else { return false }
+            if let genre = Genres.genre(id) { return Genres.query(genre, isMovie: side, &query) }
             addGenre(id, &query)
             return true
         }
@@ -175,11 +176,9 @@ final class DiscoverModel: ObservableObject, PreparedPage {
         var picks: [Slot: String] = [.type: isMovie ? "movies" : "shows"]
         let animated = traits.genres.contains(16)
         picks[.style] = !animated ? "live" : traits.language == "ja" ? "anime" : "animation"
-        let fantasy = Set(fantasyKeywords.split(separator: "|").compactMap { Int($0) })
-        let names: [String] = traits.genres.compactMap { id in
-            id == 10765 ? (traits.keywords.contains(where: fantasy.contains) ? "Fantasy" : "Science Fiction")
-                : genreWord(id)
-        }
+        // (A lumped genre its keywords couldn't split comes last: a guess.)
+        let names = (traits.genres.filter { Genres.lumped[$0] == nil }
+                     + traits.genres.filter { Genres.lumped[$0] != nil }).compactMap(genreWord)
         let broad: Set<String> = ["Action", "Adventure", "Drama", "Comedy"]
         if let genre = names.first(where: { !broad.contains($0) }) ?? names.first { picks[.genre] = genre }
         let keywords = Set(traits.keywords)
@@ -194,28 +193,13 @@ final class DiscoverModel: ObservableObject, PreparedPage {
     /// The year's joining word: "of" after a studio's "from A24".
     static func eraWord(_ subject: Subject?) -> String { subject?.kind == .company ? "of" : "from" }
 
-    /// TMDB's genre id as the Genre word's choice (films' and shows'
-    /// alike; shows' Sci-Fi & Fantasy is the caller's to split).
+    /// A genre id (Cue's or TMDB's, films' or shows') as the Genre word's
+    /// choice; a lumped one unsplit as its first part (Sci-Fi & Fantasy:
+    /// sci-fi, Action & Adventure: action).
     static func genreWord(_ id: Int) -> String? {
-        switch id {
-        case 28, 10759: "Action"
-        case 12: "Adventure"
-        case 35: "Comedy"
-        case 80: "Crime"
-        case 99: "Documentary"
-        case 18: "Drama"
-        case 10751: "Family"
-        case 14: "Fantasy"
-        case 36: "History"
-        case 27: "Horror"
-        case 9648: "Mystery"
-        case 10749: "Romance"
-        case 878: "Science Fiction"
-        case 53: "Thriller"
-        case 10752, 10768: "War"
-        case 37: "Western"
-        default: nil
-        }
+        let cue = Genres.cue([id], isMovie: false, keywords: nil).first ?? id
+        guard let name = Genres.parts(cue).first.flatMap(Genres.name) else { return nil }
+        return options(.genre).contains { $0.id == name } ? name : nil
     }
 
     /// A browse page's starting points, read from its subject's titles:
@@ -231,7 +215,7 @@ final class DiscoverModel: ObservableObject, PreparedPage {
         // Genres.
         var genres: [String: Int] = [:]
         for title in titles {
-            for word in Set(title.genres.compactMap { $0 == 10765 ? "Science Fiction" : genreWord($0) }) {
+            for word in Set(title.genres.compactMap(genreWord)) {
                 genres[word, default: 0] += 1
             }
         }
@@ -546,7 +530,7 @@ final class DiscoverModel: ObservableObject, PreparedPage {
         let themes = features.filter { $0.hasPrefix("k:") }.compactMap { option(.theme, feature: $0) }
         let genres = features.compactMap { feature -> Option? in
             guard feature.hasPrefix("g:"), let id = Int(feature.dropFirst(2)), id != 16,
-                  let name = TMDBService.genre(id: id) else { return nil }
+                  let name = Genres.name(id) else { return nil }
             return options(.genre).first { $0.id == name }
         }
         let language = features.first { $0.hasPrefix("l:") && $0 != "l:en" }.flatMap { option(.origin, feature: $0) }
@@ -579,8 +563,6 @@ final class DiscoverModel: ObservableObject, PreparedPage {
     /// (drama only when nothing else is), anime, a language beyond English;
     /// popular now first.
     private static func popular(_ kinds: [TMDBService.TrendingKind]) -> [[Slot: String]] {
-        // TMDB's shows' joined genres, as the list's words.
-        let showGenres = ["Action & Adventure": "Action", "Sci-Fi & Fantasy": "Science Fiction", "War & Politics": "War"]
         var genres: [String: [String: Int]] = [:]
         var anime = 0
         var languages: [String: Int] = [:]
@@ -588,8 +570,9 @@ final class DiscoverModel: ObservableObject, PreparedPage {
             if kind.genres.contains("Animation"), kind.language == "ja" { anime += 1; continue }
             let side = kind.isMovie ? "movies" : "shows"
             for name in kind.genres {
-                let word = showGenres[name] ?? name
-                guard options(.genre).contains(where: { $0.id == word }) else { continue }
+                // (A lumped show genre as its first part: `genreWord`.)
+                let id = Genres.genre(named: name)?.id ?? Genres.lumped.first { $0.value.name == name }?.key
+                guard let word = id.flatMap(genreWord) else { continue }
                 genres[side, default: [:]][word, default: 0] += 1
             }
             if let code = kind.language, code != "en", let origin = option(.origin, feature: "l:" + code) {
@@ -637,10 +620,10 @@ final class DiscoverModel: ObservableObject, PreparedPage {
         let eras = decades.keys.sorted().filter { unfamiliar("d:", decades[$0]!) }.shuffled(using: &random)
         let yourGenre = model.flatMap { model in
             shares.keys.filter { $0.hasPrefix("g:") && $0 != "g:16" }.max { model.pull($0) < model.pull($1) }
-        }.flatMap { Int($0.dropFirst(2)) }.flatMap { TMDBService.genre(id: $0) }
+        }.flatMap { Int($0.dropFirst(2)) }.flatMap(Genres.name)
             .flatMap { name in options(.genre).first { $0.id == name } }
         let otherGenres = options(.genre).dropFirst().filter { genre in
-            TMDBService.genre(named: genre.id, isMovie: true).map { (shares["g:\($0.id)"] ?? 0) < 0.02 } ?? false
+            Genres.genre(named: genre.id).map { (shares["g:\($0.id)"] ?? 0) < 0.02 } ?? false
         }.shuffled(using: &random)
 
         var out: [[Slot: String]] = []
@@ -936,63 +919,22 @@ final class DiscoverModel: ObservableObject, PreparedPage {
 
     // MARK: The choices
 
-    /// TMDB numbers a genre differently for movies and for shows, and a few
-    /// are one genre on one side and two on the other.
-    static func genreID(id: Int, name: String, from: Bool, to: Bool) -> Int? {
-        if from == to { return id }
-        let aliases: [String: [String]] = [
-            "Action": ["Action & Adventure"], "Adventure": ["Action & Adventure"],
-            "Action & Adventure": ["Action", "Adventure"],
-            "Science Fiction": ["Sci-Fi & Fantasy"], "Fantasy": ["Sci-Fi & Fantasy"],
-            "Sci-Fi & Fantasy": ["Science Fiction", "Fantasy"],
-            "War": ["War & Politics"], "War & Politics": ["War"],
-        ]
-        for candidate in [name] + (aliases[name] ?? []) {
-            if let genre = TMDBService.genre(named: candidate, isMovie: to) { return genre.id }
-        }
-        return nil
-    }
-
-
     /// Keywords as one more condition (`,`: and); each list's own `|`: any.
     static func addKeywords(_ ids: String, _ query: inout [String: String]) {
-        query["with_keywords"] = [query["with_keywords"], ids].compactMap { $0 }.joined(separator: ",")
+        Genres.add(ids, to: "with_keywords", &query)
     }
 
     static func addGenre(_ id: Int, _ query: inout [String: String]) {
-        query["with_genres"] = [query["with_genres"], String(id)].compactMap { $0 }.joined(separator: ",")
+        Genres.add(String(id), to: "with_genres", &query)
     }
 
+    /// A Genre word: Cue's genre (`Genres`), each side its own way.
     private static func genre(_ name: String, _ word: String) -> Option {
         Option(id: name, word: word, name: name) { query, isMovie in
-            // Shows have no Romance genre: theirs is by keywords
-            // (`TMDBService.showGenres`).
-            if !isMovie, name == "Romance" {
-                addKeywords(TMDBService.romanceKeywords, &query)
-                return true
-            }
-            let id: Int
-            if let own = TMDBService.genre(named: name, isMovie: isMovie) {
-                id = own.id
-            } else if let other = TMDBService.genre(named: name, isMovie: !isMovie),
-                      let mapped = genreID(id: other.id, name: name, from: !isMovie, to: isMovie) {
-                id = mapped
-            } else {
-                return false
-            }
-            addGenre(id, &query)
-            // Shows: TMDB has one "Sci-Fi & Fantasy"; its fantasy is the
-            // part with fantasy's keywords, its sci-fi the rest.
-            if !isMovie, id == 10765 {
-                if name == "Fantasy" { addKeywords(fantasyKeywords, &query) }
-                else { query["without_keywords"] = fantasyKeywords }
-            }
-            return true
+            guard let genre = Genres.genre(named: name) else { return false }
+            return Genres.query(genre, isMovie: isMovie, &query)
         }
     }
-
-    /// Magic, dragons, witches, myths, fairy tales, isekai.
-    private static let fantasyKeywords = "2343|12554|616|2035|3205|237451"
 
     static func keyword(_ id: String, _ word: String, _ name: String) -> Option {
         Option(id: "k\(id)", word: word, name: name) { query, _ in
@@ -1079,7 +1021,7 @@ final class DiscoverModel: ObservableObject, PreparedPage {
             return [
                 Option(id: "any", word: "any style", name: "Any Style"),
                 Option(id: "live", word: "live-action", name: "Live Action") { query, _ in
-                    query["without_genres"] = "16"; return true
+                    Genres.add("16", to: "without_genres", &query); return true
                 },
                 Option(id: "animation", word: "animated", name: "Animation") { query, _ in
                     addGenre(16, &query); return true
