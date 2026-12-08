@@ -924,10 +924,6 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
         guard row.items.indices.contains(itemIndex) else { return }
         let item = row.items[itemIndex]
         let featured = isFeatured(rowIndex)
-        if featured {
-            focusedBillboardCell = cell
-            syncBillboardTilt()
-        }
         onFocusItem(item, featured ? FixedFocusBillboardPosition(index: itemIndex, count: row.items.count) : nil)
         TitlePreloader.shared.focused(rows: rows, row: rowIndex, index: itemIndex)
         // Home's billboard, moved by you (its own paging sets `paging`).
@@ -1504,19 +1500,7 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
         stage.cardFrame = billboardCard
         if billboardCardFocus { StagePictureView.homeCardShown = stage }
         stage.text = billboardPageText.map { text in { [weak self] in self?.environment(text($0)) ?? text($0) } }
-        if billboardCardFocus, let card = stage.cardFrame {
-            let tilt = UIView(frame: CGRect(origin: .zero, size: StagePictureView.pictureSize))
-            tilt.isUserInteractionEnabled = false
-            tilt.clipsToBounds = false
-            tilt.layer.anchorPoint = CGPoint(x: card.midX / StagePictureView.pictureSize.width,
-                                             y: card.midY / StagePictureView.pictureSize.height)
-            tilt.center = CGPoint(x: card.midX, y: card.midY)
-            view.insertSubview(tilt, at: 0)
-            tilt.addSubview(stage)
-            billboardTilt = tilt
-        } else {
-            view.insertSubview(stage, at: 0)
-        }
+        view.insertSubview(stage, at: 0)
         stage.bounds = CGRect(origin: .zero, size: StagePictureView.pictureSize)
         stage.center = CGPoint(x: stage.bounds.midX, y: stage.bounds.midY)
         pinnedStage = stage
@@ -1536,29 +1520,12 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
                                                  width: max(0, size.width - caps.left - caps.right) / size.width,
                                                  height: max(0, size.height - caps.top - caps.bottom) / size.height)
             holder.addSubview(shadow)
-            (billboardTilt ?? view).insertSubview(holder, belowSubview: stage)
+            view.insertSubview(holder, belowSubview: stage)
             billboardShadow = holder
-            if billboardOverlayBelowRows, let overlay = overlayHost?.view {
-                billboardTilt?.addSubview(overlay)
-            }
-            syncBillboardTilt()
         }
     }
     /// Home's card's focus shadow (`makePinnedStage`).
     private var billboardShadow: UIView?
-    private var billboardTilt: UIView?
-    private let billboardTiltEffect = FocusTilt()
-    private weak var focusedBillboardCell: FixedFocusPosterCell?
-
-    private func syncBillboardTilt() {
-        guard billboardCardFocus, let tilt = billboardTilt, let stage = pinnedStage else { return }
-        let active = cardFocus.lit && !cardFocus.held && !stage.fullScreen
-        billboardTiltEffect.setActive(active && focusedBillboardCell != nil,
-                                      on: focusedBillboardCell ?? view,
-                                      target: tilt,
-                                      sheen: stage.cardSheen,
-                                      style: .wide)
-    }
 
     /// The pinned picture at a depth: blurred and darker below the
     /// billboard (in the move's animation), and — once the rows are up — out,
@@ -1664,11 +1631,7 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
         // Over the rows (their names on the billboard stay under the text) —
         // or under them (see `billboardOverlayBelowRows`).
         if billboardOverlayBelowRows {
-            if let tilt = billboardTilt {
-                tilt.addSubview(host.view)
-            } else {
-                view.insertSubview(host.view, belowSubview: outer)
-            }
+            view.insertSubview(host.view, belowSubview: outer)
             host.view.isUserInteractionEnabled = false
         } else {
             view.addSubview(host.view)
@@ -1734,7 +1697,6 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
         guard held != cardFocus.held else { return }
         cardFocus.held = held
         cardFocus.pressed = false
-        syncBillboardTilt()
         UIView.animate(withDuration: FixedFocusMetrics.heldDuration, delay: 0,
                        options: [.curveEaseOut, .beginFromCurrentState]) {
             self.applyOverlayPosition()
@@ -1755,7 +1717,6 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
     private func setBillboardLit(_ lit: Bool, inScroll: Bool = false) {
         guard lit != cardFocus.lit, billboardCardFocus, pinnedStage?.cardFrame != nil else { return }
         cardFocus.lit = lit
-        syncBillboardTilt()
         // The scroll's move places it (`applyOverlayPosition`), grown or not.
         if inScroll { return }
         UIView.animate(springDuration: Motion.focusDuration, bounce: 0, initialSpringVelocity: 0, delay: 0,
