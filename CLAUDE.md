@@ -34,7 +34,8 @@ Server-facing values (`nuvio_tvos_preferences`, `syncSource: "nuvio"`) must not 
   changes (never a write, a UserDefaults set or a callback under it: the
   trailers' froze the app). A first-use cost (a framework UIKit loads
   lazily, Metal for SwiftUI's renderer) is paid under the launch curtain,
-  off the main thread (`LateLoads`; the rating marks drawn once per build,
+  off the main thread (`LateLoads`, VideoToolbox's decoders too: a
+  trailer's first frame held main 2.8 s on the TV; the rating marks drawn once per build,
   `FixedFocusBadges.prepareMarks`). A HANG in the Log names what's left.
 - No placeholders: things that belong together appear together.
 - No speed/length multipliers for tuning: change the real values.

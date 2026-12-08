@@ -1,3 +1,4 @@
+import VideoToolbox
 import AetherEngine
 import AVFoundation
 import MachO
@@ -770,8 +771,27 @@ enum LateLoads {
         DispatchQueue.global(qos: .utility).async {
             let start = CACurrentMediaTime()
             let loaded = warm.filter { dlopen($0, RTLD_LAZY | RTLD_GLOBAL) != nil }
+            // VideoToolbox's decoders, all loaded at its first use: a
+            // trailer's first frame held the main thread 2.8 s on the TV
+            // (UIKit waiting on the loader while they loaded).
+            _ = VTIsHardwareDecodeSupported(kCMVideoCodecType_H264)
+            var format: CMVideoFormatDescription?
+            CMVideoFormatDescriptionCreate(allocator: nil, codecType: kCMVideoCodecType_H264, width: 64, height: 64,
+                                           extensions: nil, formatDescriptionOut: &format)
+            var session: VTDecompressionSession?
+            if let format {
+                VTDecompressionSessionCreate(allocator: nil, formatDescription: format, decoderSpecification: nil,
+                                             imageBufferAttributes: nil, outputCallback: nil,
+                                             decompressionSessionOut: &session)
+            }
+            if let session { VTDecompressionSessionInvalidate(session) }
             let ms = Int((CACurrentMediaTime() - start) * 1000)
-            AppProbe.life("warmed \(loaded.count) of \(warm.count) libraries in \(ms) ms")
+            let decoders = (0..<_dyld_image_count()).filter { index in
+                guard let name = _dyld_get_image_name(index) else { return false }
+                let path = String(cString: name)
+                return path.hasSuffix(".videodecoder") || path.hasSuffix(".videocodec")
+            }.count
+            AppProbe.life("warmed \(loaded.count) of \(warm.count) libraries and \(decoders) video decoders in \(ms) ms")
         }
     }
 
