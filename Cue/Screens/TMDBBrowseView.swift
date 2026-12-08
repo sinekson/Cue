@@ -1322,9 +1322,14 @@ private struct DiscoverSentence: View {
     /// the header): its pills' tops where Home's billboard card's top is.
     static var top: CGFloat { StagePictureView.homeCard.minY - (line - 58) / 2 }
     static let line: CGFloat = 72
+    /// Above and below the recommendation pills: 32 pt above, 48 pt below
+    /// (7 pt below the 58 pt sentence pills + 15 + 10 pt above the 52 pt chips = 32 pt;
+    /// 10 pt below the chips + 26 + 12 pt `FolderGridController.firstLineGap` = 48 pt).
+    private static let pillsTop: CGFloat = 15
+    private static let pillsBottom: CGFloat = 26
     /// The top bar's room: the grid's frame starts under it.
     static let barRoom: CGFloat = 110
-    static let height: CGFloat = line * 3 + 24 + 40
+    static let height: CGFloat = line * 3 + pillsTop + pillsBottom
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -1333,9 +1338,7 @@ private struct DiscoverSentence: View {
                 HStack(spacing: 0) {
                     line(firstLine)
                     Spacer(minLength: 24)
-                    Text(count)
-                        .font(.system(size: 24))
-                        .foregroundStyle(CueInk.tertiary)
+                    statusView
                 }
                 line(secondLine)
             }
@@ -1389,7 +1392,7 @@ private struct DiscoverSentence: View {
                 .frame(height: Self.line)
             }
             .scrollClipDisabled()
-            .padding(.top, 24)
+            .padding(.top, Self.pillsTop)
             .focusSection()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -1431,20 +1434,51 @@ private struct DiscoverSentence: View {
         }
     }
 
-    private var count: String {
-        guard model.loadedOnce else { return " " }
-        if model.isLoading { return "Looking…" }
-        let base: String
-        if model.countIsExact {
-            base = "\(model.total.formatted(.number)) \(model.countLabel(for: model.total))"
-        } else if model.items.isEmpty {
-            base = model.hasMore ? "Filtered" : "0 \(model.countLabel)"
-        } else if model.hasMore {
-            base = "\(model.items.count.formatted(.number))+ \(model.countLabel)"
-        } else {
-            base = "\(model.items.count.formatted(.number)) \(model.countLabel(for: model.items.count))"
+    private struct Status: Equatable {
+        let number: String?
+        let label: String
+    }
+
+    @ViewBuilder
+    private var statusView: some View {
+        let status = status
+        HStack(alignment: .firstTextBaseline, spacing: 7) {
+            if let number = status.number {
+                Text(number)
+                    .font(.system(size: 28, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(CueInk.body)
+            }
+            Text(status.label)
+                .font(.system(size: 28, weight: .medium))
+                .foregroundStyle(CueInk.secondary)
         }
-        return model.isLoadingMore ? "\(base) · Loading…" : base
+        .lineLimit(1)
+        .fixedSize(horizontal: true, vertical: false)
+        .animation(Motion.fade, value: status)
+    }
+
+    private var status: Status {
+        guard model.loadedOnce, !model.isLoading else {
+            return Status(number: nil, label: "Looking…")
+        }
+        let number: String?
+        let baseLabel: String
+        if model.countIsExact {
+            number = model.total.formatted(.number)
+            baseLabel = model.countLabel(for: model.total)
+        } else if model.items.isEmpty {
+            number = model.hasMore ? nil : "0"
+            baseLabel = model.hasMore ? "Filtered" : model.countLabel
+        } else if model.hasMore {
+            number = "\(model.items.count.formatted(.number))+"
+            baseLabel = model.countLabel
+        } else {
+            number = model.items.count.formatted(.number)
+            baseLabel = model.countLabel(for: model.items.count)
+        }
+        let label = model.isLoadingMore ? "\(baseLabel) · Loading…" : baseLabel
+        return Status(number: number, label: label)
     }
 
     /// The word's choices in the menus' glass panel, under it; a pick
