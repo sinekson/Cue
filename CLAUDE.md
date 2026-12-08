@@ -1316,7 +1316,7 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   at the end of `TMDBBrowseView.swift`): finding by kind, not name. One
   sentence of words to change, "Show me [genre] [style] [movies] about
   [theme] / in [language] from [year] · [rating] · [order] · [watched]",
-  each word a flat pill (changed ones on the selected grey), Select its
+  each word a flat pill (changed ones on the selected grey; tvOS's own pill, Search's suggestions measured 2026-12-08: 64 pt tall (58 put a g or y near the edge), the two lines' pills 16 pt apart, side by side 20 pt, a word or dot 16 pt from a pill, 24 pt each side, focused about 13 % larger with a larger, softer shadow, a long word 10 pt a side at most: `SentenceWord`), Select its
   choices in the menus' glass panel under it (`HoldMenu.open`, `below`),
   one value per word; Year's list in pages (`MenuEntry.page`, Back a
   page up): Any Year, This Season and Next Season (relative, moving on
@@ -1346,7 +1346,7 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   kept per profile. Search stays its own tab. The sentence's first pills level
   with Home's billboard card's top; the count (when exact) at the first
   line's right, on the rows' edge. Under it one side-scrolling line
-  (Search's way; pills 24 pt apart, focused growing 8 pt a side at most:
+  (Search's way; pills 18 pt apart (24 read loose), focused growing 10 pt a side at most:
   6 % made long ones touch): Add to Home, then 15
   starting points in three runs, unmarked: five from your taste (your
   themes, your language with your genre, your genres well rated or

@@ -1781,6 +1781,17 @@ struct ActionFace: ViewModifier {
     var open = DetailActionButton.open
     var leave = DetailActionButton.out
     var leaveFade = DetailActionButton.outFade
+    /// The focus capsule's shadow: the buttons' unless given.
+    var focusShadow = FocusShadow.buttons
+
+    struct FocusShadow {
+        let opacity: Double
+        let radius: CGFloat
+        let y: CGFloat
+        static let buttons = FocusShadow(opacity: 0.35, radius: 12, y: 6)
+        /// Discover's words: larger and softer, as tvOS's own (Search's suggestions).
+        static let native = FocusShadow(opacity: 0.25, radius: 20, y: 12)
+    }
 
     /// A flat pill's edge (Search's): a faint light edge
     /// brighter along the top.
@@ -1805,7 +1816,7 @@ struct ActionFace: ViewModifier {
                             .opacity(pill ? 1 : 0)
                     }
                     Capsule().fill(DetailActionButton.focusFill)
-                        .shadow(color: .black.opacity(0.35), radius: 12, y: 6)
+                        .shadow(color: .black.opacity(focusShadow.opacity), radius: focusShadow.radius, y: focusShadow.y)
                         .opacity(lit ? 1 : 0)
                         .animation(lit ? open : leaveFade, value: lit)
                 }
@@ -1822,12 +1833,13 @@ struct FlatPillFocus: ViewModifier {
     let rest: Color
     var fill: Color = FlatControl.rest
     var scale: CGFloat = DetailActionButton.focusScale
+    var shadow = ActionFace.FocusShadow.buttons
 
     func body(content: Content) -> some View {
         content
             .modifier(ActionFace(lit: lit, rest: rest, flatFill: fill, restShadow: false,
                                  open: TopNavFocus.open, leave: TopNavFocus.leave,
-                                 leaveFade: TopNavFocus.leaveFade))
+                                 leaveFade: TopNavFocus.leaveFade, focusShadow: shadow))
             .scaleEffect(lit ? scale : 1)
             .animation(lit ? TopNavFocus.open : TopNavFocus.leave, value: lit)
     }

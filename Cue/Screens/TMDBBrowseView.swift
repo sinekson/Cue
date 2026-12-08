@@ -1320,16 +1320,23 @@ private struct DiscoverSentence: View {
 
     /// From the screen's top to the first line (the grid's room above
     /// the header): its pills' tops where Home's billboard card's top is.
-    static var top: CGFloat { StagePictureView.homeCard.minY - (line - 58) / 2 }
+    static var top: CGFloat { StagePictureView.homeCard.minY - (sentenceLine - pill) / 2 }
+    /// The starting points' line.
     static let line: CGFloat = 72
+    /// Each of the sentence's two lines: its pills 16 pt apart (in 72 pt
+    /// lines the 64 pt pills were 8 apart, about 4 with one grown).
+    static let sentenceLine: CGFloat = 80
+    /// A word's pill: tvOS's own (Search's suggestions, measured): the
+    /// descenders as far from its edge as there (58 put a g or y close to it).
+    static let pill: CGFloat = 64
     /// Above and below the recommendation pills: 32 pt above, 48 pt below
-    /// (7 pt below the 58 pt sentence pills + 15 + 10 pt above the 52 pt chips = 32 pt;
+    /// (8 pt below the 64 pt sentence pills + 14 + 10 pt above the 52 pt chips = 32 pt;
     /// 10 pt below the chips + 26 + 12 pt `FolderGridController.firstLineGap` = 48 pt).
-    private static let pillsTop: CGFloat = 15
+    private static let pillsTop: CGFloat = 14
     private static let pillsBottom: CGFloat = 26
     /// The top bar's room: the grid's frame starts under it.
     static let barRoom: CGFloat = 110
-    static let height: CGFloat = line * 3 + pillsTop + pillsBottom
+    static let height: CGFloat = sentenceLine * 2 + line + pillsTop + pillsBottom
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -1534,9 +1541,34 @@ private struct DiscoverSentence: View {
 
     enum Part: Hashable { case word(String), slot(DiscoverModel.Slot), name(String) }
 
+    /// Between two pills: room for one grown (10 pt a side at most) to
+    /// stay clear of the other. Between a pill and a word or a dot a little
+    /// less; between plain words, a space's worth.
+    private static let pillGap: CGFloat = 20
+    private static let wordGap: CGFloat = 16
+    private static let plainGap: CGFloat = 12
+
+    private static func gap(before part: Part, in parts: [Part]) -> CGFloat {
+        guard let index = parts.firstIndex(of: part), index > 0 else { return 0 }
+        switch (parts[index - 1], part) {
+        case (.slot, .slot): return pillGap
+        case (.slot, _), (_, .slot): return wordGap
+        default: return plainGap
+        }
+    }
+
     private func line(_ parts: [Part]) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 0) {
             ForEach(parts, id: \.self) { part in
+                linePart(part).padding(.leading, Self.gap(before: part, in: parts))
+            }
+        }
+        .frame(height: Self.sentenceLine)
+        .focusSection()
+    }
+
+    @ViewBuilder
+    private func linePart(_ part: Part) -> some View {
                 switch part {
                 case let .word(text):
                     Text(text)
@@ -1550,7 +1582,7 @@ private struct DiscoverSentence: View {
                         .minimumScaleFactor(0.7)
                 case let .slot(slot):
                     let word = TiltPillButton(
-                        pressLift: DetailActionButton.focusScale,
+                        pressLift: SentenceWord.focusScale(model.option(slot).word, set: model.isSet(slot)),
                         action: { open(slot) },
                         onAnchor: { anchors.views[slot.rawValue] = $0 }
                     ) { focused in
@@ -1558,27 +1590,42 @@ private struct DiscoverSentence: View {
                     }
                     if slot == .genre { word.focused($onFirst) } else { word }
                 }
-            }
-        }
-        .frame(height: Self.line)
-        .focusSection()
     }
 }
 
+/// A word of the sentence, tvOS's own pill (Search's suggestions, measured):
+/// 24 pt each side, focused grown about 13 % with a larger, softer shadow;
+/// a long word grows 10 pt a side at most, so it never reaches its
+/// neighbour 12 pt away (the line's chips' rule).
 private struct SentenceWord: View {
     let text: String
     let set: Bool
     let focused: Bool
 
+    private static let padding: CGFloat = 24
+    private static let grow: CGFloat = 10
+    private static let maxScale: CGFloat = 1.13
+
+    private static func font(set: Bool) -> UIFont {
+        .systemFont(ofSize: 34, weight: set ? .semibold : .regular)
+    }
+
+    static func focusScale(_ text: String, set: Bool) -> CGFloat {
+        let width = (text as NSString).size(withAttributes: [.font: font(set: set)]).width + padding * 2
+        return min(maxScale, 1 + 2 * grow / width)
+    }
+
     var body: some View {
         Text(text)
             .font(.system(size: 34, weight: set ? .semibold : .regular))
             .lineLimit(1)
-            .padding(.horizontal, 20)
-            .frame(height: 58)
+            .padding(.horizontal, Self.padding)
+            .frame(height: DiscoverSentence.pill)
             .modifier(FlatPillFocus(lit: focused,
                                     rest: set ? CueInk.primary : CueInk.tertiary,
-                                    fill: set ? FlatControl.selected : FlatControl.rest))
+                                    fill: set ? FlatControl.selected : FlatControl.rest,
+                                    scale: Self.focusScale(text, set: set),
+                                    shadow: .native))
     }
 }
 
@@ -1603,8 +1650,9 @@ private struct LineChip: View {
     /// The words' room at most: about half the screen.
     private static let room: CGFloat = 760
     /// Between pills; focused, one grows at most `grow` each side (6 % of
-    /// a long one ate the gap and touched its neighbours).
-    static let gap: CGFloat = 24
+    /// a long one ate the gap and touched its neighbours), leaving 8 pt
+    /// (24 apart read loose).
+    static let gap: CGFloat = 18
     private static let grow: CGFloat = 10
 
     static func focusScale(name: String, checked: Bool = false, icon: String? = nil) -> CGFloat {
