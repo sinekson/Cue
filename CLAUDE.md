@@ -1394,7 +1394,10 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   place, focus staying on the words, the titles taking over in one fade
   and swelling once, as Search's; the old titles left under a changed
   sentence read as nothing happening), starting points (presets) and the count beside them (TMDB's total as "About 1,200 movies": Cue drops a few itself; all loaded, the real number). TMDB's
-  discover behind it; anime = Animation + Japanese; genres are Cue's
+  discover behind it; anime = Animation + Japanese, with a genre word
+  AniList's genres decide, as on the chips (TMDB asked without it, Cue
+  keeping those with it, `animeGenre`; the count then what's loaded; a
+  genre AniList lacks, Crime, War…, TMDB's); genres are Cue's
   (`Genres`, below); movies & shows
   mixed one of each in turn. Rating by IMDb's own file and the badges'
   rules (Cue drops, so then the count is what's loaded, "60+"); order "best

@@ -726,7 +726,17 @@ final class DiscoverModel: ObservableObject, PreparedPage {
     /// TMDB's total is near the count while Cue drops only the odd title
     /// itself (no IMDb id, no poster): shown as "about".
     var totalHolds: Bool {
-        pick(.rating) == "any" && pick(.watched) != "hidden" && option(.era).quarter == nil
+        pick(.rating) == "any" && pick(.watched) != "hidden" && option(.era).quarter == nil && animeGenre == nil
+    }
+
+    /// Anime with a genre word: AniList's genres decide, as on their chips
+    /// (`AnimeGenres`), not TMDB's query: TMDB is asked for the anime and
+    /// the other words, Cue keeps those with the genre (`withGenre`). A
+    /// genre AniList doesn't have (Crime, War…) is asked of TMDB still.
+    var animeGenre: Int? {
+        guard pick(.style) == "anime", let genre = Genres.genre(named: pick(.genre)),
+              Genres.aniList.values.contains(genre.id) else { return nil }
+        return genre.id
     }
 
     /// The next titles from `start`: TMDB's pages until a screenful is
@@ -744,7 +754,8 @@ final class DiscoverModel: ObservableObject, PreparedPage {
         let rating = pick(.rating)
         let hideSeen = pick(.watched) == "hidden"
         let quarter = option(.era).quarter?()
-        let pages = quarter == nil ? 5 : 10
+        let genre = animeGenre
+        let pages = quarter == nil && genre == nil ? 5 : 10
         var items: [MetaItem] = []
         var known = Set<String>()
         var total = 0
@@ -777,6 +788,10 @@ final class DiscoverModel: ObservableObject, PreparedPage {
                 batch = await Self.begun(batch, in: quarter)
                 guard !Task.isCancelled else { return (TMDBService.BrowsePage(items: [], total: 0, hasMore: false), start) }
             }
+            if let genre, !batch.isEmpty {
+                batch = await Self.withGenre(batch, genre)
+                guard !Task.isCancelled else { return (TMDBService.BrowsePage(items: [], total: 0, hasMore: false), start) }
+            }
             items = batch
         }
         while more, !Task.isCancelled, page < start + pages, page - start < least || items.count < 18 {
@@ -788,6 +803,10 @@ final class DiscoverModel: ObservableObject, PreparedPage {
             }
             if let quarter {
                 kept = await Self.begun(kept, in: quarter)
+                guard !Task.isCancelled else { return (TMDBService.BrowsePage(items: [], total: 0, hasMore: false), start) }
+            }
+            if let genre, !kept.isEmpty {
+                kept = await Self.withGenre(kept, genre)
                 guard !Task.isCancelled else { return (TMDBService.BrowsePage(items: [], total: 0, hasMore: false), start) }
             }
             for item in kept where known.insert(item.id).inserted { items.append(item) }
@@ -831,6 +850,14 @@ final class DiscoverModel: ObservableObject, PreparedPage {
                 return anime.contains(imdb: item.id, tmdb: found.tmdbID, name: item.name)
             }
             return await TMDBService.seasonPremieres(tmdbID: found.tmdbID).contains { $0 >= first && $0 <= last }
+        }
+        return zip(items, keep).filter(\.1).map(\.0)
+    }
+
+    /// The titles whose genres (Cue's: an anime's AniList's) hold `genre`.
+    private static func withGenre(_ items: [MetaItem], _ genre: Int) async -> [MetaItem] {
+        let keep = await boundedConcurrentMap(items, limit: 8) { item -> Bool in
+            await TMDBService.cueTraits(imdbID: item.id, type: item.type)?.traits.genres.contains(genre) ?? false
         }
         return zip(items, keep).filter(\.1).map(\.0)
     }
@@ -884,7 +911,9 @@ final class DiscoverModel: ObservableObject, PreparedPage {
     private func fetch(page: Int, isMovie: Bool) async -> TMDBService.BrowsePage {
         var query: [String: String] = [:]
         // Order first: a rating's vote floor may raise its own.
+        let skipGenre = animeGenre != nil
         for slot in [Slot.order] + Slot.allCases.filter({ $0 != .order }) {
+            if slot == .genre, skipGenre { continue }
             guard option(slot).apply(&query, isMovie) else {
                 return TMDBService.BrowsePage(items: [], total: 0, hasMore: false)
             }
