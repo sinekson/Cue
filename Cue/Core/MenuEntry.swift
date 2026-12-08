@@ -735,6 +735,10 @@ final class MenuPanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
     private let list: UICollectionView = {
         let layout = UICollectionViewFlowLayout()
         layout.minimumLineSpacing = 0
+        // The sides' margin inside the list too, as the top's and foot's: a
+        // focused row tilted left or right reaches past its edges, which
+        // the list's (and the fade's) edge would cut.
+        layout.sectionInset = UIEdgeInsets(top: 0, left: MenuPanel.inset, bottom: 0, right: MenuPanel.inset)
         return UICollectionView(frame: .zero, collectionViewLayout: layout)
     }()
     private let heading = UILabel()
@@ -805,8 +809,8 @@ final class MenuPanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
         // The margins are the list's own insets, not outside it: a focused
         // row grows and casts a shadow, which the list's edge would cut.
         let top = heading.text == nil ? Self.inset : Self.headingClearance
-        fader.frame = bounds.inset(by: UIEdgeInsets(top: Self.inset + headingRoom - top, left: Self.inset,
-                                                    bottom: 0, right: Self.inset))
+        fader.frame = bounds.inset(by: UIEdgeInsets(top: Self.inset + headingRoom - top, left: 0,
+                                                    bottom: 0, right: 0))
         list.frame = fader.bounds
         list.contentInset = UIEdgeInsets(top: top, left: 0, bottom: Self.inset, right: 0)
         updateFade()
