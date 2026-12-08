@@ -656,6 +656,7 @@ final class DiscoverModel: ObservableObject, PreparedPage {
             hasMore = cached.hasMore
             isLoading = false
             loadedOnce = true
+            if !forRow, hasMore { Task { await fetchNextChunk() } }
             return
         }
         isLoading = true
@@ -678,11 +679,13 @@ final class DiscoverModel: ObservableObject, PreparedPage {
         hasMore = result.hasMore
         isLoading = false
         loadedOnce = true
+        // The next batch at once: ready before the grid's end is near.
+        if !forRow, hasMore { Task { await fetchNextChunk() } }
     }
 
     func loadMore(after item: MetaItem) async {
         guard let index = items.firstIndex(where: { $0.id == item.id }),
-              index >= items.count - 10 else { return }
+              index >= items.count - 36 else { return }
         await fetchNextChunk()
     }
 
@@ -743,73 +746,58 @@ final class DiscoverModel: ObservableObject, PreparedPage {
     }
 
     /// The next titles from `start`: TMDB's pages until a screenful is
-    /// kept (IMDb's ratings, watched titles and a season's long runners are
-    /// Cue's to drop), at most five (a season's ten: it drops many);
-    /// "best for you" and "top rated" reorder three pages at a time,
-    /// fetched concurrently on the initial burst.
+    /// kept (IMDb's ratings, watched titles, a season's long runners and an
+    /// anime genre are Cue's to drop), at most five (a season's or an anime
+    /// genre's ten: they drop many). Three pages at a time where most are
+    /// dropped or the titles are reordered (best for you, top rated: three
+    /// at least): one after another, each waited out the last's round trips.
     private func chunk(from start: Int) async -> (page: TMDBService.BrowsePage, next: Int) {
+        let none = (TMDBService.BrowsePage(items: [], total: 0, hasMore: false), start)
         await IMDbRatings.ready()
-        guard !Task.isCancelled else { return (TMDBService.BrowsePage(items: [], total: 0, hasMore: false), start) }
+        guard !Task.isCancelled else { return none }
         let model = pick(.order) == "foryou" ? await CueRows.tasteModel() : nil
-        guard !Task.isCancelled else { return (TMDBService.BrowsePage(items: [], total: 0, hasMore: false), start) }
+        guard !Task.isCancelled else { return none }
         let quarter = option(.era).quarter?()
         let genre = animeGenre
-        // Three pages at a time where they're reordered (best for you, top
-        // rated) or most are dropped (an anime genre).
-        let least = model != nil || pick(.order) == "top" || genre != nil ? 3 : 1
+        let reordered = model != nil || pick(.order) == "top"
+        let step = reordered || genre != nil || quarter != nil ? 3 : 1
         let rating = pick(.rating)
         let hideSeen = pick(.watched) == "hidden"
-        let pages = quarter == nil && genre == nil ? 5 : 10
+        let end = start + (quarter == nil && genre == nil ? 5 : 10)
         var items: [MetaItem] = []
         var known = Set<String>()
         var total = 0
         var more = true
         var page = start
-        if least > 1 {
+        while more, page < end, page == start || items.count < 18 {
+            let batch = page ..< min(page + step, end)
             let results = await withTaskGroup(of: (Int, TMDBService.BrowsePage).self) { group in
-                for p in start ..< (start + least) {
-                    group.addTask { await (p, self.fetch(page: p)) }
-                }
+                for p in batch { group.addTask { await (p, self.fetch(page: p)) } }
                 var all: [Int: TMDBService.BrowsePage] = [:]
                 for await (p, result) in group { all[p] = result }
                 return all
             }
-            guard !Task.isCancelled else { return (TMDBService.BrowsePage(items: [], total: 0, hasMore: false), start) }
-            var batch: [MetaItem] = []
-            for p in start ..< (start + least) {
+            guard !Task.isCancelled else { return none }
+            var kept: [MetaItem] = []
+            for p in batch {
                 guard let result = results[p] else { continue }
                 if p == start { total = result.total }
                 for item in result.items where
                     !known.contains(item.id) && Self.passes(item, rating: rating) && !(hideSeen && hideWatched(item)) {
                     known.insert(item.id)
-                    batch.append(item)
+                    kept.append(item)
                 }
                 more = result.hasMore
                 page = p + 1
                 if !more { break }
             }
-            if let quarter, !batch.isEmpty {
-                batch = await Self.begun(batch, in: quarter)
-                guard !Task.isCancelled else { return (TMDBService.BrowsePage(items: [], total: 0, hasMore: false), start) }
-            }
-            items = batch
-        }
-        while more, !Task.isCancelled, page < start + pages, page - start < least || items.count < 18 {
-            let result = await fetch(page: page)
-            guard !Task.isCancelled else { return (TMDBService.BrowsePage(items: [], total: 0, hasMore: false), start) }
-            if page == start { total = result.total }
-            var kept = result.items.filter {
-                !known.contains($0.id) && Self.passes($0, rating: rating) && !(hideSeen && hideWatched($0))
-            }
-            if let quarter {
+            if let quarter, !kept.isEmpty {
                 kept = await Self.begun(kept, in: quarter)
-                guard !Task.isCancelled else { return (TMDBService.BrowsePage(items: [], total: 0, hasMore: false), start) }
+                guard !Task.isCancelled else { return none }
             }
-            for item in kept where known.insert(item.id).inserted { items.append(item) }
-            more = result.hasMore
-            page += 1
+            items += kept
         }
-        guard !Task.isCancelled else { return (TMDBService.BrowsePage(items: [], total: 0, hasMore: false), start) }
+        guard !Task.isCancelled else { return none }
         if let model { items = await Self.rank(items, by: model) }
         if pick(.order) == "top" { items = Self.byIMDb(items) }
         return (TMDBService.BrowsePage(items: items, total: total, hasMore: more), page)
@@ -2369,7 +2357,7 @@ enum AnimeFranchise {
         pending.formUnion(missing)
         if flush == nil {
             flush = Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(400))
+                try? await Task.sleep(for: .milliseconds(120))
                 await send()
             }
         }
