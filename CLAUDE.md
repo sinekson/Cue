@@ -583,7 +583,7 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   under the facts as the billboard's (the name where there's none; its
   description was before), badges (the reason as Top Picks') top left, rating top right,
   logo and facts at its foot, its trailer after the rest; your best
-  match of the day (Top Picks' first), the same all day, not again
+  match of the day clearing its bar (Bangers, below), the same all day, not again
   within a week (`spotlightRest`, `Saved.spotlights`), on Home nowhere
   else that day (not Top Picks, no row, not the billboard); films and
   shows. The best-ten grids (`gridsMade`): Top 10's grid,
@@ -784,13 +784,31 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   peeking above it the same gap away (~265 pt; Details' card above the
   episodes less, their season buttons and map above the cards). Row names 34 pt
   semibold, a little low in their line, near their cards.
+- **Bangers** (decided 2026-12-08: the billboard, Top Picks and Today's
+  Pick showed weak titles; taste alone carried them): a title clears a
+  bar on IMDb's weighted rating (`CueRows.weighted`, the grids' and Top
+  250's: 25,000 votes' worth of 7.0) before taste counts: 7.2
+  (`pickBar`); Today's Pick 7.6 and 20,000 votes (`todayGrade`); a title
+  too new for IMDb (under 2,000 votes there, this year or last) on TMDB's
+  7.3 over 200 votes. No lean to recent titles (The Godfather is a pick
+  as much as this year's). Ordered by fit × goodness (`bangerScore`:
+  neither carries a title alone). Top Picks: the bar stepped down 0.2 to
+  6.6 where it leaves the row short, then the rest after, so it fills.
+  Today's Pick: the best of them clearing its own bar, else Top Picks'
+  first. Each pick to the Log ("picks": its slot, IMDb's rating, votes,
+  the weighted one).
 - **Billboard's picks** (`BillboardPicks.make`, 2026-12-04: the same
-  titles stood for weeks): new episodes and seasons of your shows first,
-  then Because You Watched and Trending taking turns, the rows'
-  highlights filling in. Because You Watched: your latest title and two
-  more of the last eight by the day, from each TMDB's first ten, two by
-  the rows' taste and the day's chance (65 / 35; TMDB's order before the
-  rows' taste is made); Trending: TMDB's first twenty in the day's order.
+  titles stood for weeks; the mix 2026-12-08): new episodes and seasons
+  of your shows first (no bar: yours to follow), then a fixed turn: for
+  you, talked about, for you, acclaimed (a kind run dry: the next), the
+  rows' highlights clearing the bar filling in. For you: Because You
+  Watched and your best matches (Top Picks' rule over the taste's pool,
+  `CueRows.latestPool`) in turn. Because You Watched: your latest title
+  and two more of the last eight by the day, from each TMDB's first
+  twenty clearing the bar, two by `bangerScore` and a little of the day's
+  chance. Talked about: TMDB's trending twenty clearing the bar, in the
+  day's order. Acclaimed: IMDb 8+ on 50,000 votes from the pool, nearest
+  your taste.
   A title on the first five pages rests 4 days after (news never). Passes
   as the rows' (rotation only, the same record): 1.5 s on a page you
   moved to, not opened, moves it back a little; its own paging isn't

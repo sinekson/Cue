@@ -172,11 +172,12 @@ enum BillboardPicks {
     static let newCap = 4
     static let becauseCap = 4
     /// "Because you watched": the latest title and two more of the last
-    /// eight, the day choosing; each seed's TMDB's first ten, two of them
-    /// by your taste and the day's chance (the rows' 65 / 35).
+    /// eight, the day choosing; of each seed's TMDB's first twenty, those
+    /// clearing the bar (`CueRows.pickBar`), two of them by taste and
+    /// goodness (`bangerScore`) and a little of the day's chance.
     static let seedCount = 8
     static let seedsUsed = 3
-    static let recommendationsRead = 10
+    static let recommendationsRead = 20
     /// Trending: the day draws from TMDB's first twenty.
     static let trendingRead = 20
     /// A title on the billboard's first pages rests this many days after;
@@ -230,6 +231,8 @@ enum BillboardPicks {
         let notForMe = Set(TitleRatings.shared.snapshot().filter { $0.value.rating == .notForMe }.keys)
         let today = CueRows.dayKey(Date())
         let fingerprint = [
+            // The picks' rules (2: the bar and the mix, 2026-12-08).
+            "2",
             tmdb ? "1" : "0",
             history.following.prefix(followCap).map(\.id).joined(separator: ","),
             history.recent.map(\.id).joined(separator: ","),
@@ -264,16 +267,38 @@ enum BillboardPicks {
             ? becausePicks(history, model: model, passes: passes, day: today, resting: resting.union(notForMe)) : []
         async let trendingItems: [BillboardPick] = tmdb
             ? trendingPicks(seen: history.seen, passes: passes, day: today) : []
+        let pool = tmdb ? await MainActor.run { CueRows.latestPool } : []
+        let excluded = history.seen.union(resting).union(notForMe)
         let (newPicks, because, trending) = await (newItems, becauseItems, trendingItems)
+        let (forYou, acclaimed) = poolPicks(pool, model: model, seen: excluded, passes: passes, day: today)
 
+        // THE MIX (decided 2026-12-08): your shows' news first (theirs to
+        // follow: no bar), then for you (Because You Watched and your best
+        // matches in turn), everyone's talking about (trending), for you,
+        // acclaimed, …: some always fit you, all clear the bar.
         let news = Set(newPicks.map(\.id))
-        for pick in newPicks { add(pick, rests: false) }
-        // Alternating, so paging through varies.
-        for index in 0..<max(because.count, trending.count) {
-            if index < because.count { add(because[index]) }
-            if index < trending.count { add(trending[index]) }
+        var slots: [String: String] = [:]
+        func add(_ pick: BillboardPick, slot: String, rests: Bool = true) {
+            let before = picks.count
+            add(pick, rests: rests)
+            if picks.count > before { slots[pick.id] = slot }
         }
-        for pick in fallback { add(pick) }
+        for pick in newPicks { add(pick, slot: "news", rests: false) }
+        var queues: [String: [BillboardPick]] = [
+            "for you": interleave(because, forYou), "talked about": trending, "acclaimed": acclaimed,
+        ]
+        let pattern = ["for you", "talked about", "for you", "acclaimed"]
+        var turn = 0
+        while queues.values.contains(where: { !$0.isEmpty }), picks.count < count + 4 {
+            // Its own kind, else the next that has any.
+            let order = (0..<pattern.count).map { pattern[(turn + $0) % pattern.count] }
+            turn += 1
+            guard let slot = order.first(where: { !(queues[$0] ?? []).isEmpty }) else { break }
+            add(queues[slot]!.removeFirst(), slot: slot)
+        }
+        // Home's rows' highlights fill in, only those clearing the bar
+        // (all of them without TMDB: no bar to read).
+        for pick in fallback where !tmdb || CueRows.clears(pick.id) { add(pick, slot: "rows") }
 
         let capped = Array(picks.prefix(count + 4))
         async let chosenPictures = fetchTMDBPictures(capped)
@@ -290,6 +315,10 @@ enum BillboardPicks {
                                                 imdbRating: item.imdbRating, runtime: item.runtime, genres: item.genres,
                                                 cast: item.cast, videos: item.videos),
                                  reason: pick.reason)
+        }
+        for (index, pick) in result.prefix(count).enumerated() {
+            PlayerProbe.event("picks", "billboard \(index + 1) [\(slots[pick.id] ?? "?")] \(pick.item.name) — "
+                              + CueRows.describe(pick.id))
         }
         savePicks(result, day: today, fingerprint: fingerprint)
         // The first pages rest from tomorrow (the tabs and Today's Pick
@@ -346,34 +375,37 @@ enum BillboardPicks {
                     guard let name = await displayName(of: seed) else { return (index, []) }
                     let recommended = await TMDBService.recommendations(imdbID: seed.id, type: seed.type,
                                                                         limit: recommendationsRead)
-                    let candidates = recommended.filter {
+                    let unseen = recommended.filter {
                         !seen.contains($0.id) && !resting.contains($0.id) && $0.background != nil
                     }
-                    // Fit by the rows' taste (TMDB's traits, 30 days on
-                    // disk), against the best here; TMDB's order without one.
+                    // Their traits (TMDB's, 30 days on disk): the bar reads a
+                    // new title's TMDB score, the taste its fit.
+                    let found = await withTaskGroup(of: (String, CueRows.Title?).self) { traits in
+                        for item in unseen {
+                            traits.addTask {
+                                guard let found = await TMDBService.cueTraits(imdbID: item.id, type: item.type)
+                                else { return (item.id, nil) }
+                                return (item.id, CueRows.Title(item: item, tmdbID: found.tmdbID,
+                                                               isMovie: found.isMovie, traits: found.traits))
+                            }
+                        }
+                        var all: [String: CueRows.Title] = [:]
+                        for await (id, title) in traits { all[id] = title }
+                        return all
+                    }
+                    let candidates = unseen.filter { CueRows.clears($0.id, traits: found[$0.id]?.traits) }
                     var fits: [String: Double] = [:]
                     if let model {
-                        fits = await withTaskGroup(of: (String, Double).self) { traits in
-                            for item in candidates {
-                                traits.addTask {
-                                    guard let found = await TMDBService.cueTraits(imdbID: item.id, type: item.type)
-                                    else { return (item.id, 0) }
-                                    let title = CueRows.Title(item: item, tmdbID: found.tmdbID,
-                                                              isMovie: found.isMovie, traits: found.traits)
-                                    return (item.id, model.affinity(title))
-                                }
-                            }
-                            var all: [String: Double] = [:]
-                            for await (id, fit) in traits { all[id] = fit }
-                            return all
-                        }
+                        for (id, title) in found { fits[id] = model.affinity(title) }
                     }
                     let best = max(fits.values.max() ?? 0, 0.0001)
                     func score(_ index: Int, _ item: MetaItem) -> Double {
+                        // TMDB's order without a taste.
                         let fit = model == nil
                             ? 1 - Double(index) / Double(max(candidates.count, 1))
                             : (fits[item.id] ?? 0) / best
-                        return 0.65 * fit + 0.35 * CueRows.jitter(day, "billboard.because", item.id)
+                        return CueRows.bangerScore(fit: fit, item.id, traits: found[item.id]?.traits)
+                            + 0.1 * CueRows.jitter(day, "billboard.because", item.id)
                             - passes.rotation(item.id)
                     }
                     let items = candidates.enumerated()
@@ -396,11 +428,20 @@ enum BillboardPicks {
         return out
     }
 
-    /// TMDB's first twenty, in the day's order: the higher a little more
-    /// often first.
+    /// TMDB's first twenty that clear the bar, in the day's order: the
+    /// higher a little more often first.
     private static func trendingPicks(seen: Set<String>, passes: CueRows.Passes, day: String) async -> [BillboardPick] {
-        let ranked = await TMDBService.trending(limit: trendingRead).enumerated().compactMap { index, item in
-            seen.contains(item.id) ? nil
+        let trending = await TMDBService.trending(limit: trendingRead)
+        let traits = await withTaskGroup(of: (String, CueRows.Traits?).self) { group in
+            for item in trending where !seen.contains(item.id) {
+                group.addTask { (item.id, await TMDBService.cueTraits(imdbID: item.id, type: item.type)?.traits) }
+            }
+            var all: [String: CueRows.Traits] = [:]
+            for await (id, found) in group { all[id] = found }
+            return all
+        }
+        let ranked = trending.enumerated().compactMap { index, item in
+            seen.contains(item.id) || !CueRows.clears(item.id, traits: traits[item.id]) ? nil
                 : (index, BillboardPick(item: item, reason: .trending(rank: index + 1)))
         }
         func score(_ entry: (Int, BillboardPick)) -> Double {
@@ -408,6 +449,38 @@ enum BillboardPicks {
                 - passes.rotation(entry.1.id)
         }
         return ranked.sorted { score($0) > score($1) }.map(\.1)
+    }
+
+    /// From the titles the taste was read against (`CueRows.latestPool`):
+    /// your best matches (Top Picks' rule) and the acclaimed nearest you.
+    private static func poolPicks(_ pool: [CueRows.Title], model: CueRows.Model?, seen: Set<String>,
+                                  passes: CueRows.Passes, day: String)
+        -> (forYou: [BillboardPick], acclaimed: [BillboardPick]) {
+        guard let model, !pool.isEmpty else { return ([], []) }
+        let picks = CueRows.topPicks(pool, model: model, seen: seen, passes: passes, day: day)
+            .filter { CueRows.clears($0.item.id, traits: $0.traits) }
+            .map { BillboardPick(item: $0.item, reason: .row(title: "Top Picks for You")) }
+        let taken = Set(picks.map(\.id))
+        var unique = Set<String>()
+        let top = max(pool.map(model.affinity).max() ?? 0, 0.0001)
+        let acclaimed = pool
+            .filter { !seen.contains($0.item.id) && !taken.contains($0.item.id)
+                && CueRows.isAcclaimed($0.item.id) && unique.insert($0.item.id).inserted }
+            .map { ($0, CueRows.bangerScore(fit: model.affinity($0) / top, $0.item.id)
+                    + 0.2 * CueRows.jitter(day, "billboard.acclaimed", $0.item.id) - passes.rotation($0.item.id)) }
+            .sorted { $0.1 > $1.1 }
+            .map { BillboardPick(item: $0.0.item, reason: .card(CardBadge(kind: .acclaimed, text: "Acclaimed"))) }
+        return (picks, acclaimed)
+    }
+
+    /// One of each in turn.
+    private static func interleave(_ a: [BillboardPick], _ b: [BillboardPick]) -> [BillboardPick] {
+        var out: [BillboardPick] = []
+        for index in 0..<max(a.count, b.count) {
+            if index < a.count { out.append(a[index]) }
+            if index < b.count { out.append(b[index]) }
+        }
+        return out
     }
 
     /// Cue's own rows: each pick's logo TMDB's, as the rows' (MetaHub's
@@ -625,7 +698,7 @@ enum CueRows {
     }
 
     /// Raised when a change to how rows are made should show at once.
-    static let version = 34
+    static let version = 35
     /// Today's Pick (the full-width card) doesn't show a title again for
     /// this long.
     static let spotlightRest: TimeInterval = 7 * 24 * 60 * 60
@@ -1039,6 +1112,10 @@ enum CueRows {
     /// by the last rows build, else once on asking (`modelSource`, set by
     /// Home with what it builds the rows from).
     @MainActor static var latestModel: Model?
+    /// The titles the taste was read against (today's popular, trending
+    /// and top rated; the rows build's whole pool once it's made): the
+    /// billboard's picks for you come from it.
+    @MainActor static var latestPool: [Title] = []
     @MainActor static var modelSource: (@MainActor () async -> Model)?
 
     @MainActor static func tasteModel() async -> Model? {
@@ -1057,7 +1134,9 @@ enum CueRows {
         async let knownTask = known(watches, ratings: ratings, dropped: dropped, now: Date())
         async let fixedTask = fixed(region: region)
         await IMDbRatings.ready()
-        return Model(taste: taste(await knownTask), pool: await fixedTask.pool)
+        let pool = await fixedTask.pool
+        await MainActor.run { if latestPool.isEmpty { latestPool = pool } }
+        return Model(taste: taste(await knownTask), pool: pool)
     }
 
     /// IMDb's rating (`IMDbRatings`), steadied by its votes (few lean to
@@ -1078,6 +1157,69 @@ enum CueRows {
     static func isAcclaimed(_ imdbID: String?) -> Bool {
         guard let rating = IMDbRatings.rating(imdbID) else { return false }
         return rating.value >= 8 && rating.votes >= 50_000
+    }
+
+    // MARK: Bangers
+
+    /// The billboard, Top Picks and Today's Pick are for titles that are
+    /// really good (decided 2026-12-08: taste alone let weak ones through;
+    /// no lean to new titles: The Godfather is a pick as much as this
+    /// year's): a title clears a bar on IMDb's weighted rating (the grids'
+    /// and IMDb's Top 250's, `weighted`) before taste orders them.
+    static let pickBar = 7.2
+    /// Today's Pick, one a day: higher, and known by many.
+    static let todayBar = 7.6
+    static let todayVotes = 20_000
+    /// Too new for IMDb (under `newVotes` there, from this year or last):
+    /// TMDB's score stands in, 7.3 on 200 votes clearing `pickBar`.
+    static let newVotes = 2_000
+    static let newScore = 7.3
+    static let newScoreVotes = 200
+
+    /// IMDb's weighted rating: its own, pulled to `gridMean` by
+    /// `gridWeight` votes' worth.
+    static func weighted(_ value: Double, votes: Int) -> Double {
+        (Double(votes) * value + gridWeight * gridMean) / (Double(votes) + gridWeight)
+    }
+
+    /// Where a title stands against the bars: IMDb's weighted rating; a
+    /// new title TMDB's word clearing `pickBar` just; nil: not known.
+    static func standing(_ imdbID: String?, traits: Traits? = nil) -> Double? {
+        let imdb = IMDbRatings.rating(imdbID ?? traits?.imdbID)
+        if let imdb, imdb.votes >= newVotes { return weighted(imdb.value, votes: imdb.votes) }
+        if let traits, (traits.year ?? 0) >= Calendar.current.component(.year, from: Date()) - 1,
+           traits.votes >= newScoreVotes, traits.rating >= newScore { return pickBar }
+        return imdb.map { weighted($0.value, votes: $0.votes) }
+    }
+
+    static func clears(_ imdbID: String?, traits: Traits? = nil, bar: Double = pickBar) -> Bool {
+        (standing(imdbID, traits: traits) ?? 0) >= bar
+    }
+
+    /// Fit for Today's Pick: `todayBar` and `todayVotes`.
+    static func todayGrade(_ imdbID: String?) -> Bool {
+        guard let imdb = IMDbRatings.rating(imdbID) else { return false }
+        return imdb.votes >= todayVotes && weighted(imdb.value, votes: imdb.votes) >= todayBar
+    }
+
+    /// How good, 0…1: the bar about 0.2, 8.0 about 0.55, The Godfather 1.
+    static func goodness(_ imdbID: String?, traits: Traits? = nil) -> Double {
+        min(max(((standing(imdbID, traits: traits) ?? 0) - 6.8) / 2.2, 0), 1)
+    }
+
+    /// Fit and goodness multiplied: neither carries a title alone.
+    static func bangerScore(fit: Double, _ imdbID: String?, traits: Traits? = nil) -> Double {
+        (0.2 + fit) * (0.2 + goodness(imdbID, traits: traits))
+    }
+
+    /// The Log's line for a pick: "IMDb 8.1, 120,000 votes → 7.9".
+    static func describe(_ imdbID: String?, traits: Traits? = nil) -> String {
+        if let imdb = IMDbRatings.rating(imdbID ?? traits?.imdbID), imdb.votes >= newVotes {
+            return "IMDb \(String(format: "%.1f", imdb.value)), \(imdb.votes) votes → "
+                + String(format: "%.2f", weighted(imdb.value, votes: imdb.votes))
+        }
+        if let traits { return "new: TMDB \(String(format: "%.1f", traits.rating)), \(traits.votes) votes" }
+        return "no rating"
     }
 
     // MARK: The catalogue
@@ -1882,9 +2024,13 @@ enum CueRows {
         return Showcase(titles: ordered.map(\.0), badges: badges, art: art)
     }
 
-    /// The best matches for your taste across everything fetched today.
-    private static func topPicks(_ pool: [Title], model: Model, seen: Set<String>, passes: Passes,
-                                 day: String) -> [Title] {
+    /// The best matches for your taste across everything fetched today
+    /// that clear the bar (`pickBar`, stepped down 0.2 at a time to 6.6
+    /// where it leaves the row short; then the rest after them, so the
+    /// row fills): fit and goodness multiplied (`bangerScore`). `limit`
+    /// nil: all of them, ranked (Today's Pick looks further down).
+    static func topPicks(_ pool: [Title], model: Model, seen: Set<String>, passes: Passes,
+                         day: String, limit: Int? = rowLength) -> [Title] {
         var unique = Set<String>()
         let candidates = pool.filter {
             !seen.contains($0.item.id)
@@ -1892,21 +2038,23 @@ enum CueRows {
         }
         // No taste yet: the better and the more popular, so the row is there
         // from the first day.
-        if model.taste.isEmpty {
-            let size = sizes(candidates)
-            return candidates
-                .map { ($0, 0.5 * quality($0.traits) + 0.4 * (size[$0.item.id] ?? 0) + 0.1 * jitter(day, "picks", $0.item.id)) }
-                .sorted { $0.1 > $1.1 }
-                .prefix(rowLength)
-                .map(\.0)
-        }
+        let size = model.taste.isEmpty ? sizes(candidates) : [:]
         let top = max(candidates.map(model.affinity).max() ?? 0, 0.0001)
-        return candidates
-            .map { ($0, 0.75 * model.affinity($0) / top + 0.25 * quality($0.traits)
-                        + 0.1 * jitter(day, "picks", $0.item.id) - passes.rotation($0.item.id)) }
-            .sorted { $0.1 > $1.1 }
-            .prefix(rowLength)
-            .map(\.0)
+        func score(_ title: Title) -> Double {
+            let fit = model.taste.isEmpty ? size[title.item.id] ?? 0 : model.affinity(title) / top
+            return bangerScore(fit: fit, title.item.id, traits: title.traits)
+                + 0.05 * jitter(day, "picks", title.item.id) - passes.rotation(title.item.id)
+        }
+        var bar = pickBar
+        var good = candidates.filter { clears($0.item.id, traits: $0.traits, bar: bar) }
+        while good.count < rowLength, bar > 6.65 {
+            bar -= 0.2
+            good = candidates.filter { clears($0.item.id, traits: $0.traits, bar: bar) }
+        }
+        let goodIDs = Set(good.map(\.item.id))
+        let rest = candidates.filter { !goodIDs.contains($0.item.id) }
+        let ranked = good.sorted { score($0) > score($1) } + rest.sorted { score($0) > score($1) }
+        return Array(ranked.prefix(limit ?? ranked.count))
     }
 
     /// The catalogue's rows for a tab, best first, at most two of a group.
@@ -2140,9 +2288,7 @@ enum CueRows {
                 }
                 .compactMap { title -> (Title, Double)? in
                     guard let rating = IMDbRatings.rating(title.item.id), rating.votes >= floor else { return nil }
-                    let votes = Double(rating.votes)
-                    let weighted = (votes * rating.value + gridWeight * gridMean) / (votes + gridWeight)
-                    return (title, essentials ? votes : weighted)
+                    return (title, essentials ? Double(rating.votes) : weighted(rating.value, votes: rating.votes))
                 }
                 .sorted { $0.1 > $1.1 }
                 .map(\.0)
@@ -2203,6 +2349,7 @@ enum CueRows {
         }
 
         let pool = fixed.all + fetched.values.flatMap { $0 } + seedRows.flatMap(\.titles)
+        await MainActor.run { latestPool = pool }
         let picksReason = taste.isEmpty
             ? "The best rated and most popular today, until Cue knows your taste."
             : "Your closest matches among the \(Set(pool.map(\.item.id)).count) titles Cue looked at today."
@@ -2337,11 +2484,22 @@ enum CueRows {
         // TODAY'S PICK (the full-width card): your best match, the same all
         // day, not one up in the last week; on Home nowhere else that day
         // (not Top Picks, no row, not the billboard: `HomeViewModel`).
-        let picksList = topPicks(pool, model: model, seen: seen.union(left).union(out), passes: passes, day: day)
+        let allPicks = topPicks(pool, model: model, seen: seen.union(left).union(out), passes: passes, day: day,
+                                limit: nil)
+        let picksList = Array(allPicks.prefix(rowLength))
+        // Today's Pick: the best of them that clears its own, higher bar
+        // (`todayGrade`); Top Picks' first where none does.
+        let todayGrade = allPicks.filter { Self.todayGrade($0.item.id) }
+        let spotlightFrom = todayGrade.isEmpty ? picksList : todayGrade
         var spotlights = (last?.spotlights ?? [:]).filter { now.timeIntervalSince($0.value) < 4 * spotlightRest }
         let todays = spotlights.filter { Calendar.current.isDate($0.value, inSameDayAs: now) }.keys
-        let spotlight = picksList.first { todays.contains($0.item.id) }
-            ?? picksList.first { spotlights[$0.item.id].map { now.timeIntervalSince($0) >= spotlightRest } ?? true }
+        let spotlight = spotlightFrom.first { todays.contains($0.item.id) }
+            ?? spotlightFrom.first { spotlights[$0.item.id].map { now.timeIntervalSince($0) >= spotlightRest } ?? true }
+        if let spotlight {
+            PlayerProbe.event("picks", "today's pick \(spotlight.item.name)"
+                              + (todayGrade.isEmpty ? " (none clears its bar)" : "") + " — "
+                              + describe(spotlight.item.id, traits: spotlight.traits))
+        }
         if let spotlight, spotlights[spotlight.item.id].map({ !Calendar.current.isDate($0, inSameDayAs: now) }) ?? true {
             spotlights[spotlight.item.id] = now
         }
