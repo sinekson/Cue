@@ -853,6 +853,12 @@ class ShelfRow: UICollectionView {
         contentOffset = CGPoint(x: windowOffset(focusing: index), y: 0)
     }
 
+    /// The cards' size changed: the same window, laid out again at once.
+    fileprivate func settle(on index: Int) {
+        layoutIfNeeded()
+        contentOffset = CGPoint(x: windowOffset(focusing: index), y: 0)
+    }
+
     private func windowOffset(focusing index: Int) -> CGFloat {
         let count = numberOfItems(inSection: 0)
         let card = (collectionViewLayout as? UICollectionViewFlowLayout)?.itemSize.width ?? 0
@@ -870,6 +876,54 @@ class ShelfRow: UICollectionView {
         let edge = (width - CGFloat(shown) * card - CGFloat(shown - 1) * gap) / 2
         let content = insets.left + insets.right + CGFloat(count) * pitch - gap
         return min(insets.left + CGFloat(windowStart) * pitch - edge, max(0, content - width))
+    }
+}
+
+/// The links' row, the stage's and the shelf's: Down held on a link (the
+/// hold menus' 0.45 s) swaps the cards between Raw and Styled, a quick check
+/// of what a link really says. For this list only: Settings → Playback →
+/// Source Cards is left as it is, and the next list opens in its look.
+/// Down does nothing else there (the cards are the bottom row); Play/Pause
+/// stays the player's.
+final class SourcesRow: ShelfRow {
+    private var swapped = false
+    /// The look its cards are drawn in.
+    var style: SourceCardStyle { swapped ? SourceCardStyle.current.other : SourceCardStyle.current }
+
+    init() {
+        super.init(item: SourceCard.size(SourceCardStyle.current))
+        let hold = UILongPressGestureRecognizer(target: self, action: #selector(held(_:)))
+        hold.minimumPressDuration = HoldMenu.holdDuration
+        hold.allowedPressTypes = [NSNumber(value: UIPress.PressType.downArrow.rawValue)]
+        hold.allowedTouchTypes = []
+        addGestureRecognizer(hold)
+    }
+
+    @objc private func held(_ recognizer: UILongPressGestureRecognizer) {
+        guard recognizer.state == .began, focusedIndex != nil else { return }
+        swapped.toggle()
+        restyle()
+    }
+
+    private var focusedIndex: Int? {
+        indexPathsForVisibleItems.first { cellForItem(at: $0)?.isFocused == true }?.item
+    }
+
+    /// The other look in one dissolve, the cards kept (and focus with them)
+    /// at their new size, the row on the same link.
+    private func restyle() {
+        guard let layout = collectionViewLayout as? UICollectionViewFlowLayout else { return }
+        let index = focusedIndex ?? indexPathsForVisibleItems.map(\.item).min() ?? 0
+        let all = (0..<numberOfItems(inSection: 0)).map { IndexPath(item: $0, section: 0) }
+        UIView.transition(with: self, duration: Motion.fadeDuration,
+                          options: [.transitionCrossDissolve, .allowUserInteraction]) {
+            UIView.performWithoutAnimation {
+                layout.itemSize = SourceCard.size(self.style)
+                layout.invalidateLayout()
+                self.reconfigureItems(at: all)
+                self.settle(on: index)
+            }
+        }
     }
 }
 
@@ -903,7 +957,7 @@ final class StageSheet: PlayerSheet, UICollectionViewDataSource, UICollectionVie
     var onRefresh: () -> Void = {}
     var onBack: () -> Void = {}
 
-    private let row = ShelfRow(item: SourceCard.size)
+    private let row = SourcesRow()
     /// Links tried that didn't play (`rejectionKey`): marked, and focus
     /// starts past them.
     var failed: Set<String> = [] {
@@ -1036,7 +1090,7 @@ final class StageSheet: PlayerSheet, UICollectionViewDataSource, UICollectionVie
     func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
         let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "card", for: indexPath)
         let entry = shown[indexPath.item]
-        (cell as? SourceCard)?.show(entry, playing: false, failed: failed.contains(entry.rejectionKey))
+        (cell as? SourceCard)?.show(entry, style: row.style, playing: false, failed: failed.contains(entry.rejectionKey))
         return cell
     }
 
@@ -1117,7 +1171,7 @@ final class PlayerShelf: PlayerSheet, UICollectionViewDataSource, UICollectionVi
 
     let details = DetailsPage()
     private let episodesRow = ShelfRow(item: CGSize(width: PlayerShelf.card.width, height: PlayerShelf.cardRow))
-    private let sourcesRow = ShelfRow(item: SourceCard.size)
+    private let sourcesRow = SourcesRow()
     private var episodes: [Episode] = []
     private var sources: [Source] = []
     /// The chosen add-on's: Sources unfolds into the add-ons.
@@ -1194,7 +1248,7 @@ final class PlayerShelf: PlayerSheet, UICollectionViewDataSource, UICollectionVi
                            card: Self.card, cardState: episode.state)
         } else if let card = cell as? SourceCard {
             let source = shown[indexPath.item]
-            card.show(source.entry, playing: source.playing, overFilm: true)
+            card.show(source.entry, style: sourcesRow.style, playing: source.playing, overFilm: true)
         }
         return cell
     }

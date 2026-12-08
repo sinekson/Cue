@@ -722,6 +722,17 @@ final class DeveloperSettingsPage: UISettingsPage {
             }, at: 1)
         }
         if logOn, let address = LogServer.address { log.append(.info(title: "Address", value: address)) }
+        var playback: [UISettingsSection] = []
+        #if DEBUG
+        playback.append(UISettingsSection(label: "Playback", rows: [
+            .onOff(id: "d.testStream", title: "Test Stream",
+                   description: "Apple's BipBop stream as a tab of its own in every source list. Nothing saved or synced.",
+                   isOn: StreamEntry.testShown) { [weak self] in
+                UserDefaults.standard.set($0, forKey: StreamEntry.testKey)
+                self?.changed()
+            },
+        ]))
+        #endif
         return [
             UISettingsSection(label: "Overlays", rows: [
                 .choice(.init(
@@ -737,6 +748,7 @@ final class DeveloperSettingsPage: UISettingsPage {
                 .onOff(id: "d.hud", title: "Playback HUD", description: "Live numbers over the video: decoding, drops, bitrate.",
                        isOn: store.settings.showPlaybackHUD) { store.settings.showPlaybackHUD = $0 },
             ]),
+        ] + playback + [
             UISettingsSection(label: "Log", rows: log),
         ]
     }

@@ -177,7 +177,7 @@ final class StreamsViewModel: ObservableObject {
         // Every add-on asked, listed from the start (the picker's filter).
         addonNames = queriedAddonNames
         #if DEBUG
-        addonNames.append(StreamEntry.testAddon)
+        if StreamEntry.testShown { addonNames.append(StreamEntry.testAddon) }
         #endif
         // Surface every enabled addon that is NOT being queried, with why —
         // and mirror it to the console for debugging.
@@ -311,7 +311,7 @@ final class StreamsViewModel: ObservableObject {
         #if DEBUG
         // A stream that always plays, in a tab of its own (never Play's
         // first link: that's from `pool`).
-        entries.append(.test)
+        if StreamEntry.testShown { entries.append(.test) }
         #endif
         evaluateFirstLink()
     }
@@ -328,6 +328,9 @@ extension StreamEntry {
         url: "https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8",
         infoHash: nil, behaviorHints: nil))
     var isTest: Bool { addonName == Self.testAddon }
+    /// Settings → Developer → Test Stream; on unless turned off.
+    static let testKey = "cue.dev.testStream"
+    static var testShown: Bool { UserDefaults.standard.object(forKey: testKey) as? Bool ?? true }
     #else
     var isTest: Bool { false }
     #endif

@@ -5,7 +5,8 @@ enum SourceCardStyle: String, CaseIterable {
 
     static let key = "cue.appearance.sourceCards"
     static var current: Self { UserDefaults.standard.string(forKey: key).flatMap(Self.init) ?? .raw }
-
+    /// Down held on a link swaps to this for that list only (`SourcesRow`).
+    var other: Self { self == .raw ? .styled : .raw }
 }
 
 /// What's playing, as Music's: three thin bars rising and falling, each at its
@@ -123,8 +124,8 @@ final class SourceCard: UICollectionViewCell {
     /// Raw: down to the episodes' caption baseline and 16:9, room for the
     /// add-on's text.
     static let rawFace = CGSize(width: FixedFocusMetrics.landscapeWidth(height: PlayerShelf.cardRow), height: PlayerShelf.cardRow)
-    static var size: CGSize {
-        SourceCardStyle.current == .raw ? rawFace : CGSize(width: face.width, height: PlayerShelf.cardRow)
+    static func size(_ style: SourceCardStyle) -> CGSize {
+        style == .raw ? rawFace : CGSize(width: face.width, height: PlayerShelf.cardRow)
     }
     private var faceSize: CGSize { isRaw ? Self.rawFace : Self.face }
     /// Every card's growth in points (`FixedFocusMetrics.focusGrowth`).
@@ -275,11 +276,12 @@ final class SourceCard: UICollectionViewCell {
     /// timed out can work a minute later).
     /// `overFilm`: on the player's shelf, its glass coloured by the film: the
     /// card's colour lets that through a little.
-    func show(_ entry: StreamEntry, playing isPlaying: Bool, failed: Bool = false, overFilm: Bool = false) {
+    /// `style`: the list's look (Settings', or swapped there for a moment).
+    func show(_ entry: StreamEntry, style: SourceCardStyle, playing isPlaying: Bool, failed: Bool = false, overFilm: Bool = false) {
         cancelRawScroll()
         rawOverflow = 0
         self.overFilm = overFilm
-        isRaw = SourceCardStyle.current == .raw
+        isRaw = style == .raw
         styled.isHidden = isRaw
         text.isHidden = !isRaw
         self.isPlaying = isPlaying
