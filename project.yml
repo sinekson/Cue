@@ -20,7 +20,7 @@ packages:
   # fast, so an update is a decision, tested on the TV.
   AetherEngine:
     url: https://github.com/superuser404notfound/AetherEngine
-    exactVersion: 7.53.0
+    exactVersion: 7.79.1
   SwiftAssRenderer:
     url: https://github.com/mihai8804858/swift-ass-renderer
     revision: 28919f6b5ddd896d327b0283f8d97624902236e6
