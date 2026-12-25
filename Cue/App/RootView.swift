@@ -239,6 +239,11 @@ struct RootView: View {
         }
     }
 
+    /// Something of the root's is over the page: the top bar takes no focus.
+    var barBlocked: Bool {
+        stage.scene != nil || launch.curtain || launch.gate != nil || showWelcome || playback != nil
+    }
+
     /// A Back right after a pop: tvOS sometimes delivers the pop's Back a
     /// second time, within a frame or two — a real second press comes later.
     static let popEchoWindow: TimeInterval = 0.25
@@ -264,7 +269,7 @@ struct RootView: View {
                     guard let ctx = note.userInfo?[UIFocusSystem.focusUpdateContextUserInfoKey]
                             as? UIFocusUpdateContext, ctx.focusHeading.contains(.up),
                           TopBar.shared.focused == nil, atTabRoot, !TopBarLock.shared.locked,
-                          playback == nil, launch.gate == nil, !showWelcome else { return }
+                          !barBlocked else { return }
                     TopBar.shared.focus(selectedTab)
                 }
 
@@ -273,8 +278,7 @@ struct RootView: View {
             // Off a tab's root it's out of the way at once.
             TopBarView(profiles: profiles, profile: profiles.active, selected: selectedTab,
                        hidden: !atTabRoot,
-                       blocked: stage.scene != nil || launch.curtain || launch.gate != nil
-                           || showWelcome || playback != nil,
+                       blocked: barBlocked,
                        follows: AppTab(rawValue: selectedTab).flatMap {
                            $0 == .home ? "home" : $0 == .discover ? "discover" : nil
                        },
