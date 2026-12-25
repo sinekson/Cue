@@ -82,7 +82,10 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   need Instruments), Playback HUD (`PlaybackHUD`, live numbers from the
   engine's `liveTelemetry` and the session's history), Log (below).
 - **Log** (`CueLog`, `LogServer`, `Watchdog` in `PlayerTempSweep.swift`;
-  `ProbeGate` is its switch, on by default in every build): every
+  `ProbeGate` is its switch, on by default in every build; read over the
+  network only in Debug, or once Developer → Read over Network is on
+  (2026-12-25: anyone on the Wi-Fi could read it); no address or key goes
+  in, only the host, `LogText.safe`): every
   `PlayerProbe`/`AppProbe` event to a file per launch in Caches/Logs
   (tvOS writes nowhere else: Application Support can't be made on the box) (a week, 50 MB), the player's own events (`play`: links,
   first frame, stalls, failovers), a `tick` every 10 s (with the frames

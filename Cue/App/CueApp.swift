@@ -22,18 +22,11 @@ struct CueApp: App {
         // otherwise copy an oversized `nuvio.*` blob into `cue.*`.
         StoreBlob.reclaim(prefixes: ["cue.watched.v1", "cue.library.v1",
                                      "nuvio.watched.v1", "nuvio.library.v1"])
-        #if !DEBUG
-        // A pre-v8 release build persisted an unbounded PiP dev trail (measured
-        // ~97 KB, the single largest key in the domain) that the PiP code only
-        // clears once PiP actually runs. Clear it here so a viewer who never
-        // opens PiP still reclaims the space before the domain can reach the
-        // abort.
-        UserDefaults.standard.removeObject(forKey: "dev.pipTrail")
-        #endif
         PlayerTempSweep.sweepAtLaunch()
         CacheStorage.scheduleTidy()
         // The Log (Settings → Developer): on unless switched off. Resolved
-        // before anything logs; the file log, its LAN server (:8123) and the
+        // before anything logs; the file log, its LAN server (:8123, a Release
+        // build's only once switched on) and the
         // main thread's watchdog start with it.
         ProbeGate.configureFromDefaults()
         CueLog.start()

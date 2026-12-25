@@ -258,7 +258,7 @@ final class StreamsViewModel: ObservableObject {
                         // record the SPECIFIC reason so the UI can say what's
                         // wrong instead of a generic "didn't respond".
                         NSLog("[CueSources] %@ stream request failed: %@",
-                              addon.displayName, String(describing: error))
+                              addon.displayName, LogText.safe(String(describing: error)))
                         AppProbe.warn("sources", "\(addon.displayName) — \(error)")
                         return (addon.displayName, [], (addon.displayName, Self.shortReason(for: error)))
                     }

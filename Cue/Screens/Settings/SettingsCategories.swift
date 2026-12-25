@@ -721,7 +721,15 @@ final class DeveloperSettingsPage: UISettingsPage {
                 self?.changed()
             }, at: 1)
         }
-        if logOn, let address = LogServer.address { log.append(.info(title: "Address", value: address)) }
+        if logOn {
+            log.append(.onOff(id: "d.network", title: "Read over Network",
+                              description: "Anyone on your network can read the log, what you watch included.",
+                              isOn: LogServer.isShared) { [weak self] in
+                LogServer.shared.share($0)
+                self?.changed()
+            })
+            if LogServer.isShared, let address = LogServer.address { log.append(.info(title: "Address", value: address)) }
+        }
         var playback: [UISettingsSection] = []
         #if DEBUG
         playback.append(UISettingsSection(label: "Playback", rows: [

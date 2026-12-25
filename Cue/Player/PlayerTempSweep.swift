@@ -81,8 +81,38 @@ enum PlayerTempSweep {
     }
 }
 
+/// What the log may say of an address: where, never what. TMDB's key is in
+/// its query, an add-on's link holds the debrid setup in its path, so an
+/// error's text would give them away. Everything goes through it: events,
+/// the file, and what the server sends (files from before it too).
+enum LogText {
+    private static let address = try! NSRegularExpression(
+        pattern: #"([a-z][a-z0-9+.-]*://)([^\s/?#"'<>]*)([^\s"'<>]*)"#, options: .caseInsensitive)
+    private static let secret = try! NSRegularExpression(
+        pattern: #"\b(api_?key|access_token|refresh_token|token|password|bearer)(=|%3D|: ?| )[A-Za-z0-9._~+/%-]{8,}"#,
+        options: .caseInsensitive)
+
+    static func safe(_ text: String) -> String {
+        var out = text
+        if out.contains("://") {
+            let whole = out as NSString
+            var result = "", from = 0
+            for match in address.matches(in: out, range: NSRange(location: 0, length: whole.length)) {
+                result += whole.substring(with: NSRange(location: from, length: match.range.location - from))
+                // The host alone: a user and password can stand before it.
+                let host = whole.substring(with: match.range(at: 2)).split(separator: "@").last.map(String.init) ?? ""
+                result += whole.substring(with: match.range(at: 1)) + host + (match.range(at: 3).length > 1 ? "/…" : "")
+                from = match.range.location + match.range.length
+            }
+            out = result + whole.substring(from: from)
+        }
+        return secret.stringByReplacingMatches(in: out, range: NSRange(location: 0, length: (out as NSString).length),
+                                               withTemplate: "$1$2…")
+    }
+}
+
 /// The Log's switch (Settings → Developer → Log): the file log, the LAN
-/// server and the watchdog together. On unless switched off, in every build:
+/// server (with a switch of its own) and the watchdog together. On unless switched off, in every build:
 /// the beta is daily driven with it, and a problem is only worth anything if
 /// the log was running when it happened.
 enum ProbeGate {
@@ -149,7 +179,7 @@ enum PlayerProbe {
     /// Record one event. Safe from any thread or queue.
     nonisolated static func event(_ tag: String, _ line: @autoclosure () -> String) {
         guard ProbeGate.isEnabled else { return }
-        let text = line()
+        let text = LogText.safe(line())
         let at = Date()
         lock.lock()
         ring.append((nextSeq, at, tag, text))
@@ -190,7 +220,7 @@ enum PlayerProbe {
 
     nonisolated static func note(_ key: String, _ value: @autoclosure () -> String) {
         guard ProbeGate.isEnabled else { return }
-        let v = value()
+        let v = LogText.safe(value())
         lock.lock()
         notes.removeAll { $0.key == key }
         notes.append((key, v, Date()))
@@ -388,6 +418,7 @@ enum CueLog {
     nonisolated static func write(_ tag: String, _ text: String, at: Date = Date()) {
         queue.async {
             guard fd >= 0 else { return }
+            let text = LogText.safe(text)
             let pad = tag.count < 6 ? String(repeating: " ", count: 6 - tag.count) : ""
             put(stamp.string(from: at) + "  " + tag + pad + " " + text + "\n")
         }
@@ -507,7 +538,7 @@ enum CueLog {
             CueLog.exceptionWritten = true
             let stack = exception.callStackSymbols.joined(separator: "\n")
             let text = "--:--:--.---  CRASH  \(exception.name.rawValue): \(exception.reason ?? "")\n\(stack)\n"
-            if CueLog.fd >= 0 { CueLog.put(text) }
+            if CueLog.fd >= 0 { CueLog.put(LogText.safe(text)) }
         }
         for signal in fatalSignals {
             Darwin.signal(signal) { number in
@@ -574,7 +605,9 @@ enum CueLog {
     }
 }
 
-/// Serves the log over the LAN as plain text, on :8123, read-only.
+/// Serves the log over the LAN as plain text, on :8123, read-only. Anyone on
+/// the network can read it, titles watched included, so a Release build only
+/// serves it once it's switched on (Settings → Developer → Read over Network).
 ///
 ///     curl http://<ip>:8123/            the sessions, and these routes
 ///     curl http://<ip>:8123/log         this session
@@ -587,10 +620,26 @@ final class LogServer {
     static let shared = LogServer()
 
     private static let port: UInt16 = 8123
+    private static let sharedKey = "cue.log.network.v1"
     private var listener: NWListener?
 
+    static var isShared: Bool {
+        #if DEBUG
+        let usual = true
+        #else
+        let usual = false
+        #endif
+        return UserDefaults.standard.object(forKey: sharedKey) as? Bool ?? usual
+    }
+
+    /// Settings' switch.
+    func share(_ on: Bool) {
+        UserDefaults.standard.set(on, forKey: Self.sharedKey)
+        if on { start() } else { stop() }
+    }
+
     func start() {
-        guard ProbeGate.isEnabled else { return }
+        guard ProbeGate.isEnabled, Self.isShared else { return }
         guard listener == nil, let port = NWEndpoint.Port(rawValue: Self.port) else { return }
         let params = NWParameters.tcp
         params.allowLocalEndpointReuse = true
@@ -658,7 +707,8 @@ final class LogServer {
                 var body = Data()
                 for url in chosen {
                     body.append(Data("==== \(url.deletingPathExtension().lastPathComponent) ====\n".utf8))
-                    body.append((try? Data(contentsOf: url)) ?? Data())
+                    let text = (try? Data(contentsOf: url)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+                    body.append(Data(LogText.safe(text).utf8))
                 }
                 send(on: connection, body.isEmpty ? Data("no log\n".utf8) : body)
             }
