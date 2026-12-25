@@ -303,13 +303,16 @@ final class FixedFocusShowcaseCell: UICollectionViewCell, FixedFocusDestinationI
     }
     private var sideInset: CGFloat { plays ? 32 : 28 - (rank == nil ? 0 : 4) }
     /// The place's corner: a soft dark from the top left, so the digits
-    /// read on a bright picture.
+    /// read on a bright picture. As tall as wide, so it's gone before its
+    /// image ends (cut at 180 of its 220 pt, a line showed across the
+    /// card), easing out (a straight fade's end can be seen). On the
+    /// picture, not with the words: the tilt shifts those against it.
     private static let cornerShade: UIImage = {
-        let size = CGSize(width: 220, height: 180)
+        let size = CGSize(width: 220, height: 220)
         return UIGraphicsImageRenderer(size: size).image { context in
-            let colours = [UIColor.black.withAlphaComponent(0.5).cgColor, UIColor.black.withAlphaComponent(0).cgColor]
+            let colours = [0.5, 0.36, 0.16, 0.05, 0].map { UIColor.black.withAlphaComponent($0).cgColor }
             guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colours as CFArray,
-                                            locations: [0, 1]) else { return }
+                                            locations: [0, 0.3, 0.6, 0.82, 1]) else { return }
             context.cgContext.drawRadialGradient(gradient, startCenter: .zero, startRadius: 0, endCenter: .zero,
                                                  endRadius: size.width, options: [])
         }
@@ -341,6 +344,7 @@ final class FixedFocusShowcaseCell: UICollectionViewCell, FixedFocusDestinationI
         loadingCard.layer.cornerRadius = 0
         stage.addSubview(loadingCard)
         stage.addSubview(shade)
+        stage.addSubview(corner)
         stage.addSubview(words)
         logo.contentMode = .scaleAspectFit
         logo.areaShare = 0.55
@@ -354,7 +358,7 @@ final class FixedFocusShowcaseCell: UICollectionViewCell, FixedFocusDestinationI
         corner.contentMode = .topLeft
         tagline.font = UIFont.italicSystemFont(ofSize: FixedFocusMetrics.captionSize)
         tagline.textColor = CueInk.ui(TextLevel.secondary)
-        for view: UIView in [corner, place, badges, title, facts, tagline] { words.addSubview(view) }
+        for view: UIView in [place, badges, title, facts, tagline] { words.addSubview(view) }
         title.addSubview(logo)
         title.addSubview(name)
         logo.isHidden = true
