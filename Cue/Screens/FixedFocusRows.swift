@@ -1531,6 +1531,7 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
         view.insertSubview(stage, at: 0)
         stage.bounds = CGRect(origin: .zero, size: StagePictureView.pictureSize)
         stage.center = CGPoint(x: stage.bounds.midX, y: stage.bounds.midY)
+        stage.buttons = overlayHost?.view
         pinnedStage = stage
     }
 
@@ -1624,6 +1625,7 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
         view.addSubview(host.view)
         host.didMove(toParent: self)
         overlayHost = host
+        pinnedStage?.buttons = host.view
         layoutOverlay()
         UIView.performWithoutAnimation { applyOverlayPosition() }
     }

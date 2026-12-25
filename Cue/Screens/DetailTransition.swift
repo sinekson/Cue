@@ -82,16 +82,25 @@ final class DetailTransition {
     /// text crossed the page's mid-fade). (0.25 s for it all was before.)
     static let detailsBack: Double = 0.3
     static let partsBack: Double = 0.18
-    /// …into Home's billboard card, the one exception (the same picture
-    /// nearly in place: a dissolve read as a jump): Details' card shrinks
-    /// into it, eased in and out, the background going round it, the
-    /// card fading off over the end (`shrinkFadeFrom`) onto the billboard
-    /// card's own text and dots.
+    /// …into the card it opened from where it shows the same picture
+    /// (Home's billboard card, Today's Pick, Tonight's; a dissolve read as
+    /// a jump): ONE picture, Details' card shrinking into it, eased in and
+    /// out, the background going round it, Details' parts fading in place
+    /// (`partsBack`). Only landed (`shrinkFadeAt`) does it fade off, onto
+    /// the live card (`shrinkFade`): its text, plates and ratings come in
+    /// together. (The billboard's logo and lines, the same as Details',
+    /// going along with the card was tried: calmer as one fade.) (The whole page's still
+    /// fading over it was before: the picture twice, one standing, one
+    /// shrinking, and the logo out in one place and in at another.)
     static let shrinkTime: Double = 0.4
-    static let shrinkFadeFrom: Double = 0.55
+    static let shrinkFadeAt: Double = 0.32
+    static let shrinkFade: Double = 0.18
     /// The opening's zoom curve, quick from the start, did most of the
     /// shrink in 0.1 s under the parts' fade: a snap.
     static let shrinkCurve = CAMediaTimingFunction(controlPoints: 0.4, 0, 0.2, 1)
+    /// The window's corners straight only at the screen's edges: this much
+    /// of the move there (its end into Details, its start on Back).
+    static let cornersShare: Double = 0.45
     static let ringAfter: Double = 1.5
     static let giveUp: Double = 8
 
@@ -390,11 +399,11 @@ final class DetailTransition {
         // THE EXIT (from anywhere): every page's Back (`PageFade`), into the
         // still of the page below at the opening; opened from a card that
         // gave its window (Tonight's), Details' card shrinks back into it.
-        let card = cardCover(itemID)
-        let shrink = shrinkBack(card, itemID)
+        let cover = cardCover(itemID)
+        let shrink = shrinkBack(cover, itemID)
         forget(itemID)
-        PageFade.shared.back(key: itemID, under: card, time: shrink == nil ? Self.detailsBack : Self.shrinkTime,
-                             underMove: shrink, pop)
+        PageFade.shared.back(key: itemID, under: cover?.view, time: shrink?.time ?? Self.detailsBack,
+                             parts: shrink?.parts, underMove: shrink?.move, pop)
         DetailsOpen.shared.depth = max(0, DetailsOpen.shared.depth - 1)
     }
 
@@ -410,23 +419,35 @@ final class DetailTransition {
             gone()
             return
         }
-        let card = cardCover(itemID)
-        let shrink = shrinkBack(card, itemID)
+        let cover = cardCover(itemID)
+        let shrink = shrinkBack(cover, itemID)
         forget(itemID)
         PageFade.shared.drop(itemID)
-        PageFade.shared.fadeOff(under: card, time: shrink == nil ? Self.detailsBack : Self.shrinkTime,
-                                underMove: shrink, close, gone: gone)
+        PageFade.shared.fadeOff(under: cover?.view, time: shrink?.time ?? Self.detailsBack,
+                                parts: shrink?.parts, underMove: shrink?.move, close, gone: gone)
         DetailsOpen.shared.depth = max(0, DetailsOpen.shared.depth - 1)
     }
 
     /// Back into the card Details opened from, if it gave its window and
     /// still shows the title (Home's billboard card never pages while
-    /// Details is up): `cover` shrinking into it.
-    private func shrinkBack(_ cover: UIView?, _ itemID: String?) -> (() -> Void)? {
-        guard let cover, let itemID, let into = backInto[itemID]?() else { return nil }
-        return {
-            Self.shrink(cover, into: into)
+    /// Details is up): `cover` shrinking into it, and Details' parts to
+    /// fade over it.
+    private func shrinkBack(_ cover: Cover?, _ itemID: String?)
+        -> (time: Double, parts: [UIView], move: () -> Void)? {
+        guard let cover, let itemID, let into = backInto[itemID]?(),
+              let stage = StagePictureView.details(itemID),
+              let page = Self.window?.rootViewController?.view else { return nil }
+        // The page under the picture, its buttons, its text.
+        let foot = StagePictureView.detailsFrame.maxY
+        let below = CGRect(x: 0, y: foot, width: Self.screen.width, height: Self.screen.height - foot)
+        var parts: [UIView] = []
+        if let rows = page.resizableSnapshotView(from: below, afterScreenUpdates: false, withCapInsets: .zero) {
+            rows.frame = below
+            parts.append(rows)
         }
+        if let buttons = stage.still(of: stage.buttons) { parts.append(buttons) }
+        if let text = stage.still(of: stage.textView) { parts.append(text) }
+        return (Self.shrinkFadeAt + Self.shrinkFade, parts, { Self.shrink(cover, into: into) })
     }
 
     /// A Details taken off the trail under the page on screen
@@ -444,79 +465,67 @@ final class DetailTransition {
         backInto[itemID] = nil
     }
 
-    /// Back into Home's billboard card: `cover` (`cardCover`: Details'
-    /// card on its background) — the card into `into`'s card, its picture
-    /// from Details' framing to the card's, the shade with it (the same
-    /// fade, scaled as the card); the background going round it; the card
-    /// fading off over the end onto the billboard card under it.
-    private static func shrink(_ cover: UIView, into: Window) {
-        guard cover.subviews.count == 2 else { return }
-        let background = cover.subviews[0], card = cover.subviews[1]
-        guard card.subviews.count >= 2 else { return }
-        let picture = card.subviews[0], shade = card.subviews[1]
-        // The edge (`cardCover`), with the card.
-        if card.subviews.count > 2 {
-            move(card.subviews[2].layer, from: CGRect(origin: .zero, size: StagePictureView.detailsFrame.size),
-                 to: CGRect(origin: .zero, size: into.card.size), shrinkTime * length, shrinkCurve)
-            animate(card.subviews[2].layer, "opacity", from: 0, to: 1, shrinkTime * length, shrinkCurve)
-        }
+    /// Details without its parts: its card on its background.
+    @MainActor private final class Cover {
+        let view = UIView(frame: DetailTransition.screen)
+        let background = UIImageView(frame: DetailTransition.screen)
+        let card = UIView(frame: StagePictureView.detailsFrame)
+        let picture = UIImageView()
+        let shade = UIImageView()
+        /// The cards', coming in as it shrinks into one.
+        let edge = UIImageView(image: FixedFocusCardEdge.rim)
+    }
+
+    /// `cover`'s card into `into`'s card: its picture from Details' framing
+    /// to the card's, its shade by its foot, the background going
+    /// round it; landed, it fades off onto the card under it.
+    private static func shrink(_ cover: Cover, into: Window) {
         let target = StagePictureView.detailsFrame
         let k = length
         let time = shrinkTime * k
-        animate(background.layer, "opacity", from: 1, to: 0, detailsBack * k, inOut)
-        move(card.layer, from: target, to: into.card, time, shrinkCurve)
-        animate(card.layer, "cornerRadius", from: 0, to: Spotlight.cornerRadius, time, shrinkCurve)
-        if let end = into.picture {
-            move(picture.layer, from: picture.frame,
-                 to: end.offsetBy(dx: -into.card.minX, dy: -into.card.minY), time, shrinkCurve)
+        let end = CGRect(origin: .zero, size: into.card.size)
+        animate(cover.background.layer, "opacity", from: 1, to: 0, detailsBack * k, inOut)
+        move(cover.card.layer, from: target, to: into.card, time, shrinkCurve)
+        // Rounded as soon as it leaves the screen's edges.
+        animate(cover.card.layer, "cornerRadius", from: 0, to: Spotlight.cornerRadius, time * cornersShare, out)
+        move(cover.edge.layer, from: cover.edge.frame, to: end, time, shrinkCurve)
+        animate(cover.edge.layer, "opacity", from: 0, to: 1, time, shrinkCurve)
+        if let picture = into.picture {
+            move(cover.picture.layer, from: cover.picture.frame,
+                 to: picture.offsetBy(dx: -into.card.minX, dy: -into.card.minY), time, shrinkCurve)
         }
-        let shadeEnd = StageArt.shadeFrame(target, at: into.card).offsetBy(dx: -into.card.minX, dy: -into.card.minY)
-        move(shade.layer, from: shade.frame, to: shadeEnd, time, shrinkCurve)
-        let fade = CAKeyframeAnimation(keyPath: "opacity")
-        fade.values = [1, 1, 0]
-        fade.keyTimes = [0, NSNumber(value: shrinkFadeFrom), 1]
-        fade.timingFunctions = [CAMediaTimingFunction(name: .linear), inOut]
-        fade.duration = time
-        set(card.layer, "opacity", 0)
-        card.layer.add(fade, forKey: "opacity")
+        move(cover.shade.layer, from: cover.shade.frame,
+             to: StageArt.shadeFrame(target, at: into.card).offsetBy(dx: -into.card.minX, dy: -into.card.minY),
+             time, shrinkCurve)
+        animate(cover.card.layer, "opacity", from: 1, to: 0, shrinkFade * k, inOut, delay: shrinkFadeAt * k)
     }
 
-    /// Back: Details without its parts — its card on its background, drawn
-    /// as the opening's cover draws them (the same as Details, to the
-    /// pixel) — under the still of Details, which fades off it quicker
-    /// (`partsBack`): the parts go first. Nil (one plain dissolve) with a
-    /// trailer on the card (it would turn into the still) or no picture.
-    private func cardCover(_ itemID: String?) -> UIView? {
+    /// Back: Details without its parts, drawn as the opening's cover draws
+    /// them (the same as Details, to the pixel), under Details' parts,
+    /// which fade off it quicker (`partsBack`). Nil (one plain dissolve)
+    /// with a trailer on the card (it would turn into the still), its rows
+    /// in focus (the card is scrolled up) or no picture.
+    private func cardCover(_ itemID: String?) -> Cover? {
         guard let itemID, !playing.contains(itemID), let url = pictures[itemID],
-              let image = Self.decoded(url) else { return nil }
-        let screen = Self.screen
+              let image = Self.decoded(url),
+              StagePictureView.details(itemID)?.transform.isIdentity != false else { return nil }
         let target = StagePictureView.detailsFrame
-        let cover = UIView(frame: screen)
-        let background = UIImageView(frame: screen)
-        background.contentMode = .scaleToFill
-        background.image = TitleBands.shared.cached(url) ?? BackgroundStore.shared.image
-        background.backgroundColor = DetailTransitionOverlay.backgroundColour
-        cover.addSubview(background)
-        let card = UIView(frame: target)
-        card.clipsToBounds = true
-        card.layer.cornerCurve = .continuous
-        let picture = UIImageView(image: image)
-        picture.contentMode = .scaleAspectFill
-        picture.clipsToBounds = true
-        picture.frame = StagePictureView.cardPicture(in: target, url: url).offsetBy(dx: -target.minX, dy: -target.minY)
-        card.addSubview(picture)
-        let shade = UIImageView(image: StageArt.cardShade(target))
-        shade.contentMode = .scaleToFill
-        shade.frame = screen.offsetBy(dx: -target.minX, dy: -target.minY)
-        card.addSubview(shade)
-        if let rim = FixedFocusCardEdge.rim {
-            let edge = UIImageView(image: rim)
-            edge.frame = card.bounds
-            // The card's, coming in as it shrinks into one (`shrink`).
-            edge.layer.opacity = 0
-            card.addSubview(edge)
-        }
-        cover.addSubview(card)
+        let cover = Cover()
+        cover.background.image = TitleBands.shared.cached(url) ?? BackgroundStore.shared.image
+        cover.background.backgroundColor = DetailTransitionOverlay.backgroundColour
+        cover.view.addSubview(cover.background)
+        cover.card.clipsToBounds = true
+        cover.card.layer.cornerCurve = .continuous
+        cover.picture.image = image
+        cover.picture.contentMode = .scaleAspectFill
+        cover.picture.clipsToBounds = true
+        cover.picture.frame = StagePictureView.cardPicture(in: target, url: url).offsetBy(dx: -target.minX, dy: -target.minY)
+        cover.shade.image = StageArt.cardShade(target)
+        cover.shade.frame = Self.screen.offsetBy(dx: -target.minX, dy: -target.minY)
+        cover.edge.frame = cover.card.bounds
+        cover.edge.layer.opacity = 0
+        for part in [cover.picture, cover.shade, cover.edge] { cover.card.addSubview(part) }
+        cover.view.addSubview(cover.card)
         return cover
     }
 
@@ -806,9 +815,10 @@ final class PageFade {
     /// `DetailTransition.cardCover`) fading over `time`, the page's still
     /// quicker (`DetailTransition.partsBack`).
     /// `underMove`: `under` moved instead of faded (Details' card shrinking
-    /// into the card it opened from).
+    /// into the card it opened from), the page's `parts` alone fading over
+    /// it, not its whole still (its picture a second time).
     func back(key: AnyHashable?, under: UIView? = nil, time: Double = DetailTransition.backTime,
-              underMove: (() -> Void)? = nil, _ pop: @escaping () -> Void) {
+              parts: [UIView]? = nil, underMove: (() -> Void)? = nil, _ pop: @escaping () -> Void) {
         let instant: () -> Void = {
             var transaction = Transaction()
             transaction.disablesAnimations = true
@@ -819,7 +829,7 @@ final class PageFade {
         let k = DetailTransition.length
         let watch = FrameWatch()
         watch.begin("back")
-        let shot = window.rootViewController?.view.snapshotView(afterScreenUpdates: false)
+        let shot = Self.still(parts, of: window)
         let below = take(key)
         install(in: window)
         if let below { add(below) }
@@ -882,13 +892,12 @@ final class PageFade {
     /// fading off it as soon as the close is committed (`backTime`; set
     /// off with the close, the page under it came a frame late — a dip;
     /// waiting for an on-time frame cost up to 0.1 s more).
-    /// `under`, `time`: as `back`'s; `underMove`: `under`'s own animation
-    /// in place of its fade (Back into Home's billboard card).
+    /// `under`, `time`, `parts`, `underMove`: as `back`'s.
     func fadeOff(under: UIView? = nil, time: Double = DetailTransition.backTime,
-                 underMove: (() -> Void)? = nil,
+                 parts: [UIView]? = nil, underMove: (() -> Void)? = nil,
                  _ close: @escaping () -> Void, gone: @escaping () -> Void) {
         guard !busy, let window = Self.window,
-              let shot = window.rootViewController?.view.snapshotView(afterScreenUpdates: false)
+              let shot = Self.still(parts, of: window)
         else { close(); gone(); return }
         busy = true
         let k = DetailTransition.length
@@ -916,6 +925,14 @@ final class PageFade {
             busy = false
             gone()
         }
+    }
+
+    /// What fades off: the screen's still, or the parts given.
+    private static func still(_ parts: [UIView]?, of window: UIWindow) -> UIView? {
+        guard let parts else { return window.rootViewController?.view.snapshotView(afterScreenUpdates: false) }
+        let box = UIView(frame: DetailTransition.screen)
+        parts.forEach(box.addSubview)
+        return box
     }
 
     private static var window: UIWindow? {
@@ -1046,7 +1063,16 @@ final class DetailTransitionOverlay {
         cardMask(target)
         if let mask = pictureFrame.layer.mask {
             DetailTransition.move(mask, from: grown.card, to: target, duration, curve)
-            DetailTransition.animate(mask, "cornerRadius", from: Spotlight.cornerRadius, to: 0, duration, curve)
+            // Rounded while it grows, straight only as it reaches the
+            // screen's edges (easing off from the start, they were gone
+            // at once: the curve is quick).
+            let corners = CAKeyframeAnimation(keyPath: "cornerRadius")
+            corners.values = [Spotlight.cornerRadius, Spotlight.cornerRadius, 0]
+            corners.keyTimes = [0, NSNumber(value: 1 - DetailTransition.cornersShare), 1]
+            corners.timingFunctions = [DetailTransition.inOut, DetailTransition.inOut]
+            corners.duration = duration
+            DetailTransition.set(mask, "cornerRadius", 0)
+            mask.add(corners, forKey: "cornerRadius")
         }
         DetailTransition.move(picture.layer, from: grown.picture ?? framed, to: framed, duration, curve)
         // The shade drawn for Details' card over the screen: its foot on

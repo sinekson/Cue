@@ -993,7 +993,7 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   `DetailTransition`, all Core Animation, the same from every card: the
   page goes into Details' background (the title's bands, 0.3 s, with
   the window's start, not the press: a picture still loading left the
-  background alone a moment); the card pressed grows into Details' card (0.55 s, the old zoom's curve, corners and edge easing off; `DetailTransition.Window`: Home's billboard card, Today's Pick
+  background alone a moment); the card pressed grows into Details' card (0.55 s, the old zoom's curve, its corners round until it reaches the screen's edges (`cornersShare`), the edge easing off; `DetailTransition.Window`: Home's billboard card, Today's Pick
   and Tonight's their own picture and shade; any other card where it is,
   `focusedCard`), the picture crossfading in over the card's, framed for its faces as
   Details will (found ahead at focus, `prepareFaces`, else waited on
@@ -1012,14 +1012,18 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   parts quicker inside it (0.18 s, `partsBack`: its text crossed the
   page's mid-fade): under the still of Details, its card on its
   background drawn as the opening's cover (`cardCover`); a trailer on
-  the card: one plain dissolve. The exceptions, back into Home's
-  billboard card it opened from (nearly the same picture in place: the
-  dissolve read abrupt): Details' card shrinks into it (0.4 s, eased in
-  and out: the opening's quick-start curve read as a snap), the
-  background fading round it, the card fading off over its last 45 %
-  onto the billboard's own text (`shrink`, `fromBillboard`); back into
-  Today's Pick the same, wherever it is then (`backWindow`), and Tonight's
-  card (pushed: `PageFade.back`'s `underMove`); one record per page of
+  the card: one plain dissolve. The exceptions, back into the
+  card it opened from where that shows the same picture (Home's billboard
+  card; Today's Pick, wherever it is then, `backWindow`; Tonight's, pushed:
+  `PageFade.back`'s `underMove`; a dissolve read abrupt): one picture,
+  Details' card shrinking into it (0.4 s, eased in and out: the opening's
+  quick-start curve read as a snap), rounded at once, the background fading
+  round it, Details' parts alone fading in place (0.18 s); landed, it fades
+  onto the live card, text, plates and ratings coming in together (`shrink`;
+  the billboard's logo and lines going along with the card was tried). It aims at the card's focused size: at the
+  press it's at rest, focus still in Details. (The page's whole still fading
+  over the shrinking card was before: the picture and rows twice, the logo
+  out in one place and in at another: glitchy.) One record per page of
   where Back shrinks to (`backInto`). (Opening in place, Home's billboard becoming Details' in two
   phases, `openInPlace`, was before: with the card it only jumped.) From
   Home it's a layer over the page

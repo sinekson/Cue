@@ -653,13 +653,23 @@ final class FixedFocusShowcaseCell: UICollectionViewCell, FixedFocusDestinationI
     /// The card on screen as it looks now (grown): where a trailer handed
     /// into Details grows from.
     var screenCard: CGRect { mirror?.screenCard ?? card.convert(card.bounds, to: nil) }
-    /// Today's Pick as Back from Details shrinks into it: the card and its
-    /// picture on the screen (as Home's billboard card's `openingWindow`).
+    /// Home's billboard card or Today's Pick as Back from Details shrinks
+    /// into it: the card and its picture on the screen, at its focused
+    /// size whatever it is now: at the press focus is still in Details
+    /// and the card at rest, growing as focus comes back (measured so,
+    /// the shrink landed 2.6 % too small and everything on it jumped).
     func backWindow() -> DetailTransition.Window? {
         guard spotlight, window != nil else { return nil }
-        return DetailTransition.Window(card: card.convert(card.bounds, to: nil),
-                                       picture: picture.convert(picture.bounds, to: nil),
-                                       screen: card.convert(card.bounds, to: nil))
+        let grown = 1 + FixedFocusMetrics.focusLift(card.bounds.size)
+        let ratio = grown / card.transform.a
+        let now = card.convert(card.bounds, to: nil)
+        func focused(_ rect: CGRect) -> CGRect {
+            CGRect(x: now.midX + (rect.minX - now.midX) * ratio, y: now.midY + (rect.minY - now.midY) * ratio,
+                   width: rect.width * ratio, height: rect.height * ratio)
+        }
+        return DetailTransition.Window(card: focused(now),
+                                       picture: focused(picture.convert(picture.bounds, to: nil)),
+                                       screen: focused(now))
     }
 
     private func layoutPicture() {

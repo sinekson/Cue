@@ -222,6 +222,7 @@ final class StagePictureView: UIView {
         cardOutline.layer.borderColor = FixedFocusRing.color.cgColor
         cardOutline.alpha = 0
         FixedFocusRing.follow(self)
+        Self.live.add(self)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -307,6 +308,22 @@ final class StagePictureView: UIView {
             // The edge is the card's: gone while it's the screen.
             self.cardRim.alpha = full ? 0 : 1
         }
+    }
+
+    /// Details' stages on screen now, for Back (`DetailTransition`).
+    private static let live = NSHashTable<StagePictureView>.weakObjects()
+    static func details(_ itemID: String) -> StagePictureView? {
+        live.allObjects.first { $0.bleeds && $0.window != nil && $0.shownItem?.id == itemID }
+    }
+    var textView: UIView? { page.textView }
+    /// Details' buttons, on a view of their own over it.
+    weak var buttons: UIView?
+    /// A still of what's on the picture (the text, the buttons), without
+    /// it, where it is on the screen.
+    func still(of view: UIView?) -> UIView? {
+        guard let view, let still = view.snapshotView(afterScreenUpdates: false) else { return nil }
+        still.frame = view.convert(view.bounds, to: nil)
+        return still
     }
 
     /// Its text: gone while Details' rows have focus, on their move.
