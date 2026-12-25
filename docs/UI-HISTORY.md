@@ -280,7 +280,8 @@ matching section before changing that part of the UI. Where this differs from
   over them). Into a custom row (About) the rows only scroll as far as
   needed to show all of it, ending `customBottomGap` (60) above the
   screen's bottom — not at all if it already shows (`customContent`).
-- **Billboard**: Featured row with invisible cells; picture in UIKit, text in
+- **Billboard** (Home's is a row of real cards since 2026-12-25, see
+  CLAUDE.md; below, what was before): Featured row with invisible cells; picture in UIKit, text in
   SwiftUI above. Content = `BillboardPicks` (new episodes → "Because you
   watched" → trending) with a reason label above the logo. Compact text: logo,
   chips (status + 3 ratings), facts, tagline — no summary (tried: 3 lines under the tagline, too alike). Down as on

@@ -120,8 +120,8 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   (`FixedFocusRows`, `FixedFocusRowsController`: focus, scrolling, the
   billboard); `FixedFocusRowCell.swift` (a row, the large rows' box);
   `FixedFocusRowShapes.swift` (what each row is: its cards' kind, size and
-  caption room); `BillboardCardFocus.swift` (Home's card grown, pressed,
-  held, its page's dip); `FixedFocusMetrics.swift` (the cards' and rows' sizes);
+  caption room); `BillboardCardFocus.swift` (Tonight's card
+  grown, pressed, held); `FixedFocusMetrics.swift` (the cards' and rows' sizes);
   `FixedFocusLayouts.swift` (the collection layouts).
 - `Cue/Screens/FixedFocusCards.swift` (~2.3k lines): the cards,
   `FixedFocusMotion`; their small parts (shade, logo, placeholder) in
@@ -200,7 +200,7 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   TV's light row names, measured ~60 %, 2026-11-28; 58/52/46/40 was
   before: row names at 46 % read faint; the controls' words to full
   black; 85 % read near-black, tvOS's 38 % title grey too light). Dark always, whatever the setting: everything on a
-  picture (the billboard card's text and dots, Details' card (its text
+  picture (the billboard card's text, Details' card (its text
   and buttons) and About (its picture blurred full screen, black 50 %
   over it; the page blurred as it stood was tried: a trailer's frame in it), the stage's card, player,
   trailers, cards' contents, menus and panels, glass). The top bar,
@@ -414,8 +414,7 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   sits above the billboard card and goes up with it into the rows (its
   place, not its growth: the bar stepped as focus came and went), focused
   or not: moved by the rows in the card's own animation
-  (`TopBarFollow`, set in `applyPinnedStage`; the paging dip not
-  followed; a SwiftUI offset, even set frame by frame, lagged the card
+  (`TopBarFollow`; a SwiftUI offset, even set frame by frame, lagged the card
   whenever the main thread skipped frames). UIKit, focus and drawing in
   one view in the window, right above the SwiftUI root (rebuilt
   2026-11-21: a SwiftUI ghost bar held focus in a `@FocusState` at the
@@ -851,55 +850,47 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   reworked; its fade to be tuned against Apple TV's weaker one); it was
   600 pt, 5 lines, in Apple TV's vibrancy with a 30 % white over it
   (`VibrantSummary`, kept for text on pictures).
-- **Billboard: a card** (Home; in progress, 2026-11-16): the picture in
-  a large card on the page (`StagePictureView.homeCard`): the rows'
-  edges, 40 pt under the top bar and above the next row's name, the
-  cards' corners; its own shade, the cards' bottom fade starting higher
-  (`StageArt.cardShade`). No
-  buttons: the card takes focus (the Featured row's hidden cells), grown
-  as every wide card (its dots too; between it and the rows grown in the
-  scroll's own move, its room for the growth kept: the 40 pt is to the
-  grown card; the scroll a row step's 0.5 s, 0.6 felt slow); Left/Right page: the next title
-  dissolves in over the old in place (0.25 s), the card dipping all the
-  way to its resting size, down in 0.12 s, up in 0.4 s; a press while it's
-  low or rising goes down from there and rises again: quick paging is one
-  dip; the text and dots dip with it (`dipBillboardCard`; the rows' dip,
-  down and up on one 0.35 s curve, was heavy, a third of it faint and
-  bobbing, half faint; the
-  picture alone under still text felt disconnected) (a slide fitted to the card, a deck of cards
-  and a carousel were tried: a quick turn back glitched, hurried or
-  retargeted); its trailer plays in the card with nothing moved or hidden (the top bar, the dots and the peeking row moved out for it, Details' episodes too, from the full-screen billboard, until 2026-11-18); Select opens Details, held the card's hold menu (Library… as every card). The
-  text bottom left, 63 pt from the card's side and foot (`cardMargin`):
-  logo, facts, tagline; the dots bottom right, their foot on the
-  tagline's line, no pill. Only in focus, as the rows' cards'
-  (`FixedFocusDetails`, 2026-12-25): the plates, facts, tagline and dots;
-  from the rows and the top bar the logo alone, lowered to the tagline's
-  baseline (83 pt; 34 and 58 sat too high), kept while Details is up.
-  From the rows in the scroll's move; to and from the top bar growth and
-  details in one 0.4 s move, the logo on its 0.35 (0.3 felt rushed, 0.5
-  too slow, the parts on different lengths out of step). Trying the cards' layout (`BillboardCorners`):
-  top left the reason, the status and one fact, each on the cards'
-  plate (the picture's deep colour, its ink), top right the ratings
-  (first three) on one plate; the plates' contents on the text's edges
-  (the symbol over the logo's left, the last score over the dots' end),
-  as far from the top as from the side. Details keeps the old block
-  (its own looks now: it no longer has to match Home's billboard).
-  (Full screen, edge to edge, was before, with a left fade, then tried:
-  a bottom fade, no fade, a uniform dim; the buttons under the text,
-  then bottom right over the dots, the dots right of the buttons: none
-  sat right. Tried again 2026-12-25 and rejected for good: more impact,
-  but the tabs were lost on bright pictures (a top fade, none, a uniform
-  dim), and the tags and ratings sat right nowhere without the card's
-  corners (at the top, over the logo, under the text, under the dots);
-  the picture edge to edge under the tabs was ugly.) Select opens Details as a window growing out of the card
-  (below). It never pages while Details is up or opening (from the
-  press, `DetailTransition.busy`): Back finds the title it left; one
-  that changed is a bug.
-  Picture in UIKit, text in SwiftUI, content from `BillboardPicks`, dots
-  in UIKit on Left/Right's spring, the timer's fill a linear UIView
-  animation (`BillboardDotsView`: in SwiftUI the main thread's paging
-  work made them stutter and flicker). No Play: Details is the way to
-  play.
+- **Billboard: a row of cards** (Home; on its own branch, still being
+  improved, 2026-12-25): a Home row like any other
+  (`FixedFocusRows.billboardRowIDs`), its cards
+  showcase cards the size of `StagePictureView.homeCard`: the rows' edges,
+  40 pt under the top bar and above the next row's name, the next title
+  peeking at the right; focus, growth, press, hold and tilt every card's
+  own. No name, no dots, no buttons. Left/Right: the row slides, 0.8 s
+  (`FixedFocusMotion.billboardSlide`: a move's 0.35 s was harsh on cards
+  this long); a press mid-slide lands it first, quickly, and a Select in
+  it waits for that (`beginSlide`, `endSlide`). Quick presses: the strip
+  is widened for the slide so cards still seen keep their cells
+  (`FixedFocusRowCell.keepCards`; one went blank mid-slide). Its shade
+  the cards' bottom fade starting higher (`StageArt.cardShade`), black (in
+  the picture's deep colour, tried 2026-12-25: the plates' 0.2 brightness
+  lay over it like fog, 0.1 not liked either). The text bottom left,
+  63 pt from the card's side and foot (`cardMargin`): logo, facts,
+  tagline; the cards' corners (`BillboardCorners`): top left the reason,
+  the status and one fact, each on the cards' plate, top right the
+  ratings (first three) on one plate, their contents on the text's edges,
+  as far from the top as from the side. Only in focus, as the rows'
+  cards' (`FixedFocusDetails`): the plates, facts and tagline; from the
+  rows and the top bar the logo alone, lowered to the tagline's baseline
+  (83 pt; 34 and 58 sat too high), kept while Details is up. From the
+  rows in the scroll's move (0.5 s, 0.6 felt slow); to and from the top
+  bar in 0.4 s, the logo on its 0.35 (0.3 felt rushed, 0.5 too slow, the
+  parts on different lengths out of step). Its trailer plays in the card,
+  nothing moved or hidden. Select opens Details as a window growing out
+  of the card (below), held the card's hold menu. No Play: Details is the
+  way to play. Pages by itself every 5 s (Auto-Advance), the same slide: a
+  press only restarts the 5 s, it stops at the last title for the visit,
+  any leave restarts the clock, a trailer pages at its end; never while
+  Details is up or opening (from the press, `DetailTransition.busy`): Back
+  finds the title it left; one that changed is a bug.
+  (Tried: one standing card with hidden focus cells, the next title
+  dissolving in as it dipped, with progress dots: calm, but it had to
+  copy every card behaviour (growth, press, hold, dip, tilt), and its
+  tilt never sat right; the same dissolve on a real card, a sideways
+  thumb shrinking it into the dip: messy, two kinds of movement, no
+  sideways shimmer. Full screen, edge to edge, twice, rejected for good
+  2026-12-25: more impact, but the tabs were lost on bright pictures, and
+  the tags and ratings sat right nowhere without the card's corners.)
 - **Details** (in progress, 2026-11-17; may be reverted): Home's
   billboard card, opened: the picture a card at the top
   (`StagePictureView.detailsCard`: 24 pt from the screen's top and
@@ -908,7 +899,7 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   tagline; the trailer line, "Watch the trailer", is over the buttons, right-aligned, 24 pt above them, only while focus is on them, as Up from them opens it (over the logo, in Home's reason's place, was before)), its badges as the card's
   (`BillboardCorners(details:)`: status and one fact top left, all its
   ratings top right), the card's bottom fade (`StageArt.cardShade`); the
-  buttons in it bottom right where Home's dots are, their foot on the
+  buttons in it bottom right, their foot on the
   tagline's line, dark whatever the setting, Play its ▶ and name, the rest
   icons, focused the white capsule, in and out quickly (0.15 s each
   way), the size 10 % (`detailsFocusScale`; 5 % before) on focus's 0.3 s
@@ -989,8 +980,8 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   page goes into Details' background (the title's bands, 0.3 s, with
   the window's start, not the press: a picture still loading left the
   background alone a moment); the card pressed grows into Details' card (0.55 s, the old zoom's curve,
-  corners kept; `DetailTransition.Window`: Home's billboard card its own
-  picture and shade, `openingWindow`; any other card where it is,
+  corners kept; `DetailTransition.Window`: Home's billboard card, Today's Pick
+  and Tonight's their own picture and shade; any other card where it is,
   `focusedCard`), the picture crossfading in over the card's, framed for its faces as
   Details will (found ahead at focus, `prepareFaces`, else waited on
   0.25 s: found after, Details moved it at the end on the TV) (0.15 s;
@@ -1832,7 +1823,10 @@ made the gap breathe; Up/Down into moving-focus rows runs through
 pixel (~30 ms); `RemoteImage` and the preloads trim it ahead (a grow froze
 mid-move). A screen reading presses itself (the menu's Left/Right on a value) takes a keyboard's keys by `UIPress.remote` and keeps every press: a keyboard arrow comes first as its key, and passed on unhandled UIKit makes it an arrow only for what has focus, the page behind (the editor froze after two presses on the simulator). Dates are parsed by hand (`ReleaseDateParser.fast`): Foundation's
 ISO parsing, ~0.3 ms a date, held the main thread seconds per long soap
-as its show info was read (45 s of dropped frames after a launch).
+as its show info was read (45 s of dropped frames after a launch). A collection view drops cells outside its
+own bounds even where the layout still returns them: widen its frame for a
+move that needs them. A tilted view's edges step pixel by pixel unless its
+edge layers have `allowsEdgeAntialiasing` (`FocusTilt.smoothEdges`).
 
 ## Removed / rejected (don't bring back)
 
@@ -1888,10 +1882,6 @@ as its show info was read (45 s of dropped frames after a launch).
   refactor; the sim's held key may be the cause. Check on the TV; if
   there too, time the hold by the presses' own timestamps (`HoldMenu`'s
   timer runs on the main thread, late after a move's work).
-- The billboard's auto-paging is still buggy (found 2026-11-27, to come
-  back to; Select opening the first title is fixed). Its rules to talk
-  over then: a press only restarts the 5 s; it stops at the last title for
-  the visit; any leave restarts the clock; a trailer pages at its end.
 - On the TV (next time on it): in light mode the launch starts on a
   dark screen for a moment, tvOS's own launch snapshot (cached dark on
   the sim whatever the app gave: a light launch image variant, a launch
