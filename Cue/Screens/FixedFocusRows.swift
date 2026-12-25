@@ -241,7 +241,8 @@ struct FixedFocusRows: UIViewControllerRepresentable {
         controller.billboardCardFocus = billboardCardFocus
         controller.billboardPicture = billboardPicture
         controller.pinnedBillboardPicture = pinnedBillboardPicture
-        billboardTrailer?.stage = controller.pinnedStage
+        controller.billboardTrailer = billboardTrailer
+        billboardTrailer?.stage = controller.pinnedStage ?? FixedFocusShowcaseCell.billboardShown
         controller.setBillboardOverlay(billboardOverlay)
         controller.setPageHeader(pageHeader, height: pageHeaderHeight)
     }
@@ -366,6 +367,8 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
         didSet { if !showcaseTrailers.on { showcaseTrailer.rest(on: nil, sound: false) } }
     }
     let showcaseTrailer = StageTrailer()
+    /// The billboard row's, run by Home.
+    weak var billboardTrailer: StageTrailer?
     /// A trailer handed into Details: by then Details covers its card.
     private static let handOverCovered: Double = 1.5
 
@@ -927,7 +930,14 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
             enterRow(rowCell.rowIndex)
             return
         }
-        restShowcase(on: (context.nextFocusedView as? FixedFocusShowcaseCell).flatMap { $0.plays ? $0 : nil })
+        // (The billboard's trailer is Home's: `billboardTrailer`.)
+        let showcase = context.nextFocusedView as? FixedFocusShowcaseCell
+        let onBillboard = showcase?.rowCell.map { isBillboard($0.rowIndex) } ?? false
+        if onBillboard {
+            FixedFocusShowcaseCell.billboardShown = showcase
+            billboardTrailer?.stage = showcase
+        }
+        restShowcase(on: showcase.flatMap { $0.plays && !onBillboard ? $0 : nil })
         if let tile = context.nextFocusedView as? FixedFocusDestinationItem, let rowCell = tile.rowCell,
            rows.indices.contains(rowCell.rowIndex) {
             focusDestination(tile.itemIndex, in: rowCell)
@@ -1064,6 +1074,19 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
                 self.outer.layoutIfNeeded()
             }
         }
+    }
+    /// The billboard's slide along its row, a move too: a Select in it is
+    /// held until it has landed, quickly (`hurryMoves`).
+    func beginSlide() -> Int {
+        // A Select held for the slide before: focus has moved on, it's gone.
+        heldSelect = nil
+        lastMoveID += 1
+        liveMoves.insert(lastMoveID)
+        return lastMoveID
+    }
+    func endSlide(_ id: Int) {
+        guard endMove(id) else { return }
+        runHeldSelect()
     }
     /// False for a move already counted done (hurried).
     private func endMove(_ id: Int) -> Bool { liveMoves.remove(id) != nil }
@@ -1238,7 +1261,8 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
         let row = rows[rowIndex]
         guard row.items.indices.contains(index) else { return }
         let item = row.items[index]
-        onFocusItem(item, nil)
+        onFocusItem(item, isBillboard(rowIndex)
+            ? FixedFocusBillboardPosition(index: index, count: row.items.count) : nil)
         TitlePreloader.shared.focused(rows: rows, row: rowIndex, index: index)
         onDepth(depth(of: rowIndex))
         selected[row.id] = index
@@ -1875,8 +1899,18 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
     private var paging = false
 
     private func page(rowID: String, index: Int) {
-        guard let rowIndex = rows.firstIndex(where: { $0.id == rowID }), isFeatured(rowIndex) else { return }
+        guard let rowIndex = rows.firstIndex(where: { $0.id == rowID }) else { return }
         let row = rows[rowIndex]
+        if isBillboard(rowIndex) {
+            // By itself: focus to the next card, as a press.
+            guard row.items.indices.contains(index),
+                  let cell = outer.cellForItem(at: IndexPath(item: rowIndex, section: 0)) as? FixedFocusRowCell,
+                  let focused = UIFocusSystem.focusSystem(for: view)?.focusedItem as? FixedFocusShowcaseCell,
+                  focused.rowCell === cell, let target = cell.posterCell(at: index) else { return }
+            requestFocus(view: target)
+            return
+        }
+        guard isFeatured(rowIndex) else { return }
         let old = selected[rowID] ?? 0
         guard row.items.indices.contains(index), index != old else { return }
         let cell = outer.cellForItem(at: IndexPath(item: rowIndex, section: 0)) as? FixedFocusRowCell
@@ -2092,7 +2126,7 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
             ModeSwap.shared.heldPress = .play
             return
         }
-        if !isFeatured(rowIndex), !isContinue(rowIndex), item.type != "collection", let onOpenDetails {
+        if !isFeatured(rowIndex), !isBillboard(rowIndex), !isContinue(rowIndex), item.type != "collection", let onOpenDetails {
             // A card playing its trailer: it goes on into Details (the
             // opening plays it, Details takes it — `StageTrailer.adopt`).
             // The card lets go of the picture once Details covers it (its
@@ -2105,7 +2139,7 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
                 }
             }
             onOpenDetails(item)
-        } else if isFeatured(rowIndex) {
+        } else if isFeatured(rowIndex) || isBillboard(rowIndex) {
             onSelectFeatured(item)
         } else if isContinue(rowIndex), rows.indices.contains(rowIndex),
                   let entry = rows[rowIndex].progress[item.id] {

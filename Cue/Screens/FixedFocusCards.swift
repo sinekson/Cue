@@ -288,9 +288,22 @@ final class FixedFocusShowcaseCell: UICollectionViewCell, FixedFocusDestinationI
     private var billboard: ((MetaItem) -> (logo: AnyView, details: AnyView)?)?
     private var billboardHosts: (logo: UIHostingController<AnyView>, details: UIHostingController<AnyView>)?
     private let billboardShade = UIImageView()
+    /// Home's billboard card in focus, or last in it: its trailer's, and
+    /// where Details opens from and Back shrinks into.
+    static weak var billboardShown: FixedFocusShowcaseCell?
 
     private func showBillboard(_ item: MetaItem) {
-        guard let parts = billboard?(item) else { return }
+        guard let parts = billboard?(item) else {
+            // Used again by another row: its own words back.
+            guard billboard == nil, let hosts = billboardHosts else { return }
+            for host in [hosts.logo, hosts.details] { host.view.removeFromSuperview() }
+            billboardShade.removeFromSuperview()
+            billboardHosts = nil
+            for view: UIView in [shade, badges, facts] { view.isHidden = false }
+            tagline.isHidden = !spotlight
+            for view: UIView in [logo, name] { view.alpha = 1 }
+            return
+        }
         for view: UIView in [shade, badges, facts, tagline] { view.isHidden = true }
         for view: UIView in [logo, name] { view.alpha = 0 }
         func screen(_ view: AnyView) -> AnyView {

@@ -506,9 +506,7 @@ final class FixedFocusRowCell: UICollectionViewCell, UICollectionViewDataSource,
         stage?.frame = CGRect(x: 0, y: -FixedFocusMetrics.rowTop, width: 1920,
                               height: StagePictureView.pictureSize.height)
         stripHost.frame = bounds
-        // A destination strip: the screen plus the overscan on both sides.
-        destinationStrip?.frame = CGRect(x: -over, y: cardsTop,
-                                         width: 1920 + 2 * over, height: cardHeight)
+        destinationStrip?.frame = stripFrame
         // Covers the list wherever its cards (and their lift) reach.
         UIView.performWithoutAnimation { applyConcealMask() }
         // The box at the spot (made before the strip had its place).
@@ -643,6 +641,7 @@ final class FixedFocusRowCell: UICollectionViewCell, UICollectionViewDataSource,
             return
         }
         shownRow = row.map { ($0.id, $0.contentKey) }
+        widen(left: 0, right: 0)
         dropBox()
         if isDestination {
             // Scrolled by their own rule (see `windowOffset`).
@@ -741,6 +740,7 @@ final class FixedFocusRowCell: UICollectionViewCell, UICollectionViewDataSource,
             }
         }
         shownRow = (row.id, row.contentKey)
+        widen(left: 0, right: 0)
         let index = min(selectedIndex, max(row.items.count - 1, 0))
         // The cards that stay but show something new (a picture, a
         // Continue Watching entry): redrawn in place after the slide.
@@ -990,12 +990,71 @@ final class FixedFocusRowCell: UICollectionViewCell, UICollectionViewDataSource,
         if feature { featureLayout.focused = index }
         rowMoves += 1
         let move = rowMoves
+        // The billboard's slide is long enough to press in: a move, so a
+        // press finishes it first.
+        let slide = controller.isBillboard(rowIndex) && offset != cv.contentOffset.x + widened.left ? controller.beginSlide() : nil
+        keepCards(slidingTo: offset, in: cv)
+        let target = offset - widened.left
         FixedFocusMotion.run(duration: controller.isBillboard(rowIndex) ? FixedFocusMotion.billboardSlide
                                 : Motion.moveDuration) {
             if relayout { self.applyFeature(in: cv) }
-            if offset != cv.contentOffset.x { cv.contentOffset = CGPoint(x: offset, y: 0) }
+            if target != cv.contentOffset.x { cv.contentOffset = CGPoint(x: target, y: 0) }
             self.applyNameRoom(focusing: index)
-        } completion: { _ in self.boxMoveEnded(move) }
+        } completion: { [weak controller] _ in
+            self.boxMoveEnded(move)
+            self.letCardsGo(after: move)
+            if let slide { controller?.endSlide(slide) }
+        }
+    }
+
+    /// A destination strip's place: the screen plus the overscan on both
+    /// sides, and what a slide needs past it (`widened`).
+    private var stripFrame: CGRect {
+        let over = FixedFocusStripLayout.overscan
+        return CGRect(x: -over - widened.left, y: cardsTop,
+                      width: 1920 + 2 * over + widened.left + widened.right, height: cardHeight)
+    }
+    /// How much wider the strip is than its overscan, for a slide's length:
+    /// a card outside its bounds is dropped at once, and the billboard's step
+    /// is wider than the overscan (on a second quick press the first card
+    /// vanished in the middle of its way out). Always this wide, it would
+    /// hold two more full pictures each side. Its scroll offset is the row's
+    /// less the left part.
+    private var widened: (left: CGFloat, right: CGFloat) = (0, 0)
+    /// (Nothing seen moves: the running slide adds to where the strip is.)
+    private func widen(left: CGFloat, right: CGFloat) {
+        guard let cv = destinationStrip, widened != (left, right) else { return }
+        let offset = cv.contentOffset.x + widened.left - left
+        widened = (left, right)
+        UIView.performWithoutAnimation {
+            cv.frame = stripFrame
+            cv.contentOffset = CGPoint(x: offset, y: 0)
+        }
+    }
+
+    /// Wide enough for the cards between what's on screen now and where the
+    /// row lands.
+    private func keepCards(slidingTo offset: CGFloat, in cv: UICollectionView) {
+        guard cv.collectionViewLayout === flowLayout else { return }
+        let over = FixedFocusStripLayout.overscan
+        let end = CGRect(x: offset, y: 0, width: 1920 + 2 * over, height: cardHeight)
+        let now = (cv.layer.presentation() ?? cv.layer).bounds.minX + widened.left
+        let way = CGRect(x: now + over, y: 0, width: 1920, height: cardHeight).union(end)
+        let frames = cv.indexPathsForVisibleItems
+            .compactMap { flowLayout.layoutAttributesForItem(at: $0)?.frame }
+            .filter { $0.intersects(way) && !$0.intersects(end) }
+        widen(left: frames.map { end.minX - $0.minX }.max().map { max(0, $0) } ?? 0,
+              right: frames.map { $0.maxX - end.maxX }.max().map { max(0, $0) } ?? 0)
+    }
+
+    /// The slide over, the strip its own width again. (A hurried move's
+    /// completion comes at its start: once that has ended too.)
+    private func letCardsGo(after move: Int) {
+        guard widened != (0, 0) else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2 * FixedFocusRowsController.hurryDuration) { [weak self] in
+            guard let self, move == self.rowMoves else { return }
+            self.widen(left: 0, right: 0)
+        }
     }
 
     /// A showcase card (a row's cell, or a large row's box): the title, its
@@ -1264,6 +1323,7 @@ final class FixedFocusRowCell: UICollectionViewCell, UICollectionViewDataSource,
     func aim(_ index: Int, animated: Bool = true) {
         guard isDestination, let cv = destinationStrip, let controller, let row,
               row.items.indices.contains(index) else { return }
+        widen(left: 0, right: 0)
         let card = controller.destinationCard(rowIndex)
         windowStart = index
         if controller.isFeature(rowIndex), featureLayout.focused != index {

@@ -1005,7 +1005,6 @@ struct HomeUIKitView: View {
         }
     }
 
-    static let billboardIsRow = true
     /// EXPERIMENT: the billboard's row with the pictures its card shows.
     private var billboardAsRow: [HomeRow] {
         rows.map { row in
@@ -1065,7 +1064,8 @@ struct HomeUIKitView: View {
                            billboardPageText: { AnyView(billboardText($0, part: .logo)) },
                            billboardPageDetails: { [billboardRecord] in
                                AnyView(billboardDetails($0, record: billboardRecord))
-                           }) { item, position in
+                           },
+                           billboardTrailer: trailer) { item, position in
                 // Every arrival on the billboard (back from the top bar, on
                 // the same title too) starts its paging clock over.
                 if position != nil { autoPageVisit &+= 1 }
@@ -1719,11 +1719,11 @@ extension HomeUIKitView {
     func openBillboardTitle(_ item: MetaItem) {
         guard let onSelectFeatured else { onSelect(item); return }
         DetailTransition.shared.open(item, keepsPicture: true, trailer: trailer.handOver(),
-                                     from: StagePictureView.homeCardShown?.openingWindow(),
+                                     from: FixedFocusShowcaseCell.billboardShown?.backWindow(),
                                      back: {
-                                         guard let home = StagePictureView.homeCardShown,
-                                               home.shownItemID == item.id else { return nil }
-                                         return home.openingWindow()
+                                         guard let home = FixedFocusShowcaseCell.billboardShown,
+                                               home.item?.id == item.id else { return nil }
+                                         return home.backWindow()
                                      }) { onSelectFeatured(item) }
     }
 
@@ -1753,8 +1753,7 @@ extension HomeUIKitView {
     }
 
     private func primeBillboard() {
-        // EXPERIMENT: a row's card plays its own trailer; no paging by itself.
-        guard !Self.billboardIsRow, billboard == nil, billboardItem == nil,
+        guard billboard == nil, billboardItem == nil,
               let row = rows.first(where: { $0.id == featuredRowID }), let first = row.items.first
         else { return }
         billboardItem = first
