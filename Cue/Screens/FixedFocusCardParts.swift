@@ -385,6 +385,7 @@ final class FocusTilt {
                 }
                 sheen.opacity = style.sheenOpacity
             }
+            Self.smoothEdges(target.layer)
             host.addMotionEffect(next)
         } else {
             if attachedHost == nil, probe == nil, targetView == nil,
@@ -428,6 +429,18 @@ final class FocusTilt {
             foregroundView = nil
             elevatedHostLayer = nil
             elevatedLayer = nil
+        }
+    }
+
+    /// The layers that draw a tilted view's edge, smoothed: Core Animation
+    /// leaves a turned edge in steps unless asked (plain to see along the
+    /// billboard's and Today's Pick's long top and foot). Only those as large
+    /// as the view: nothing inside it has an edge there.
+    private static func smoothEdges(_ layer: CALayer) {
+        layer.allowsEdgeAntialiasing = true
+        for sub in layer.sublayers ?? []
+        where sub.bounds.width >= layer.bounds.width - 1 && sub.bounds.height >= layer.bounds.height - 1 {
+            smoothEdges(sub)
         }
     }
 
