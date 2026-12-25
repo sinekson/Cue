@@ -25,6 +25,8 @@ struct FixedFocusRows: UIViewControllerRepresentable {
     var showcaseTrailers: (on: Bool, sound: Bool) = (false, false)
     /// Of them, Today's Pick: one card the content's width (`spotlightCard`).
     var spotlightRowIDs: Set<String> = []
+    /// See `FixedFocusRowShapes.billboardRowIDs`.
+    var billboardRowIDs: Set<String> = []
     /// Poster rows as large landscape rows (`FixedFocusFeatureLayout`; Home).
     var featureRows = false
     /// Names under moving-focus cards (Home has none: the art says it).
@@ -205,7 +207,7 @@ struct FixedFocusRows: UIViewControllerRepresentable {
         controller.shapes = FixedFocusRowShapes(
             featuredRowID: featuredRowID, continueRowID: continueRowID, landscapeRowIDs: landscapeRowIDs,
             destinationRowIDs: destinationRowIDs, rankedRowIDs: rankedRowIDs, gridRowIDs: gridRowIDs,
-            showcaseRowIDs: showcaseRowIDs, spotlightRowIDs: spotlightRowIDs, bannerRowIDs: bannerRowIDs,
+            showcaseRowIDs: showcaseRowIDs, spotlightRowIDs: spotlightRowIDs, billboardRowIDs: billboardRowIDs, bannerRowIDs: bannerRowIDs,
             bannerHeight: bannerHeight, portraitRowIDs: portraitRowIDs, logoRowIDs: logoRowIDs,
             customHeights: customRows.mapValues(\.height), featureRows: featureRows, captions: captions)
         controller.onHeaderFocus = onHeaderFocus
@@ -292,6 +294,7 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
     func isGrid(_ r: Int) -> Bool { shapes.isGrid(row(r)) }
     func isShowcase(_ r: Int) -> Bool { shapes.isShowcase(row(r)) }
     func isSpotlight(_ r: Int) -> Bool { shapes.isSpotlight(row(r)) }
+    func isBillboard(_ r: Int) -> Bool { shapes.isBillboard(row(r)) }
     func isBanner(_ r: Int) -> Bool { shapes.isBanner(row(r)) }
     func isLogo(_ r: Int) -> Bool { shapes.isLogo(row(r)) }
     func isDestination(_ r: Int) -> Bool { shapes.isDestination(row(r)) }
@@ -325,6 +328,8 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
     /// (nil: not centred, or the billboard).
     func centredDrop(_ r: Int) -> CGFloat? {
         guard centred, rows.indices.contains(r), !isFeatured(r) else { return nil }
+        // The billboard as a row: where its card is, under the top bar.
+        if isBillboard(r) { return StagePictureView.homeCard.minY - FixedFocusMetrics.titleHeight - rowTop }
         // (A Top 10's grid: with its name, so the rows above and below
         // both keep a peek.)
         let whole = isGrid(r)
@@ -748,6 +753,7 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
             self?.drawnHeight($0) ?? FixedFocusMetrics.titleHeight + FixedFocusMetrics.height
         }
         layout.centredDrop = { [weak self] in self?.centredDrop($0) }
+        layout.nextTop = { [weak self] in self?.isBillboard($0) == true ? FixedFocusRowsLayout.nextNameY : nil }
         layout.featuredRow = { [weak self] in
             guard let self else { return nil }
             return self.rows.firstIndex { $0.id == self.featuredRowID }
@@ -875,6 +881,16 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
             let kept = rows[1] == nil && !(context.nextFocusedView is TopBarItem) && cardFocus.details
             setBillboardLit(lit, details: lit || kept,
                             inScroll: rows[0] != nil && rows[1] != nil && rows[0] != rows[1])
+        }
+        // The billboard as a row: its details go while focus is in the top bar.
+        if !HoldMenu.shared.isOpen, isBillboard(focusedRow) {
+            let shown = !(context.nextFocusedView is TopBarItem)
+            if shown || context.previouslyFocusedView != nil {
+                FixedFocusMotion.run(duration: Self.billboardFocusMove) {
+                    (self.outer.cellForItem(at: IndexPath(item: self.focusedRow, section: 0)) as? FixedFocusRowCell)?
+                        .setBillboardDetails(shown)
+                } completion: { _ in }
+            }
         }
         // Back in view after hiding, the system puts focus on the first
         // card on screen (without asking): on to `returnRow`'s instead,
@@ -1612,6 +1628,11 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
 
     /// The header as far up as the first row has gone.
     private func applyPageHeaderPosition() {
+        if isBillboard(0), let top = outer.layoutAttributesForItem(at: IndexPath(item: 0, section: 0))?.frame.minY {
+            // The top bar goes up with the billboard row.
+            TopBarFollow.shared.set(min(0, top - FixedFocusRowsLayout.overscan
+                                        - (StagePictureView.homeCard.minY - FixedFocusMetrics.titleHeight)))
+        }
         guard let host = pageHeaderHost,
               let top = outer.layoutAttributesForItem(at: IndexPath(item: 0, section: 0))?.frame.minY else { return }
         if focusedRow == 0 { pageHeaderRest = top }

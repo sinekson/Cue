@@ -97,6 +97,9 @@ final class FixedFocusRowsLayout: UICollectionViewLayout {
     /// measured — see `FixedFocusCustomRow.contentHeight`). Coming into it,
     /// the rows only scroll as far as needed to show it all.
     var customContent: (Int) -> CGFloat? = { _ in nil }
+    /// The next row's top with this one in focus, where it isn't the usual
+    /// gap below (the billboard as a row).
+    var nextTop: (Int) -> CGFloat? = { _ in nil }
     /// The Featured row (the billboard), if any.
     var featuredRow: () -> Int? = { nil }
     /// Billboard in focus, scrolling to or from the rows: the rows below are
@@ -180,7 +183,7 @@ final class FixedFocusRowsLayout: UICollectionViewLayout {
             y[f] = focusY
             if f + 1 < count {
                 let after = focusY + drawnHeight(f) + gap
-                y[f + 1] = (centred == nil ? min(after, lowestBelow) : after)
+                y[f + 1] = nextTop(f) ?? (centred == nil ? min(after, lowestBelow) : after)
             }
             // Further down: the same gap below each row (its height, captions
             // in) — a row coming up to be next doesn't move again.

@@ -1005,22 +1005,35 @@ struct HomeUIKitView: View {
         }
     }
 
+    static let billboardIsRow = true
+    /// EXPERIMENT: the billboard's row with the pictures its card shows.
+    private var billboardAsRow: [HomeRow] {
+        rows.map { row in
+            guard row.id == featuredRowID else { return row }
+            var row = row
+            for item in row.items { row.art[item.id] = TMDBService.originalSize(item.background) ?? item.poster }
+            return row
+        }
+    }
+
     private var homeLayers: some View {
         ZStack(alignment: .topLeading) {
             ATVBackground()
-            FixedFocusRows(rows: HomeRow.withEpisodeStates(rows, hideSpoilers: hideSpoilers, watched: watchedStore),
-                           featuredRowID: featuredRowID, continueRowID: continueRowID,
+            FixedFocusRows(rows: HomeRow.withEpisodeStates(billboardAsRow, hideSpoilers: hideSpoilers, watched: watchedStore),
+                           featuredRowID: "", continueRowID: continueRowID,
                            active: active,
                            // Episode rows: Continue Watching's cards.
                            landscapeRowIDs: Set(rows.filter { $0.shape == .episode }.map(\.id)),
                            // Every row: moving focus, its cards by its
                            // shape (`CueRows.CardShape`; posters unless said).
-                           destinationRowIDs: Set(rows.map(\.id).filter { $0 != featuredRowID }),
+                           destinationRowIDs: Set(rows.map(\.id)),
                            // Top 10: each card's place beside it.
                            rankedRowIDs: Set(rows.filter { $0.shape == .ranked }.map(\.id)),
-                           showcaseRowIDs: Set(rows.filter { $0.shape == .tall || $0.shape == .spotlight }.map(\.id)),
+                           showcaseRowIDs: Set(rows.filter { $0.shape == .tall || $0.shape == .spotlight }.map(\.id)).union([featuredRowID]),
                            showcaseTrailers: (homeSettings.heroTrailersEnabled, homeSettings.heroTrailerSound),
                            spotlightRowIDs: Set(rows.filter { $0.shape == .spotlight }.map(\.id)),
+                           // EXPERIMENT: the billboard a row like any other.
+                           billboardRowIDs: [featuredRowID],
                            featureRows: true, captions: false, centred: true,
                            onSelect: onSelect,
                            onSelectFeatured: { openBillboardTitle($0) },
@@ -1042,33 +1055,17 @@ struct HomeUIKitView: View {
                            // hold: the card's menu). (Its buttons, as
                            // Details', were before.)
                            externalBillboard: false,
+                           hiddenTitleRowIDs: [featuredRowID],
                            // The billboard paging (its buttons, and by itself
                            // — Settings → Appearance → Billboard pages by itself).
                            command: billboardCommand,
-                           // The billboard as Details': the first row peeks up
-                           // the bottom edge (its name above its cards); the
-                           // billboard goes up until its hard edge is at the
-                           // top bar's middle — the usual peek, the dots in it.
-                           rigidRest: Self.rigidRowRest,
-                           rigidNameY: FixedFocusRowsLayout.nextNameY,
-                           rigidPeek: Self.firstRowPeek,
-                           rigidPeekShowsName: true,
-                           billboardOverlay: billboardOverlay,
-                           billboardOverlayBelowRows: true,
                            // Its text on its pictures: each title one card.
                            // (The record's count read here: only in the
                            // closures, a rating coming in redrew nothing.)
                            billboardPageText: { AnyView(billboardText($0, part: .logo)) },
                            billboardPageDetails: { [billboardRecord] in
                                AnyView(billboardDetails($0, record: billboardRecord))
-                           },
-                           // The picture under the text: the controller's own,
-                           // moved with the billboard's distance.
-                           pinnedBillboardPicture: true,
-                           billboardTrailer: trailer,
-                           rigidBillboardTravel: Self.rigidBillboardTravel,
-                           billboardCard: StagePictureView.homeCard,
-                           billboardCardFocus: true) { item, position in
+                           }) { item, position in
                 // Every arrival on the billboard (back from the top bar, on
                 // the same title too) starts its paging clock over.
                 if position != nil { autoPageVisit &+= 1 }
@@ -1756,7 +1753,8 @@ extension HomeUIKitView {
     }
 
     private func primeBillboard() {
-        guard billboard == nil, billboardItem == nil,
+        // EXPERIMENT: a row's card plays its own trailer; no paging by itself.
+        guard !Self.billboardIsRow, billboard == nil, billboardItem == nil,
               let row = rows.first(where: { $0.id == featuredRowID }), let first = row.items.first
         else { return }
         billboardItem = first

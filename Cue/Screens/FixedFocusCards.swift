@@ -282,6 +282,50 @@ final class FixedFocusShowcaseCell: UICollectionViewCell, FixedFocusDestinationI
     /// Today's Pick: the content's width, on the backdrop, its description
     /// under the facts.
     private(set) var spotlight = false
+    /// EXPERIMENT, the billboard as a row: its card's logo and details as
+    /// they were (`HomeView.billboardText`, laid out on the screen), hosted
+    /// here in place of this card's own words.
+    private var billboard: ((MetaItem) -> (logo: AnyView, details: AnyView)?)?
+    private var billboardHosts: (logo: UIHostingController<AnyView>, details: UIHostingController<AnyView>)?
+    private let billboardShade = UIImageView()
+
+    private func showBillboard(_ item: MetaItem) {
+        guard let parts = billboard?(item) else { return }
+        for view: UIView in [shade, badges, facts, tagline] { view.isHidden = true }
+        for view: UIView in [logo, name] { view.alpha = 0 }
+        func screen(_ view: AnyView) -> AnyView {
+            AnyView(view.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading))
+        }
+        if let billboardHosts {
+            billboardHosts.logo.rootView = screen(parts.logo)
+            billboardHosts.details.rootView = screen(parts.details)
+            return
+        }
+        let hosts = (logo: UIHostingController(rootView: screen(parts.logo)),
+                     details: UIHostingController(rootView: screen(parts.details)))
+        for host in [hosts.logo, hosts.details] {
+            host.overrideUserInterfaceStyle = .dark
+            host.view.backgroundColor = .clear
+            host.view.isUserInteractionEnabled = false
+            host.safeAreaRegions = []
+        }
+        title.addSubview(hosts.logo.view)
+        words.addSubview(hosts.details.view)
+        hosts.details.view.alpha = detailsShown ? 1 : 0
+        stage.insertSubview(billboardShade, belowSubview: words)
+        billboardHosts = hosts
+    }
+
+    private func layoutBillboard() {
+        let card = StagePictureView.homeCard, size = StagePictureView.pictureSize
+        let screen = CGRect(x: -card.minX, y: -card.minY, width: size.width, height: size.height)
+        billboardHosts?.logo.view.frame = screen
+        billboardHosts?.details.view.frame = screen
+        billboardShade.image = StageArt.cardShade(card)
+        billboardShade.frame = screen.insetBy(dx: -StagePictureView.drift, dy: 0)
+        titleDrop = FixedFocusBillboardText.logoDrop
+    }
+
     /// Its trailer after a rest: tall cards, and a large row's open card.
     var plays: Bool { rank == nil }
     private let place = UILabel()
@@ -377,7 +421,9 @@ final class FixedFocusShowcaseCell: UICollectionViewCell, FixedFocusDestinationI
     required init?(coder: NSCoder) { fatalError() }
 
     func configure(_ item: MetaItem, index: Int, rowCell: FixedFocusRowCell?, art poster: String?,
-                   badges shown: [CardBadge], rank: Int? = nil, feature: Bool = false, spotlight: Bool = false) {
+                   badges shown: [CardBadge], rank: Int? = nil, feature: Bool = false, spotlight: Bool = false,
+                   billboard: ((MetaItem) -> (logo: AnyView, details: AnyView)?)? = nil) {
+        self.billboard = billboard
         self.spotlight = spotlight
         configuredIndex = index
         self.rowCell = rowCell
@@ -405,8 +451,8 @@ final class FixedFocusShowcaseCell: UICollectionViewCell, FixedFocusDestinationI
             backdropWanted = false
             tintBadges(feature ? backdropArt : art)
             FixedFocusImages.load(art, into: picture,
-                                  maxDimension: feature ? PictureSize.featurePoster : 0,
-                                  fill: feature ? nil : PictureSize.fill(cardSize), faces: true,
+                                  maxDimension: billboard != nil ? PictureSize.screen : feature ? PictureSize.featurePoster : 0,
+                                  fill: feature || billboard != nil ? nil : PictureSize.fill(cardSize), faces: true,
                                   waiting: { [weak self] waiting in
                 guard let self else { return }
                 self.loadingCard.follow(waiting: waiting)
@@ -429,15 +475,17 @@ final class FixedFocusShowcaseCell: UICollectionViewCell, FixedFocusDestinationI
             extras?.cancel()
             if rank == nil {
                 extras = Task { @MainActor [weak self] in
-                    guard await TitleRecords.shared.refresh(item, [.show, .facts]),
+                    guard await TitleRecords.shared.refresh(item, self?.billboard != nil ? [.show, .facts, .ratings] : [.show, .facts]),
                           let self, !Task.isCancelled, self.item?.id == item.id else { return }
                     self.parts = self.line(item)
                     self.fitFacts()
                     self.showBadges(item)
+                    self.showBillboard(item)
                     self.setNeedsLayout()
                 }
             }
         }
+        showBillboard(item)
         // Out of a large row: its words and shade back.
         if !feature, featureChanged { setOpen(true) }
         if !isFocused { tilt.detach(from: self, reset: true) }
@@ -608,7 +656,10 @@ final class FixedFocusShowcaseCell: UICollectionViewCell, FixedFocusDestinationI
             backdrop.frame = fill(backdrop.image, art: nil, in: FixedFocusFeatureLayout.large)
             trailerSurface?.frame = CGRect(origin: .zero, size: FixedFocusFeatureLayout.large)
         } else {
-            picture.frame = fill(picture.image, art: art, in: card.bounds.size)
+            let home = StagePictureView.homeCard
+            picture.frame = billboard != nil
+                ? StagePictureView.cardPicture(in: home, url: art).offsetBy(dx: -home.minX, dy: -home.minY)
+                : fill(picture.image, art: art, in: card.bounds.size)
             trailerSurface?.frame = card.bounds
         }
     }
@@ -663,6 +714,7 @@ final class FixedFocusShowcaseCell: UICollectionViewCell, FixedFocusDestinationI
         let titleBottom = y - logoGap + 6
         // Out of focus, the logo's foot where the facts' baseline is.
         titleDrop = face.height - footPad - Self.lowFoot - titleBottom
+        if billboard != nil { layoutBillboard() }
         UIView.performWithoutAnimation {
             title.transform = detailsShown ? .identity : CGAffineTransform(translationX: 0, y: titleDrop)
         }
@@ -688,7 +740,7 @@ final class FixedFocusShowcaseCell: UICollectionViewCell, FixedFocusDestinationI
     func setDetailsShown(_ shown: Bool, animated: Bool) {
         guard shown != detailsShown else { return }
         detailsShown = shown
-        let texts: [UIView] = [badges, facts, tagline]
+        let texts: [UIView] = billboard != nil ? [billboardHosts?.details.view].compactMap { $0 } : [badges, facts, tagline]
         let lowered = CGAffineTransform(translationX: 0, y: titleDrop)
         FixedFocusDetails.move(title, to: shown ? .identity : lowered, animated: animated)
         FixedFocusDetails.fade(texts, shown: shown, animated: animated)
@@ -717,14 +769,18 @@ final class FixedFocusShowcaseCell: UICollectionViewCell, FixedFocusDestinationI
             tilt.detach(from: self, reset: false)
             return
         }
-        _ = FixedFocusMotion.focusChange(context) { self.applyFocus(focused) }
+        // The billboard's along its row: grown and shrunk with the slide.
+        let slides = billboard != nil && (passesFocusAlong(context)
+            || (context.previouslyFocusedView as? FixedFocusShowcaseCell)?.superview === superview)
+        _ = FixedFocusMotion.focusChange(context, duration: slides ? FixedFocusMotion.billboardSlide
+                                         : Motion.moveDuration) { self.applyFocus(focused) }
     }
 
     /// Focused, grown. Wider cards (a large row's open card, Today's Pick)
     /// grow, press and hold by the tall cards' points, not their share
     /// (6 % of a wide card's width was far more than theirs).
     private var cardSize: CGSize {
-        spotlight ? FixedFocusMetrics.spotlightCard : feature ? FixedFocusMetrics.featureCard
+        billboard != nil ? StagePictureView.homeCard.size : spotlight ? FixedFocusMetrics.spotlightCard : feature ? FixedFocusMetrics.featureCard
             : rank != nil ? FixedFocusMetrics.rankedCard : FixedFocusMetrics.showcaseCard
     }
     private var lift: CGFloat { FixedFocusMetrics.focusLift(cardSize) }
@@ -1794,12 +1850,13 @@ enum FixedFocusMotion {
     /// page goes in, coming back on Back): the page's still shows the card
     /// as it was, and the live one growing or shrinking under it read as
     /// a grow and a shrink, flickering.
-    static func focusChange(_ context: UIFocusUpdateContext, _ animations: @escaping () -> Void) -> Bool {
+    static func focusChange(_ context: UIFocusUpdateContext, duration: Double = Motion.moveDuration,
+                            _ animations: @escaping () -> Void) -> Bool {
         if PageFade.shared.busy, context.focusHeading.isEmpty {
             UIView.performWithoutAnimation(animations)
             return false
         }
-        run(duration: Motion.moveDuration, animations: animations) { _ in }
+        run(duration: duration, animations: animations) { _ in }
         return true
     }
 
@@ -1823,6 +1880,11 @@ enum FixedFocusMotion {
                        options: [.beginFromCurrentState, .allowUserInteraction],
                        animations: animations, completion: completion)
     }
+
+    /// The billboard as a row, Left/Right: nearly a screen's way a press
+    /// (1,750 pt; a poster's step is 300), so its own, longer spring (on
+    /// the rows' 0.35 s it shot past).
+    static let billboardSlide: Double = 0.8
 
     /// Between the billboard and the rows: a row step's own length (Home's
     /// card scrolls as a row; 0.6, a little longer for the longer way,

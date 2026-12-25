@@ -25,6 +25,9 @@ struct FixedFocusRowShapes: Equatable {
     var showcaseRowIDs: Set<String> = []
     /// Today's Pick: its one card the content's width.
     var spotlightRowIDs: Set<String> = []
+    /// EXPERIMENT: the billboard as a row like any other: a showcase card a
+    /// title, Home's billboard card's size and look.
+    var billboardRowIDs: Set<String> = []
     /// One wide banner (Search's Top Result), and its height.
     var bannerRowIDs: Set<String> = []
     var bannerHeight = FixedFocusMetrics.bannerHeight
@@ -50,6 +53,7 @@ struct FixedFocusRowShapes: Equatable {
     func isGrid(_ row: HomeRow?) -> Bool { isRanked(row) || has(row, gridRowIDs) }
     func isShowcase(_ row: HomeRow?) -> Bool { has(row, showcaseRowIDs) }
     func isSpotlight(_ row: HomeRow?) -> Bool { has(row, spotlightRowIDs) }
+    func isBillboard(_ row: HomeRow?) -> Bool { has(row, billboardRowIDs) }
     func isBanner(_ row: HomeRow?) -> Bool { has(row, bannerRowIDs) }
     func isPortrait(_ row: HomeRow?) -> Bool { has(row, portraitRowIDs) }
     func isLogo(_ row: HomeRow?) -> Bool { has(row, logoRowIDs) }
@@ -92,6 +96,7 @@ struct FixedFocusRowShapes: Equatable {
         let landscape = CGSize(width: FixedFocusMetrics.landscapeWidth(height: FixedFocusMetrics.landscapeHeight),
                                height: FixedFocusMetrics.landscapeHeight)
         if isBanner(row) { return CGSize(width: FixedFocusMetrics.bannerWidth, height: bannerHeight) }
+        if isBillboard(row) { return StagePictureView.homeCard.size }
         if isSpotlight(row) { return FixedFocusMetrics.spotlightCard }
         if isShowcase(row) { return FixedFocusMetrics.showcaseCard }
         if isFeature(row) { return FixedFocusMetrics.featureCard }
@@ -136,6 +141,7 @@ struct FixedFocusRowShapes: Equatable {
         if let custom = customHeight(row) { return custom }
         let count = row?.items.count ?? 0
         if isBanner(row) { return bannerHeight }
+        if isBillboard(row) { return StagePictureView.homeCard.height }
         if isSpotlight(row) { return FixedFocusMetrics.spotlightCard.height }
         if isShowcase(row) { return FixedFocusMetrics.showcaseCard.height }
         if isFeature(row) { return FixedFocusMetrics.featureCard.height }

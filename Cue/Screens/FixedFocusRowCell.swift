@@ -990,7 +990,8 @@ final class FixedFocusRowCell: UICollectionViewCell, UICollectionViewDataSource,
         if feature { featureLayout.focused = index }
         rowMoves += 1
         let move = rowMoves
-        FixedFocusMotion.run(duration: Motion.moveDuration) {
+        FixedFocusMotion.run(duration: controller.isBillboard(rowIndex) ? FixedFocusMotion.billboardSlide
+                                : Motion.moveDuration) {
             if relayout { self.applyFeature(in: cv) }
             if offset != cv.contentOffset.x { cv.contentOffset = CGPoint(x: offset, y: 0) }
             self.applyNameRoom(focusing: index)
@@ -1007,7 +1008,20 @@ final class FixedFocusRowCell: UICollectionViewCell, UICollectionViewDataSource,
             ? row.badges[item.id].map { [$0] } ?? [] : row.badges(for: item)
         cell.configure(item, index: index, rowCell: self, art: row.art[item.id],
                        badges: badges, rank: ranked ? index + 1 : nil,
-                       feature: controller.isFeature(rowIndex), spotlight: controller.isSpotlight(rowIndex))
+                       feature: controller.isFeature(rowIndex),
+                       spotlight: controller.isSpotlight(rowIndex) || controller.isBillboard(rowIndex),
+                       billboard: controller.isBillboard(rowIndex) ? { [weak controller] item in
+                           guard let controller, let logo = controller.billboardPageText,
+                                 let details = controller.billboardPageDetails else { return nil }
+                           return (controller.environment(logo(item)), controller.environment(details(item)))
+                       } : nil)
+    }
+
+    /// The billboard as a row: its details, in the caller's animation.
+    func setBillboardDetails(_ shown: Bool) {
+        for case let card as FixedFocusShowcaseCell in destinationStrip?.visibleCells ?? [] {
+            card.setDetailsShown(shown, animated: true)
+        }
     }
 
     /// A large row: the cards to their new frames and the box to its title
