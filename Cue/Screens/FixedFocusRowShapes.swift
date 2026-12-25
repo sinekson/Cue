@@ -25,7 +25,7 @@ struct FixedFocusRowShapes: Equatable {
     var showcaseRowIDs: Set<String> = []
     /// Today's Pick: its one card the content's width.
     var spotlightRowIDs: Set<String> = []
-    /// EXPERIMENT: the billboard as a row like any other: a showcase card a
+    /// Home's billboard, a row like any other: a showcase card a
     /// title, Home's billboard card's size and look.
     var billboardRowIDs: Set<String> = []
     /// One wide banner (Search's Top Result), and its height.

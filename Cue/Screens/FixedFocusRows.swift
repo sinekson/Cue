@@ -122,24 +122,19 @@ struct FixedFocusRows: UIViewControllerRepresentable {
     /// Its height from the top of the screen: no more than its content needs
     /// — over the rows it hides them from focus (tvOS skips what's covered).
     var billboardOverlayHeight: CGFloat = 1080
-    /// The overlay UNDER the rows (Home: its dots reach down over the first
-    /// row's peek — over the rows it would hide it from focus).
-    var billboardOverlayBelowRows = false
-    /// The billboard's text ON its pictures (Home): each picture carries
-    /// its title's text — one card, sliding as one (`StagePictureView`).
+    /// The billboard's text on its picture, one card (Home's row's cards,
+    /// Details' card).
     var billboardPageText: ((MetaItem) -> AnyView)? = nil
     /// What of it only shows in focus (Home's card; `billboardPageText` is
     /// then its logo alone), as the rows' cards' (`FixedFocusDetails`).
     var billboardPageDetails: ((MetaItem) -> AnyView)? = nil
-    /// RIGID billboard (Home): its picture doesn't scroll with the rows — it
-    /// stays, blurs and darkens on the way down, then gives way to the
-    /// background's colours (`StagePictureView.blursBelow`).
+    /// The billboard's picture (Details): behind the rows, not in one of
+    /// them, moved up with them.
     var pinnedBillboardPicture = false
     /// The billboard's trailer plays on the pinned picture.
     var billboardTrailer: StageTrailer? = nil
     /// How far the billboard itself (picture, text) goes up for the first
-    /// row, if not the rows' distance (Home: until its edge is at the top
-    /// bar's middle — the rows' usual peek above).
+    /// row, if not the rows' distance.
     var rigidBillboardTravel: CGFloat? = nil
     /// The pinned picture as a card here (screen points; nil: the whole
     /// picture): Home's billboard card, Details' card.
@@ -147,9 +142,6 @@ struct FixedFocusRows: UIViewControllerRepresentable {
     /// Details' trailer full screen: the card opens to the screen, the rows
     /// and the buttons fade (`StagePictureView.setFullScreen`).
     var billboardFull = false
-    /// The card takes focus (Home): grown, its shadow, the top bar on it.
-    /// Off: a card on the page (Details, its buttons under it).
-    var billboardCardFocus = false
     /// The billboard's picture, if not its title's own (Details': the
     /// one it opened with).
     var billboardPicture: String? = nil
@@ -234,11 +226,9 @@ struct FixedFocusRows: UIViewControllerRepresentable {
         controller.setPlaceholder(placeholder)
         if let command { controller.run(command) }
         controller.billboardOverlayHeight = billboardOverlayHeight
-        controller.billboardOverlayBelowRows = billboardOverlayBelowRows
         controller.rigidBillboardTravel = rigidBillboardTravel
         controller.billboardCard = billboardCard
         controller.billboardFull = billboardFull
-        controller.billboardCardFocus = billboardCardFocus
         controller.billboardPicture = billboardPicture
         controller.pinnedBillboardPicture = pinnedBillboardPicture
         controller.billboardTrailer = billboardTrailer
@@ -870,22 +860,7 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
             return
         }
         if heldRows != nil { DispatchQueue.main.async { self.applyHeldRows() } }
-        // Home's billboard card: grown while focus is on it (its hidden
-        // cards; a hold menu over it keeps it so).
-        if !HoldMenu.shared.isOpen {
-            let rows = [context.previouslyFocusedView, context.nextFocusedView]
-                .map { $0.flatMap { Self.rowCell(containing: $0) }?.rowIndex }
-            // Between the billboard and the rows, it grows (or shrinks) as
-            // part of the scroll — in its move, as a row's grown card is
-            // part of the rows' (on its own 0.3 s spring beside the scroll's
-            // 0.6 the gap closed on two clocks). To and from the top bar:
-            // focus's.
-            let lit = rows[1].map { isFeatured($0) } ?? false
-            let kept = rows[1] == nil && !(context.nextFocusedView is TopBarItem) && cardFocus.details
-            setBillboardLit(lit, details: lit || kept,
-                            inScroll: rows[0] != nil && rows[1] != nil && rows[0] != rows[1])
-        }
-        // The billboard as a row: its details go while focus is in the top bar.
+        // The billboard's details go while focus is in the top bar.
         if !HoldMenu.shared.isOpen, isBillboard(focusedRow) {
             let shown = !(context.nextFocusedView is TopBarItem)
             if shown || context.previouslyFocusedView != nil {
@@ -947,7 +922,7 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
               let rowCell = cell.rowCell, rows.indices.contains(rowCell.rowIndex) else { return }
         let rowIndex = rowCell.rowIndex
         let row = rows[rowIndex]
-        // A billboard whose focus is outside (Home's buttons) takes focus on
+        // A billboard whose focus is outside (Details' buttons) takes focus on
         // its hidden cards only on the way back up — on whichever is above
         // the row's card: it's the CURRENT title that arrives (the card
         // above switched the billboard to another).
@@ -968,20 +943,13 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
             return
         }
         let rowChanged = rowIndex != focusedRow || !hasFocus
-        let direction: CGFloat = rowChanged
-            ? (rowIndex > focusedRow ? 1 : -1)
-            : (itemIndex >= (selected[row.id] ?? 0) ? 1 : -1)
         let oldRowCell = rowChanged
             ? outer.cellForItem(at: IndexPath(item: focusedRow, section: 0)) as? FixedFocusRowCell : nil
         // Between the billboard and the rows: ONE SCROLL — the picture goes
         // up a whole screen while the rows rise from just below the screen,
         // where they wait under the billboard (no jump first).
         let billboardScroll = rowChanged && hasFocus && (featured != isFeatured(focusedRow))
-        if featured {
-            // The billboard's picture: the title's, drifting on Left/Right.
-            rowCell.showStage(item, direction: direction, animated: !rowChanged)
-            if !rowChanged, !paging { dipBillboardCard() }
-        }
+        if featured { rowCell.showStage(item) }
         if billboardScroll, !featured, rigidRest == nil { sendRowsBelowAway() }
         // Up: the rows sink a whole scroll, with the picture.
         if billboardScroll, featured, rigidRest == nil { belowAway = true }
@@ -1103,8 +1071,8 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
         var wants: [PicturePreloader.Want] = []
         var extras: [MetaItem] = []
         func add(_ item: MetaItem, in index: Int) {
-            if !isDestination(index), custom(index) == nil { extras.append(item) }
-            if isFeatured(index) {
+            if isBillboard(index) || !isDestination(index), custom(index) == nil { extras.append(item) }
+            if isBillboard(index) {
                 wants.append(.init(TMDBService.originalSize(item.background) ?? item.poster, PictureSize.screen))
                 wants.append(.init(item.logo, PictureSize.logo))
             } else if isFeature(index) {
@@ -1362,10 +1330,9 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
             entries += [own(.chooseSource), own(.details), own(.markWatched), own(.remove)]
             return (entry.name, entries)
         }
-        // Not the billboards (Search's Top Result; Home's as a card has
-        // one, as every card) or folders.
-        guard let titleMenu, !isFeatured(rowIndex) || pinnedStage?.cardFrame != nil,
-              !isBanner(rowIndex) else { return nil }
+        // Not the billboards outside a row (Search's Top Result, Details')
+        // or folders.
+        guard let titleMenu, !isFeatured(rowIndex), !isBanner(rowIndex) else { return nil }
         return (item.name, titleMenu(item, row.id))
     }
 
@@ -1450,10 +1417,8 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
     /// The billboard's overlay (see `FixedFocusRows.billboardOverlay`).
     private var overlayHost: UIHostingController<AnyView>?
     var billboardOverlayHeight: CGFloat = 1080
-    var billboardOverlayBelowRows = false
     var rigidBillboardTravel: CGFloat?
     var billboardCard: CGRect?
-    var billboardCardFocus = false
     var billboardFull = false {
         didSet {
             guard billboardFull != oldValue, isViewLoaded, let stage = pinnedStage else { return }
@@ -1473,7 +1438,7 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
         didSet {
             guard billboardPicture != oldValue, let stage = pinnedStage, let featured = featuredIndex,
                   let item = rows[featured].items.first else { return }
-            stage.show(billboardPicture, item: item, direction: 0, animated: false)
+            stage.show(billboardPicture, item: item)
         }
     }
     var anchoredRowIDs: Set<String> = []
@@ -1520,8 +1485,6 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
             if pinnedBillboardPicture { loadViewIfNeeded(); makePinnedStage() } else {
                 pinnedStage?.removeFromSuperview()
                 pinnedStage = nil
-                billboardShadow?.removeFromSuperview()
-                billboardShadow = nil
             }
             if isViewLoaded { outer.reloadData() }
         }
@@ -1539,80 +1502,23 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
     }
     var billboardPageDetails: ((MetaItem) -> AnyView)?
     private func setText(of stage: StagePictureView) {
-        func inEnvironment(_ text: ((MetaItem) -> AnyView)?) -> ((MetaItem) -> AnyView)? {
-            text.map { text in { [weak self] in self?.environment(text($0)) ?? text($0) } }
-        }
-        stage.text = inEnvironment(billboardPageText)
-        stage.details = inEnvironment(billboardPageDetails)
+        stage.text = billboardPageText.map { text in { [weak self] in self?.environment(text($0)) ?? text($0) } }
     }
 
     private func makePinnedStage() {
         guard pinnedStage == nil else { return }
         let stage = StagePictureView()
-        stage.blursBelow = rigidBillboardTravel == nil
         stage.cardFrame = billboardCard
-        if billboardCardFocus { StagePictureView.homeCardShown = stage }
         setText(of: stage)
         view.insertSubview(stage, at: 0)
         stage.bounds = CGRect(origin: .zero, size: StagePictureView.pictureSize)
         stage.center = CGPoint(x: stage.bounds.midX, y: stage.bounds.midY)
         pinnedStage = stage
-        if billboardCardFocus, let card = stage.cardFrame {
-            // Home's card: focused, the cards' soft shadow (the picture is
-            // masked to the card: it can't hold it). A screen-sized layer
-            // under it, moved, grown and dipped as it is.
-            let holder = UIView(frame: stage.frame)
-            holder.isUserInteractionEnabled = false
-            holder.alpha = 0
-            let image = FixedFocusCardEdge.shadowImage
-            let caps = image.capInsets, size = image.size
-            let shadow = UIView(frame: card.insetBy(dx: -FixedFocusCardEdge.shadowPad, dy: -FixedFocusCardEdge.shadowPad))
-            shadow.layer.contents = image.cgImage
-            shadow.layer.contentsScale = image.scale
-            shadow.layer.contentsCenter = CGRect(x: caps.left / size.width, y: caps.top / size.height,
-                                                 width: max(0, size.width - caps.left - caps.right) / size.width,
-                                                 height: max(0, size.height - caps.top - caps.bottom) / size.height)
-            holder.addSubview(shadow)
-            view.insertSubview(holder, belowSubview: stage)
-            billboardShadow = holder
-        }
     }
-    /// Home's card's focus shadow (`makePinnedStage`).
-    private var billboardShadow: UIView?
 
-    /// The pinned picture at a depth: blurred and darker below the
-    /// billboard (in the move's animation), and — once the rows are up — out,
-    /// to the background's colours; back at once on the way up.
+    /// The pinned picture goes as far up as the billboard does.
     private func applyPinnedStage(depth: Int) {
-        guard let stage = pinnedStage else { return }
-        // Home: the picture travels the billboard's own distance (its hard
-        // edge ends at the top bar's middle) — under the text, which is
-        // under the rows.
-        if rigidBillboardTravel != nil {
-            stage.transform = CGAffineTransform(translationX: 0, y: -billboardUp(depth: depth))
-                .scaledBy(x: cardScale, y: cardScale)
-            billboardShadow?.transform = stage.transform
-            billboardShadow?.alpha = cardFocus.lit ? 1 : 0
-            stage.cardLit = cardFocus.lit
-            // (Animated inside a move or focus's spring; set as it is else.)
-            stage.setDetailsShown(cardFocus.details, animated: UIView.inheritedAnimationDuration > 0)
-            // Home's top bar with the card — set here, in the same
-            // animation, so it moves as printed on the page with it. Its
-            // place, not its growth (following the top edge as it grew,
-            // the bar stepped up and down as focus came and went), nor the
-            // paging dip (it would bob).
-            if billboardCardFocus { TopBarFollow.shared.set(stage.transform.ty) }
-            return
-        }
-        stage.setBelow(depth > 0)
-        let alpha: CGFloat = depth > 0 ? 0 : 1
-        guard stage.alpha != alpha else { return }
-        let move = FixedFocusMotion.billboardScroll
-        UIView.animate(withDuration: depth > 0 ? move * 0.8 : move * 0.4,
-                       delay: depth > 0 ? move * 0.3 : 0,
-                       options: [.curveEaseInOut, .beginFromCurrentState, .allowUserInteraction]) {
-            stage.alpha = alpha
-        }
+        pinnedStage?.transform = CGAffineTransform(translationX: 0, y: -billboardUp(depth: depth))
     }
 
     // MARK: Page header (a folder page)
@@ -1688,14 +1594,8 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
         host.safeAreaRegions = []
         // Details' info block: hidden until it rises in (`DetailTransition`).
         addChild(host)
-        // Over the rows (their names on the billboard stay under the text) —
-        // or under them (see `billboardOverlayBelowRows`).
-        if billboardOverlayBelowRows {
-            view.insertSubview(host.view, belowSubview: outer)
-            host.view.isUserInteractionEnabled = false
-        } else {
-            view.addSubview(host.view)
-        }
+        // Over the rows (their names on the billboard stay under the text).
+        view.addSubview(host.view)
         host.didMove(toParent: self)
         overlayHost = host
         layoutOverlay()
@@ -1712,80 +1612,7 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
         }
     }
 
-    /// Home's billboard card's growth: focused, pressed, held, the page's
-    /// dip (`BillboardCardFocus`).
-    private var cardFocus = BillboardCardFocus()
-    private var cardScale: CGFloat { cardFocus.scale(card: pinnedStage?.cardFrame?.size) }
-
-    /// The cards' press timing (`FixedFocusDestinationCell.setPressed`).
-    private func setBillboardPressed(_ pressed: Bool) {
-        guard pressed != cardFocus.pressed, !pressed || (cardFocus.lit && isFeatured(focusedRow)) else { return }
-        cardFocus.pressed = pressed
-        UIView.animate(withDuration: pressed ? 0.12 : 0.2, delay: 0,
-                       options: [.curveEaseOut, .beginFromCurrentState, .allowUserInteraction]) {
-            self.applyOverlayPosition()
-        }
-    }
-
-    /// Home's card at `scale` (window points), where it is now.
-    private func billboardCardRect(scale: CGFloat) -> CGRect? {
-        guard let stage = pinnedStage, let card = stage.cardFrame, let featured = featuredIndex else { return nil }
-        let up = billboardUp(depth: max(focusedRow - featured, 0))
-        func place(_ p: CGPoint) -> CGPoint {
-            CGPoint(x: stage.center.x + (p.x - stage.bounds.midX) * scale,
-                    y: stage.center.y - up + (p.y - stage.bounds.midY) * scale)
-        }
-        let a = place(card.origin), b = place(CGPoint(x: card.maxX, y: card.maxY))
-        return view.convert(CGRect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y), to: nil)
-    }
-
-    /// Its hold menu: the card itself held (not the hidden focus cell), the
-    /// panel over its right as Today's Pick's (too wide for a side).
-    fileprivate func billboardHoldMenu(_ entries: [MenuEntry]) -> HoldMenuRequest? {
-        guard cardFocus.lit, let size = pinnedStage?.cardFrame?.size else { return nil }
-        let lit = 1 + FixedFocusMetrics.focusLift(size)
-        guard let held = billboardCardRect(scale: lit + FixedFocusMetrics.heldGrowth(size)),
-              let now = billboardCardRect(scale: cardScale),
-              let rest = billboardCardRect(scale: lit) else { return nil }
-        return HoldMenuRequest(entries: entries, anchor: held, from: now, rest: rest,
-                               onHeld: { [weak self] in self?.setBillboardHeld($0) },
-                               inside: Self.billboardMenuInset)
-    }
-    static let billboardMenuInset: CGFloat = 32
-
-    private func setBillboardHeld(_ held: Bool) {
-        guard held != cardFocus.held else { return }
-        cardFocus.held = held
-        cardFocus.pressed = false
-        UIView.animate(withDuration: FixedFocusMetrics.heldDuration, delay: 0,
-                       options: [.curveEaseOut, .beginFromCurrentState]) {
-            self.applyOverlayPosition()
-        }
-    }
-
-    /// A page on Home's card: it dips to its resting size and up again, its
-    /// text and shadow with it (the picture alone, the text still, felt
-    /// disconnected).
-    private func dipBillboardCard() {
-        guard let stage = pinnedStage,
-              let dip = cardFocus.dipAnimation(card: stage.cardFrame?.size) else { return }
-        for layer in [stage.layer, overlayHost?.view.layer, billboardShadow?.layer].compactMap({ $0 }) {
-            layer.add(dip, forKey: "dip")
-        }
-    }
-
-    private func setBillboardLit(_ lit: Bool, details: Bool, inScroll: Bool) {
-        guard lit != cardFocus.lit || details != cardFocus.details, billboardCardFocus, pinnedStage?.cardFrame != nil else { return }
-        cardFocus.lit = lit
-        cardFocus.details = details
-        // The scroll's move places it (`applyOverlayPosition`), grown or not.
-        if inScroll { return }
-        // To and from the top bar: all of it at once, growth, details and
-        // dots, the logo on its shorter spring, as from the rows.
-        FixedFocusMotion.run(duration: Self.billboardFocusMove) {
-            self.applyOverlayPosition()
-        } completion: { _ in }
-    }
+    /// To and from the top bar: the billboard's details and logo.
     /// On focus's 0.3 s it felt rushed, the logo (0.35) arriving last; at the
     /// scroll's 0.5 too slow; the details and logo alone at 0.5 beside the
     /// card's 0.3 fell out of step.
@@ -1798,11 +1625,7 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
         let depth = max(focusedRow - featured, 0)
         applyPinnedStage(depth: depth)
         let scroll = billboardUp(depth: depth)
-        if let moved = overlayHost?.view {
-            moved.transform = CGAffineTransform(translationX: 0, y: -scroll).scaledBy(x: cardScale, y: cardScale)
-            // (Home's: the dots, there with its details.)
-            moved.alpha = billboardCardFocus && !cardFocus.details ? 0 : 1
-        }
+        overlayHost?.view.transform = CGAffineTransform(translationX: 0, y: -scroll)
     }
 
     /// The row under a rigid billboard whose name has come in.
@@ -1870,69 +1693,17 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
         case let .page(rowID, index):
             // (After the page's update: its callbacks set the page's state.)
             DispatchQueue.main.async { self.page(rowID: rowID, index: index) }
-        case let .step(rowID, by):
-            DispatchQueue.main.async { self.step(rowID: rowID, by: by) }
         }
     }
 
-    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        if presses.contains(where: { $0.type == .select }) { setBillboardPressed(true) }
-        super.pressesBegan(presses, with: event)
-    }
-
-    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        if presses.contains(where: { $0.type == .select }) { setBillboardPressed(false) }
-        super.pressesEnded(presses, with: event)
-    }
-
-    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        if presses.contains(where: { $0.type == .select }) { setBillboardPressed(false) }
-        super.pressesCancelled(presses, with: event)
-    }
-
-    /// The billboard to a title (`page` command).
-    /// One title along, as a press (Next, Right, a held arrow).
-    private func step(rowID: String, by step: Int) {
-        page(rowID: rowID, index: (selected[rowID] ?? 0) + step)
-    }
-
-    private var paging = false
-
+    /// The billboard paging by itself (`page` command): focus to the card
+    /// at `index`, as a press.
     private func page(rowID: String, index: Int) {
-        guard let rowIndex = rows.firstIndex(where: { $0.id == rowID }) else { return }
-        let row = rows[rowIndex]
-        if isBillboard(rowIndex) {
-            // By itself: focus to the next card, as a press.
-            guard row.items.indices.contains(index),
-                  let cell = outer.cellForItem(at: IndexPath(item: rowIndex, section: 0)) as? FixedFocusRowCell,
-                  let focused = UIFocusSystem.focusSystem(for: view)?.focusedItem as? FixedFocusShowcaseCell,
-                  focused.rowCell === cell, let target = cell.posterCell(at: index) else { return }
-            requestFocus(view: target)
-            return
-        }
-        guard isFeatured(rowIndex) else { return }
-        let old = selected[rowID] ?? 0
-        guard row.items.indices.contains(index), index != old else { return }
-        let cell = outer.cellForItem(at: IndexPath(item: rowIndex, section: 0)) as? FixedFocusRowCell
-        if let cell,
-           let focused = UIFocusSystem.focusSystem(for: view)?.focusedItem as? FixedFocusPosterCell,
-           focused.rowCell === cell {
-            cell.jump(to: index)
-            if let target = cell.posterCell(at: index) {
-                paging = true
-                defer { paging = false }
-                requestFocus(view: target)
-                if selected[rowID] == index { return }
-            }
-        }
-        selected[rowID] = index
-        let item = row.items[index]
-        let direction: CGFloat = index > old ? 1 : -1
-        // Its hidden cards at the title (the way back up lands there).
-        cell?.jump(to: index)
-        cell?.showStage(item, direction: direction, animated: true)
-        onFocusItem(item, FixedFocusBillboardPosition(index: index, count: row.items.count))
-        TitlePreloader.shared.focused(rows: rows, row: rowIndex, index: index)
+        guard let rowIndex = rows.firstIndex(where: { $0.id == rowID }), rows[rowIndex].items.indices.contains(index),
+              let cell = outer.cellForItem(at: IndexPath(item: rowIndex, section: 0)) as? FixedFocusRowCell,
+              let focused = UIFocusSystem.focusSystem(for: view)?.focusedItem as? FixedFocusShowcaseCell,
+              focused.rowCell === cell, let target = cell.posterCell(at: index) else { return }
+        requestFocus(view: target)
     }
 
     /// Focus to the billboard's buttons (`preferredFocusEnvironments`).
@@ -2088,17 +1859,9 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
 
     private var heldSelectToken = 0
 
-    func select(_ pressed: MetaItem, rowIndex: Int) {
+    func select(_ item: MetaItem, rowIndex: Int) {
         // (Back's scroll up running: dropped, as a move.)
         guard !backing else { return }
-        // The billboard: the title it shows. Paged by itself (`page`), its
-        // hidden cards jump but focus stays on the card it had: Select
-        // opened that one, the first title.
-        var item = pressed
-        if isFeatured(rowIndex), rows.indices.contains(rowIndex),
-           let shown = selected[rows[rowIndex].id], rows[rowIndex].items.indices.contains(shown) {
-            item = rows[rowIndex].items[shown]
-        }
         // A showcase card's trailer: playing, it goes on into Details
         // (`perform`); still to come, it stops at the press.
         if showcaseTrailer.playingTitle != item.id { restShowcase(on: nil) }
@@ -2203,7 +1966,7 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
 
     /// THE NEXT ROW'S NAME ON THE BILLBOARD is that row's own name, lifted
     /// above its (hidden) cards — `titleLift` — up to its spot on the
-    /// billboard (bottom left, in line with the dots), dimmed like a row
+    /// billboard (bottom left), dimmed like a row
     /// out of focus. The other waiting rows' names are hidden; that one too
     /// while the billboard steps into Details.
 
@@ -2574,12 +2337,8 @@ struct FixedFocusRowsCommand: Equatable {
         /// Up to the billboard without focus landing on its buttons; `then`
         /// takes focus on (Home's Back: to the top bar).
         case passUp
-        /// The billboard to its title `index` with focus where it is — its
-        /// buttons (Home's): the picture drifts, the text crossfades, as a
-        /// press on its cards did.
+        /// The billboard to its title `index`, as a press.
         case page(rowID: String, index: Int)
-        /// One title along (+1 / -1), as a press (none past either end).
-        case step(rowID: String, by: Int)
     }
     let action: Action
     var then: (() -> Void)? = nil
@@ -2605,16 +2364,10 @@ final class FixedFocusRedirectGuide: UIFocusGuide {
 /// Holding Select on a card (see `HoldMenu`): Continue Watching's menu, or
 /// the title's, beside the card itself.
 extension FixedFocusRowsController: HoldMenuProviding, PlayPressProviding {
-    /// The row and title a focused card shows (the billboard: the page up).
+    /// The row and title a focused card shows.
     private func shown(by focused: UIView) -> (row: Int, item: Int)? {
         if let poster = focused as? FixedFocusPosterCell, let rowCell = poster.rowCell {
-            let row = rowCell.rowIndex
-            var index = poster.itemIndex
-            if isFeatured(row), rows.indices.contains(row),
-               let shown = selected[rows[row].id], rows[row].items.indices.contains(shown) {
-                index = shown
-            }
-            return (row, index)
+            return (rowCell.rowIndex, poster.itemIndex)
         }
         if let tile = focused as? FixedFocusDestinationItem, let rowCell = tile.rowCell {
             return (rowCell.rowIndex, tile.itemIndex)
@@ -2629,8 +2382,8 @@ extension FixedFocusRowsController: HoldMenuProviding, PlayPressProviding {
         let row = rows[rowIndex], item = row.items[itemIndex]
         if isContinue(rowIndex) { return row.progress[item.id].map(PlayButton.shared.forProgress) }
         if let own = playPress?(item, row.id) { return own }
-        // Not the billboards without a card (Search's Top Result) or folders.
-        guard !isFeatured(rowIndex) || pinnedStage?.cardFrame != nil, !isBanner(rowIndex) else { return nil }
+        // Not the billboards outside a row (Search's Top Result) or folders.
+        guard !isFeatured(rowIndex), !isBanner(rowIndex) else { return nil }
         return PlayButton.shared.forTitle(item)
     }
 
@@ -2641,7 +2394,6 @@ extension FixedFocusRowsController: HoldMenuProviding, PlayPressProviding {
         if isDestination(rowIndex), let cell = focused as? FixedFocusDestinationCell {
             return cell.holdMenu(entries)
         }
-        if isFeatured(rowIndex), let request = billboardHoldMenu(entries) { return request }
         if let cell = focused as? FixedFocusShowcaseCell { return cell.holdMenu(entries) }
         return HoldMenuRequest(entries: entries, anchor: focused.convert(focused.bounds, to: nil))
     }

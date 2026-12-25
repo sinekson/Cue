@@ -113,8 +113,7 @@ final class FixedFocusRowsLayout: UICollectionViewLayout {
     /// Under the billboard the next row waits with its (hidden) cards just
     /// on the screen at the bottom edge: enough for tvOS to focus them.
     static let restingCardsOnScreen: CGFloat = 2
-    /// The next row's name on the billboard sits here (bottom left, in line
-    /// with the dots) — see the controller's `titleLift`.
+    /// The next row's name on the billboard sits here (bottom left) — see the controller's `titleLift`.
     static var nextNameY: CGFloat {
         let dotsMid = TitleBlock.hintY(screenHeight: 1080) + SectionHint.size * 1.3 / 2
         return (dotsMid - FixedFocusMetrics.titleLine / 2).rounded()

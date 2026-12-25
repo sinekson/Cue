@@ -521,7 +521,7 @@ private final class TonightCardView: UIView {
         addSubview(stage)
 
         let url = TMDBService.originalSize(pick.item.background) ?? pick.item.poster
-        stage.show(url, item: pick.item, direction: 0, animated: false)
+        stage.show(url, item: pick.item)
         applyGrowth()
     }
 

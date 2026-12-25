@@ -10,17 +10,9 @@ import UIKit
 /// exactly the rows' animation.
 final class StagePictureView: UIView {
     static let pictureSize = CGSize(width: 1920, height: 1080)
-    /// Below the billboard the picture darkens by this much (its shade is
-    /// gone there: no text to keep readable).
-    nonisolated static let dimBelow: CGFloat = 0.55
     /// How far past the screen's edges the picture reaches (the room the
     /// old drift on a change needed; the transition's geometry keeps it).
     static let drift: CGFloat = 16
-    /// A change of title: the new picture slides in over the old (a
-    /// no-bounce spring: fast, then slow); the old one moves this share of
-    /// the width — text and shade on it.
-    static let slideDuration: Double = 0.7
-    static let outgoingShare: CGFloat = 0.5
     /// HOME'S BILLBOARD AS A CARD (trying): the picture in a large card
     /// on the page — the rows' edges, `cardGap` under the top bar and
     /// above the next row's name, the cards' corners. (Full screen, edge
@@ -64,11 +56,8 @@ final class StagePictureView: UIView {
     /// Their right end, from the screen's right.
     static var detailsButtonsTrailing: CGFloat { 1920 - detailsCard.maxX + cardMargin }
     /// What's in it this far in from its sides and foot: the text bottom
-    /// left, the dots bottom right on its last baseline. No buttons: the
-    /// card takes focus (its buttons, as Details', bottom left, then right
-    /// over the dots, were before).
+    /// left, Details' buttons bottom right.
     static let cardMargin: CGFloat = 63
-    static var dotsY: CGFloat { homeCard.maxY - cardMargin - BillboardDots.dot }
     /// A card's text block, its bottom (the tagline's line) at the margin.
     static func textBottom(_ card: CGRect) -> CGFloat { card.maxY - cardMargin + FixedFocusBillboardText.lineInset }
     /// The text's shift in from the rows' text edge.
@@ -102,8 +91,6 @@ final class StagePictureView: UIView {
     private final class Page: UIView {
         let picture = UIImageView()
         let shade = UIImageView()
-        /// Whose picture.
-        var itemID: String?
         var url: String?
         /// Home's card: its bottom fade (`StageArt.cardShade`), not the
         /// screen's left one.
@@ -115,35 +102,19 @@ final class StagePictureView: UIView {
         /// found, it stays centred).
         var faces: CGFloat? { didSet { if faces != oldValue { setNeedsLayout() } } }
         private var textHost: UIHostingController<AnyView>?
-        /// Home's card: what's only there in focus (`setDetailsShown`).
-        private var detailsHost: UIHostingController<AnyView>?
         /// Its text (the trailer full screen: out).
         var textView: UIView? { textHost?.view }
 
-        func setText(_ content: AnyView?, details: AnyView?, detailsShown: Bool) {
-            let new = detailsHost == nil && details != nil
-            textHost = host(content, in: textHost)
-            detailsHost = host(details, in: detailsHost)
-            if new { setDetailsShown(detailsShown, animated: false) }
-        }
-
-        /// Out of focus: the logo alone, lowered to the text's foot.
-        func setDetailsShown(_ shown: Bool, animated: Bool) {
-            guard let logo = textHost?.view, let details = detailsHost?.view else { return }
-            FixedFocusDetails.move(logo, to: shown ? .identity
-                : CGAffineTransform(translationX: 0, y: FixedFocusBillboardText.logoDrop), animated: animated)
-            FixedFocusDetails.fade([details], shown: shown, animated: animated)
-        }
-
-        private func host(_ content: AnyView?, in host: UIHostingController<AnyView>?) -> UIHostingController<AnyView>? {
+        func setText(_ content: AnyView?) {
             guard let content else {
-                host?.view.removeFromSuperview()
-                return nil
+                textHost?.view.removeFromSuperview()
+                textHost = nil
+                return
             }
             let screen = content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            if let host {
-                host.rootView = AnyView(screen)
-                return host
+            if let textHost {
+                textHost.rootView = AnyView(screen)
+                return
             }
             let host = UIHostingController(rootView: AnyView(screen))
             // On the picture: dark in both appearances (`CueInk`).
@@ -152,8 +123,8 @@ final class StagePictureView: UIView {
             host.view.isUserInteractionEnabled = false
             host.safeAreaRegions = []
             addSubview(host.view)
+            textHost = host
             setNeedsLayout()
-            return host
         }
 
         override init(frame: CGRect) {
@@ -184,40 +155,17 @@ final class StagePictureView: UIView {
                                      width: StagePictureView.pictureSize.width, height: bounds.height)
             }
             // The text in screen points (the screen's part of the picture).
-            // (Bounds and centre: the logo may be lowered, transformed.)
-            for view in [textHost?.view, detailsHost?.view].compactMap({ $0 }) {
-                view.bounds = CGRect(x: 0, y: 0, width: StagePictureView.pictureSize.width, height: bounds.height)
-                view.center = CGPoint(x: StagePictureView.drift + view.bounds.midX, y: view.bounds.midY)
-            }
+            textHost?.view.frame = CGRect(x: StagePictureView.drift, y: 0,
+                                          width: StagePictureView.pictureSize.width, height: bounds.height)
         }
     }
 
     private let sheet = UIView()
     private let clip = UIView()
-    /// Holds the pictures: the step-in zoom (the Details swap) scales it.
-    private let zoom = UIView()
-    private var page = Page()
-    /// The shades' opacity (none below the billboard).
-    private var shadeAlpha: CGFloat = 1
-    /// Home's billboard: each picture's text, for its title (nil: none).
+    private let page = Page()
+    /// Its text, for its title (nil: none).
     var text: ((MetaItem) -> AnyView)?
-    /// Home's card: the rest of its text, only shown in focus; `text` is
-    /// then the logo alone (nil: all of it in `text`, always there).
-    var details: ((MetaItem) -> AnyView)?
-    private var detailsShown = false
-    func setDetailsShown(_ shown: Bool, animated: Bool) {
-        guard shown != detailsShown else { return }
-        detailsShown = shown
-        for case let page as Page in zoom.subviews { page.setDetailsShown(shown, animated: animated) }
-    }
-    private func setText(on page: Page) {
-        page.setText(shownItem.flatMap { text?($0) }, details: shownItem.flatMap { details?($0) },
-                     detailsShown: detailsShown)
-    }
     private var shownItem: MetaItem?
-    /// The card a slide is taking out, while it's moving (a change back to
-    /// it reverses the slide).
-    private var leaving: Page?
     /// The trailer (`StageTrailer`) onto the current card, over its
     /// picture, under its shade: it goes out with the card.
     func attachTrailer(_ surface: TrailerSurface) {
@@ -229,17 +177,9 @@ final class StagePictureView: UIView {
     /// The current title's text again (its data arriving: a rating, the
     /// tagline).
     func refreshText() {
-        setText(on: page)
+        page.setText(shownItem.flatMap { text?($0) })
     }
     private var shownURL: String?
-    /// PINNED (Home's rigid billboard — see `FixedFocusRows.pinnedBillboardPicture`):
-    /// below the billboard the picture stays, its blurred copy over it and
-    /// darker, then it gives way to the background's colours.
-    var blursBelow = false
-    private let blurred = UIImageView()
-    private let dim = UIView()
-    private var blurredFor: String?
-
     /// Its picture let go while the player is up (`PictureRelease`): the
     /// billboard card or Details on a tab out of sight.
     private var releasedForPlayer = false
@@ -247,13 +187,11 @@ final class StagePictureView: UIView {
         guard PictureRelease.outOfSight(self) else { return }
         releasedForPlayer = true
         FixedFocusImages.load(nil, into: page.picture, maxDimension: 0)
-        blurred.image = nil
     }
     @objc private func restoreAfterPlayer() {
         guard releasedForPlayer else { return }
         releasedForPlayer = false
         load(page.url, into: page.picture)
-        if blursBelow { blurredFor = nil; loadBlurred(shownURL) }
     }
 
     override init(frame: CGRect) {
@@ -268,15 +206,7 @@ final class StagePictureView: UIView {
         clip.clipsToBounds = true
         clip.backgroundColor = .black
         sheet.addSubview(clip)
-        clip.addSubview(zoom)
-        zoom.addSubview(page)
-        Self.style(blurred)
-        blurred.alpha = 0
-        zoom.addSubview(blurred)
-        dim.backgroundColor = .black
-        dim.alpha = 0
-        dim.isUserInteractionEnabled = false
-        sheet.addSubview(dim)
+        clip.addSubview(page)
         for edge in [cardRim, cardOutline] {
             edge.isUserInteractionEnabled = false
             addSubview(edge)
@@ -307,19 +237,11 @@ final class StagePictureView: UIView {
         let picture = CGRect(origin: .zero, size: Self.pictureSize)
         sheet.frame = picture
         clip.frame = picture
-        if zoom.transform == .identity { zoom.frame = picture } else {
-            zoom.bounds = CGRect(origin: .zero, size: picture.size)
-            zoom.center = CGPoint(x: picture.midX, y: picture.midY)
-        }
-        if page.layer.animationKeys()?.isEmpty ?? true { page.frame = pageFrame }
-        blurred.frame = pageFrame
-        dim.frame = picture
+        page.frame = pageFrame
         // A card: no black behind the pictures (unmasked, it covered the page).
         clip.backgroundColor = cardFrame != nil ? .clear : .black
-        for case let card as Page in zoom.subviews {
-            card.inCard = cardFrame != nil
-            card.band = cardFrame?.offsetBy(dx: Self.drift, dy: 0)
-        }
+        page.inCard = cardFrame != nil
+        page.band = cardFrame?.offsetBy(dx: Self.drift, dy: 0)
         if let cardFrame {
             if cardMask.layer.animationKeys()?.isEmpty ?? true {
                 cardMask.frame = fullScreen ? CGRect(origin: .zero, size: Self.pictureSize) : cardFrame
@@ -372,19 +294,14 @@ final class StagePictureView: UIView {
         group.timingFunction = curve
         layer.add(group, forKey: "full")
         // The text and shade: out at the start, back over the end.
-        let parts = zoom.subviews.compactMap { $0 as? Page }.flatMap { [$0.shade, $0.textView].compactMap { $0 } }
+        let parts = [page.shade, page.textView].compactMap { $0 }
         UIView.animate(withDuration: Self.fullPartsFade, delay: full ? 0 : duration - Self.fullPartsFade,
                        options: [.curveEaseInOut, .beginFromCurrentState]) {
-            for part in parts { part.alpha = full ? 0 : (part is UIImageView ? self.shadeAlpha : 1) }
+            for part in parts { part.alpha = full ? 0 : 1 }
             // The edge is the card's: gone while it's the screen.
             self.cardRim.alpha = full ? 0 : 1
         }
     }
-
-    /// Home's billboard card (the rows' pinned stage), for Details' way in.
-    static weak var homeCardShown: StagePictureView?
-    /// The title on the card now (Back into it: `DetailTransition`).
-    var shownItemID: String? { shownItem?.id }
 
     /// The card on the screen as it's drawn now — Details' opening grows
     /// a window out of it (`DetailTransition.Window`): the card, its
@@ -397,140 +314,16 @@ final class StagePictureView: UIView {
                                        screen: page.convert(screenPart, to: nil))
     }
 
-    /// `direction`: +1 paging right (the new one comes from the right).
     /// `item`: whose picture (its text on it — `text`).
-    func show(_ url: String?, item: MetaItem? = nil, direction: CGFloat, animated: Bool) {
+    func show(_ url: String?, item: MetaItem? = nil) {
         guard url != shownURL || item?.id != shownItem?.id else { return }
         shownURL = url
         shownItem = item
-        if blursBelow { loadBlurred(url) }
+        page.url = url
+        page.faces = nil
+        load(url, into: page.picture)
+        refreshText()
         setNeedsLayout()
-        guard animated else {
-            for case let card as Page in zoom.subviews where card !== page { card.removeFromSuperview() }
-            leaving = nil
-            page.itemID = item?.id
-            page.url = url
-            page.faces = nil
-            load(url, into: page.picture)
-            setText(on: page)
-            return
-        }
-        // HOME'S CARD: the next title dissolves in over the old in place
-        // (0.25 s), the card dipping a little around it (the rows,
-        // `dipBillboardCard`). (Tried: the full screen's slide fitted to
-        // the card's edge, a deck of cards and a carousel — each glitched
-        // on a quick turn back, retargeted or hurried.)
-        if cardFrame != nil {
-            let incoming = Page(frame: pageFrame)
-            incoming.itemID = item?.id
-            incoming.url = url
-            incoming.shade.alpha = shadeAlpha
-            incoming.inCard = true
-            load(url, into: incoming.picture)
-            setText(on: incoming)
-            incoming.alpha = 0
-            zoom.insertSubview(incoming, belowSubview: blurred)
-            leaving = page
-            page = incoming
-            // Only the last one in, once it's whole, clears what's under
-            // it: a press mid-fade put a new one over a half-faded one, and
-            // the first one's end pruned the card still showing through it
-            // (a flicker).
-            UIView.animate(withDuration: Motion.fadeDuration, delay: 0,
-                           options: [.curveEaseInOut, .allowUserInteraction]) {
-                incoming.alpha = 1
-            } completion: { _ in
-                guard self.page === incoming else { return }
-                for case let card as Page in self.zoom.subviews where card !== incoming { card.removeFromSuperview() }
-                self.leaving = nil
-            }
-            return
-        }
-        let width = Self.pictureSize.width
-        // All the way off: the card is wider than the screen (its edges
-        // past it) — by the screen's width, a strip stayed in view.
-        let off = pageFrame.width
-        let target = pageFrame
-        // BACK to the card still going out: the slide reverses (a new card
-        // on top of the moving pair looked wrong) — the one in front goes
-        // back where it came from / comes back over the other.
-        if let back = leaving, back.superview != nil, back.itemID == item?.id, back.url == url {
-            let current = page
-            let backInFront = (zoom.subviews.firstIndex(of: back) ?? 0) > (zoom.subviews.firstIndex(of: current) ?? 0)
-            // Both from exactly where they are, at rest (blended into the
-            // running slide, the cards took another path).
-            for moving in [back, current] {
-                let shown = moving.layer.presentation()?.frame ?? moving.frame
-                moving.layer.removeAllAnimations()
-                moving.frame = shown
-            }
-            let leavingTo = target.offsetBy(dx: -direction * (backInFront ? width * Self.outgoingShare : off), dy: 0)
-            page = back
-            leaving = current
-            FixedFocusMotion.run(duration: Self.slideDuration) {
-                back.frame = target
-                current.frame = leavingTo
-            } completion: { _ in self.prune() }
-            return
-        }
-        // SLIDE: the new picture comes in over the old one from the side
-        // you went, fast then slow; the old one goes only half as far, the
-        // same way (it's covered as it goes — no fade).
-        let incoming = Page(frame: target.offsetBy(dx: direction * off, dy: 0))
-        incoming.itemID = item?.id
-        incoming.url = url
-        incoming.shade.alpha = shadeAlpha
-        incoming.inCard = cardFrame != nil
-        load(url, into: incoming.picture)
-        setText(on: incoming)
-        zoom.insertSubview(incoming, belowSubview: blurred)
-        let outgoing = page
-        page = incoming
-        leaving = outgoing
-        FixedFocusMotion.run(duration: Self.slideDuration) {
-            incoming.frame = target
-            outgoing.frame = target.offsetBy(dx: -direction * width * Self.outgoingShare, dy: 0)
-        } completion: { _ in self.prune() }
-    }
-
-    /// Cards no longer shown and at rest go (a slide cut short by the next
-    /// press reported "not finished": its card stayed, under the current
-    /// one, and showed when a later slide uncovered it). Again once the
-    /// last slide has surely ended.
-    private func prune() {
-        let moving = { (card: Page) in !(card.layer.animationKeys()?.isEmpty ?? true) }
-        if let card = leaving, !moving(card) { leaving = nil }
-        for case let card as Page in zoom.subviews where card !== page && card !== leaving && !moving(card) {
-            card.removeFromSuperview()
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.slideDuration + 0.1) { [weak self] in
-            guard let self else { return }
-            if let card = self.leaving, !moving(card) { self.leaving = nil }
-            for case let card as Page in self.zoom.subviews where card !== self.page && card !== self.leaving && !moving(card) {
-                card.removeFromSuperview()
-            }
-        }
-    }
-
-    /// Below the billboard (pinned): blurred and darker — set inside the
-    /// rows' move, it rides it. The shade goes as the blur and dim take
-    /// over.
-    func setBelow(_ below: Bool) {
-        blurred.alpha = below ? 1 : 0
-        // The brightness cap replaces the dim (both: near black).
-        dim.alpha = below ? Self.dimBelow : 0
-        shadeAlpha = below ? 0 : 1
-        for case let page as Page in zoom.subviews { page.shade.alpha = shadeAlpha }
-    }
-
-    private func loadBlurred(_ url: String?) {
-        guard url != blurredFor else { return }
-        blurredFor = url
-        Task { @MainActor [weak self] in
-            let image = await BlurredBackdrop.image(for: url)
-            guard let self, self.blurredFor == url else { return }
-            self.blurred.image = image
-        }
     }
 
     private func load(_ url: String?, into view: UIImageView) {

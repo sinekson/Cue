@@ -501,10 +501,6 @@ final class FixedFocusRowCell: UICollectionViewCell, UICollectionViewDataSource,
         let over = FixedFocusStripLayout.overscan
         strip.frame = CGRect(x: -over, y: cardsTop,
                              width: 1920 + 2 * over, height: cardHeight)
-        // The billboard's picture: the whole screen while this row is at the
-        // focus spot (its edge below).
-        stage?.frame = CGRect(x: 0, y: -FixedFocusMetrics.rowTop, width: 1920,
-                              height: StagePictureView.pictureSize.height)
         stripHost.frame = bounds
         destinationStrip?.frame = stripFrame
         // Covers the list wherever its cards (and their lift) reach.
@@ -518,35 +514,14 @@ final class FixedFocusRowCell: UICollectionViewCell, UICollectionViewDataSource,
     /// Holds the strip.
     private let stripHost = UIView()
 
-    /// The Featured row: the billboard's picture (see `StagePictureView`).
-    private var stage: StagePictureView?
-
-    func showStage(_ item: MetaItem, direction: CGFloat, animated: Bool) {
+    /// The billboard outside a row (Details'): its picture, the controller's.
+    func showStage(_ item: MetaItem) {
+        guard isFeatured else { return }
         // Full screen: TMDB's ORIGINAL file, whatever size the pick came
         // with (a saved pick or cached catalog may still carry a smaller
         // rendition — soft on a 4K TV).
-        placeStage(TMDBService.originalSize(item.background) ?? item.poster, item: item,
-                   direction: direction, animated: animated)
-    }
-
-    private func placeStage(_ url: String?, item: MetaItem, direction: CGFloat, animated: Bool) {
-        guard isFeatured else { return }
-        let url = controller?.billboardPicture ?? url
-        // Pinned: the controller's, not part of this row.
-        if let pinned = controller?.pinnedStage {
-            stage?.removeFromSuperview()
-            stage = nil
-            pinned.show(url, item: item, direction: direction, animated: animated)
-            return
-        }
-        if stage == nil {
-            let view = StagePictureView()
-            contentView.insertSubview(view, at: 0)
-            stage = view
-            setNeedsLayout()
-            layoutIfNeeded()
-        }
-        stage?.show(url, item: item, direction: direction, animated: animated)
+        controller?.pinnedStage?.show(controller?.billboardPicture ?? TMDBService.originalSize(item.background)
+                                      ?? item.poster, item: item)
     }
 
     /// The catalog (and its titles and art) this cell last showed.
@@ -612,7 +587,7 @@ final class FixedFocusRowCell: UICollectionViewCell, UICollectionViewDataSource,
         showHeader()
         showCustom()
         if isFeatured, let row, row.items.indices.contains(selectedIndex) {
-            showStage(row.items[selectedIndex], direction: 1, animated: false)
+            showStage(row.items[selectedIndex])
         }
         strip.isHidden = isDestination
         if isDestination, destinationStrip == nil { makeDestinationStrip() }
@@ -1311,15 +1286,6 @@ final class FixedFocusRowCell: UICollectionViewCell, UICollectionViewDataSource,
     /// `FixedFocusRowsCommand.aim`): a very fast scroll (Details' season
     /// buttons). A long way: from just short of it — the cards between
     /// were never drawn.
-    /// A fixed-focus row (the billboard's) straight at `index` — its card
-    /// there, for focus to land on (the billboard paging by itself, the
-    /// last title to the first). Destination rows: `aim`.
-    func jump(to index: Int) {
-        guard !isDestination, let row, row.items.indices.contains(index) else { return }
-        strip.contentOffset = CGPoint(x: offset(for: index), y: 0)
-        strip.layoutIfNeeded()
-    }
-
     func aim(_ index: Int, animated: Bool = true) {
         guard isDestination, let cv = destinationStrip, let controller, let row,
               row.items.indices.contains(index) else { return }

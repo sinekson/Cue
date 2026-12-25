@@ -909,7 +909,6 @@ final class HomeBack {
 }
 
 struct HomeUIKitView: View {
-    @EnvironmentObject private var mdblist: MDBListSettingsStore
     let rows: [HomeRow]
     /// The Featured row's id: the billboard (full screen, no posters).
     let featuredRowID: String
@@ -966,9 +965,6 @@ struct HomeUIKitView: View {
     @State private var sightKey = UUID()
     /// …and its picture has stepped closer (see `StagePictureView`).
 
-    /// The dots' last state (so they fade out unchanged).
-    @State private var lastBillboard: FixedFocusBillboardPosition?
-    /// The billboard's buttons' focus.
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -1005,8 +1001,8 @@ struct HomeUIKitView: View {
         }
     }
 
-    /// EXPERIMENT: the billboard's row with the pictures its card shows.
-    private var billboardAsRow: [HomeRow] {
+    /// The rows, the billboard's with the pictures its cards show.
+    private var pageRows: [HomeRow] {
         rows.map { row in
             guard row.id == featuredRowID else { return row }
             var row = row
@@ -1018,7 +1014,7 @@ struct HomeUIKitView: View {
     private var homeLayers: some View {
         ZStack(alignment: .topLeading) {
             ATVBackground()
-            FixedFocusRows(rows: HomeRow.withEpisodeStates(billboardAsRow, hideSpoilers: hideSpoilers, watched: watchedStore),
+            FixedFocusRows(rows: HomeRow.withEpisodeStates(pageRows, hideSpoilers: hideSpoilers, watched: watchedStore),
                            featuredRowID: "", continueRowID: continueRowID,
                            active: active,
                            // Episode rows: Continue Watching's cards.
@@ -1031,7 +1027,7 @@ struct HomeUIKitView: View {
                            showcaseRowIDs: Set(rows.filter { $0.shape == .tall || $0.shape == .spotlight }.map(\.id)).union([featuredRowID]),
                            showcaseTrailers: (homeSettings.heroTrailersEnabled, homeSettings.heroTrailerSound),
                            spotlightRowIDs: Set(rows.filter { $0.shape == .spotlight }.map(\.id)),
-                           // EXPERIMENT: the billboard a row like any other.
+                           // The billboard: a row of its own large cards.
                            billboardRowIDs: [featuredRowID],
                            featureRows: true, captions: false, centred: true,
                            onSelect: onSelect,
@@ -1049,14 +1045,9 @@ struct HomeUIKitView: View {
                                depth = $0
                                if active { HomeBack.shared.depth = $0 }
                            },
-                           // The billboard's focus: the card itself (its
-                           // hidden cards: Left/Right page, Select opens,
-                           // hold: the card's menu). (Its buttons, as
-                           // Details', were before.)
-                           externalBillboard: false,
                            hiddenTitleRowIDs: [featuredRowID],
-                           // The billboard paging (its buttons, and by itself
-                           // — Settings → Appearance → Billboard pages by itself).
+                           // The billboard paging by itself (Settings → Home &
+                           // Details → Auto-Advance), and Back's way up.
                            command: billboardCommand,
                            // Its text on its pictures: each title one card.
                            // (The record's count read here: only in the
@@ -1081,9 +1072,7 @@ struct HomeUIKitView: View {
                 billboard = position
             }
             .ignoresSafeArea()
-            // The billboard's text, hint and dots (its picture is part of the
-            // Featured row — `StagePictureView`).
-            billboardLayer
+            billboardUpkeep
         }
         .ignoresSafeArea()
     }
@@ -1588,32 +1577,21 @@ extension HomeUIKitView {
         1080 - FixedFocusRowsLayout.restingCardsOnScreen - FixedFocusMetrics.titleHeight
     }
     static var rigidBillboardTravel: CGFloat { 1080 - FixedFocusMetrics.aboveVisible }
-    /// The first row's peek: how much of its cards shows.
-    static let firstRowPeek: CGFloat = 60
 
-    /// The billboard's text and dots for the rows to host (a change of
-    /// title: on the pictures — `billboardPageText`).
-    var billboardOverlay: AnyView {
-        AnyView(billboardContent.environmentObject(mdblist))
-    }
-
-    /// THE BILLBOARD (the Featured row in focus): the title's backdrop edge
-    /// to edge under the shared scrim, the Detail page's title block in its
-    /// place, and one dot per title. Left/Right crossfades in place; on Down
-    /// it lifts away and the rows take the screen. (Focus itself is on the
-    /// Featured row's invisible cells — see `FixedFocusRowsController`.)
-    var billboardLayer: some View {
-        // (Drawn by the rows — see `billboardOverlay`; only its upkeep
-        // stays here.)
+    /// What the billboard needs while its row draws it: its title's record,
+    /// paging by itself, its trailer.
+    var billboardUpkeep: some View {
         Color.clear.frame(width: 0, height: 0)
         .ignoresSafeArea()
         .allowsHitTesting(false)
-        .onChange(of: billboard) { _, now in
-            if let now { lastBillboard = now }
+        // The title's record (size, status, tagline, ratings), brought up to
+        // date if a day old.
+        .task(id: billboardItem?.id) {
+            guard let item = billboardItem else { return }
+            if await TitleRecords.shared.refresh(item, [.show, .facts, .ratings]) { billboardRecord += 1 }
         }
         // A page opened with focus still in the top bar (Movies / Series on
-        // their first visit): the billboard is what's there, so show it all —
-        // its text, hint and dots — not just its picture.
+        // their first visit): the billboard is what's there.
         .onAppear { primeBillboard(); autoPageDone = false }
         .onChange(of: active) { _, now in if now { autoPageDone = false } }
         .onChange(of: homeScenePhase) { _, phase in if phase == .active { autoPageDone = false } }
@@ -1672,42 +1650,9 @@ extension HomeUIKitView {
         }
     }
 
-    /// The billboard's text, Details' buttons and hint for the swap, and
-    /// the dots, laid out on the screen.
-    var billboardContent: some View {
-        ZStack(alignment: .topLeading) {
-            if let item = billboardItem {
-                // (The text itself is on the picture — `billboardPageText`;
-                // its data loads here.)
-                Color.clear.frame(width: 0, height: 0)
-                    // Its record (size, status, tagline, ratings), brought
-                    // up to date if a day old.
-                    .task(id: item.id) {
-                        if await TitleRecords.shared.refresh(item, [.show, .facts, .ratings]) {
-                            billboardRecord += 1
-                        }
-                    }
-            }
-            // The position, under the buttons at the card's foot, right
-            // (`StagePictureView.dotsY`); up with the card.
-            if let shown = billboard ?? lastBillboard {
-                let card = StagePictureView.homeCard
-                BillboardDots(count: shown.count, current: shown.index, focused: true,
-                              timer: autoPageRunning ? BillboardAutoPage.interval : nil,
-                              cycle: autoPageVisit)
-                    .frame(width: card.width - 2 * StagePictureView.cardMargin,
-                           height: BillboardDots.dot, alignment: .trailing)
-                    .offset(x: card.minX + StagePictureView.cardMargin, y: StagePictureView.dotsY)
-            }
-        }
-        // (Top-left: without the picture the layer is only as large as its
-        // text — centred, it all moved down.)
-        .frame(width: 1920, height: 1080, alignment: .topLeading)
-    }
-
-    /// The billboard's title now (its text may still be crossfading to it).
+    /// The billboard's title now.
     private var billboardTitle: MetaItem? {
-        guard let position = billboard ?? lastBillboard,
+        guard let position = billboard,
               let row = rows.first(where: { $0.id == featuredRowID }),
               row.items.indices.contains(position.index) else { return billboardItem }
         return row.items[position.index]
@@ -1788,8 +1733,8 @@ extension HomeUIKitView {
         return ZStack(alignment: .topLeading) {
             billboardText(item, part: .lines)
             // The plates' contents on the text's edges (the reason's symbol
-            // over the logo's left, the last score over the dots' right
-            // end), the plates past them; as far from the top as from the
+            // over the logo's left, the last score as far from the
+            // card's other side), the plates past them; as far from the top as from the
             // side, as on the cards.
             let inset = margin - FixedFocusBadges.padding
             BillboardCorners(item: item, reason: billboardReasons[item.id], revision: record)
@@ -1798,12 +1743,6 @@ extension HomeUIKitView {
         }
     }
 
-    /// The ratings chips (nil: none at all) — the catalog's IMDb score until
-    /// MDBList's arrive, as on the Detail page.
-    private func billboardRatingsRow(_ item: MetaItem) -> AnyView? {
-        FixedFocusBillboardText.ratingsChips(TitleRecords.shared.ratings(item) ?? nil,
-                                             settings: mdblist.settings, item: item)
-    }
 }
 
 /// The cards' light frame — a printed card's rim — and the soft shadow

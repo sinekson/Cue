@@ -282,7 +282,7 @@ final class FixedFocusShowcaseCell: UICollectionViewCell, FixedFocusDestinationI
     /// Today's Pick: the content's width, on the backdrop, its description
     /// under the facts.
     private(set) var spotlight = false
-    /// EXPERIMENT, the billboard as a row: its card's logo and details as
+    /// The billboard's row: its card's logo and details as
     /// they were (`HomeView.billboardText`, laid out on the screen), hosted
     /// here in place of this card's own words.
     private var billboard: ((MetaItem) -> (logo: AnyView, details: AnyView)?)?
