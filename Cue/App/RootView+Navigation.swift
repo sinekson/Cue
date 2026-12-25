@@ -85,6 +85,8 @@ extension RootView {
         instant.disablesAnimations = true
         let close = {
             withTransaction(instant) { detailLayers[tab.rawValue]?.leaving = true }
+            // Opened from the Top Shelf before Home was ready: its curtain again.
+            launch.coverAgain()
             // As after a pop: focus lands on the page, not the top bar.
             lastHomePopAt = Date()
             TopBar.shared.settle(for: TopBar.settleTime)
@@ -188,8 +190,8 @@ extension RootView {
 
     /// Into Details, from anywhere: through black (`DetailTransition`),
     /// pushed under it without a slide.
-    func openDetail(_ item: MetaItem, append: @escaping (Route) -> Void) {
-        DetailTransition.shared.open(item) {
+    func openDetail(_ item: MetaItem, fromCard: Bool = true, append: @escaping (Route) -> Void) {
+        DetailTransition.shared.open(item, fromCard: fromCard) {
             var transaction = Transaction()
             transaction.disablesAnimations = true
             withTransaction(transaction) { append(Route.detail(item)) }
@@ -358,16 +360,12 @@ extension RootView {
     func handleDeepLink(_ url: URL) {
         guard let link = DeepLinkService.parse(url) else { return }
         switch link {
-        case .meta(let type, let id):
-            // Open the title on the Home tab. DetailView fetches full meta +
-            // canonicalizes tmdb→tt from this id.
-            let meta = MetaItem(id: id, type: type, name: "")
-            selectedTab = 0
-            // Defer the push one runloop turn so it lands AFTER the tab switch
-            // has rebuilt the Home NavigationStack. Mutating `selectedTab` and
-            // the path in the same tick is the documented grey/ghost shape the
-            // player cover's own deferral exists to avoid.
-            DispatchQueue.main.async { homePath.append(Route.detail(meta)) }
+        case .title(let press):
+            // The launch's own was taken before the first frame.
+            guard !TopShelfPresses.shared.isLaunchLink(url) else { return }
+            TopShelfPresses.shared.pending = press
+            // Before the root is set up, its setup takes it.
+            if launch.gateDecided { openShelfPress() }
         case .addonInstall(let manifestURL):
             addonPrompt.request(manifestURL, addons: addonManager)
         }

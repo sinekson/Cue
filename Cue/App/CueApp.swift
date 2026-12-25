@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct CueApp: App {
+    @UIApplicationDelegateAdaptor(CueAppDelegate.self) private var delegate
     /// Reclaim orphaned player scratch space before anything else runs
     /// (`PlayerTempSweep`): launch is the one moment none of it is live.
     init() {

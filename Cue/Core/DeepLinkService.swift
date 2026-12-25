@@ -3,10 +3,15 @@ import Foundation
 /// A parsed incoming deep link. Mirrors the Android DeepLinkParser: `cue://`
 /// links open a title; `stremio://…/manifest.json` installs an addon.
 enum DeepLink: Equatable {
-    /// Open a title's detail page. `id` is a Stremio id (`tt…` or `tmdb:<n>`).
-    case meta(type: String, id: String)
+    /// Open or play a title: the Top Shelf's cards, or a plain link to its
+    /// Details. Its id is a Stremio one (`tt…` or `tmdb:<n>`).
+    case title(TopShelfPress)
     /// Install a Stremio/Cue addon from its manifest URL.
     case addonInstall(url: String)
+
+    static func details(type: String, id: String) -> DeepLink {
+        .title(TopShelfPress(action: .detail, type: type, id: id))
+    }
 }
 
 /// The URL scheme that reaches THIS install (used by the Top Shelf extension).
@@ -55,10 +60,18 @@ enum DeepLinkService {
 
         let query = queryParams(url)
         switch host {
+        case "shelf":
+            guard let type = firstParam(query, "type"), let id = metaID(query) else { return nil }
+            return .title(TopShelfPress(
+                action: firstParam(query, "action").flatMap(TopShelfPress.Action.init) ?? .detail,
+                type: normalizeType(type), id: id, name: query["name"] ?? "",
+                season: query["season"].flatMap { Int($0) }, episode: query["episode"].flatMap { Int($0) },
+                episodeTitle: firstParam(query, "episodetitle"),
+                profile: query["profile"].flatMap { Int($0) }))
         case "meta":
             if let type = firstParam(query, "type", "mediatype", "media_type"),
                let id = metaID(query) {
-                return .meta(type: normalizeType(type), id: id)
+                return .details(type: normalizeType(type), id: id)
             }
             return metaFromPath(segments)
         case "detail", "details", "open", "watch":
@@ -67,10 +80,10 @@ enum DeepLinkService {
             guard let raw = segments.first else { return nil }
             let type = normalizeType(firstParam(query, "type", "mediatype", "media_type") ?? "movie")
             let id = host == "tmdb" ? "tmdb:\(raw)" : raw
-            return .meta(type: type, id: id)
+            return .details(type: type, id: id)
         case "movie", "movies", "film", "series", "show", "tv":
             guard let raw = segments.first else { return nil }
-            return .meta(type: normalizeType(host), id: normalizeID(raw))
+            return .details(type: normalizeType(host), id: normalizeID(raw))
         default:
             if looksLikeAddonHost(host) {
                 return .addonInstall(url: httpsManifest(from: url))
@@ -85,7 +98,7 @@ enum DeepLinkService {
         guard segments.count >= 2 else { return nil }
         let type = normalizeType(segments[0])
         let id = normalizeID(segments[1])
-        return type.isEmpty || id.isEmpty ? nil : .meta(type: type, id: id)
+        return type.isEmpty || id.isEmpty ? nil : .details(type: type, id: id)
     }
 
     private static func metaID(_ query: [String: String]) -> String? {

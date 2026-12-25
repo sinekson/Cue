@@ -36,8 +36,12 @@ extension RootView {
     /// Continue Watching's Select and Start Over: into the stage as into
     /// Details (`DetailTransition.openStage`). The stored row canonicalized
     /// first (`tmdb:` ids to IMDb's: Cinemeta and Torrentio only speak `tt`).
-    func resume(_ progress: WatchProgress, fromBeginning: Bool = false) {
-        DetailTransition.shared.openStage(ContinueActions.title(progress)) { picture in
+    /// `fromCard: false`: from the Top Shelf, no card on screen to grow out
+    /// of; `covered` puts the page under it right once it's out of sight.
+    func resume(_ progress: WatchProgress, fromBeginning: Bool = false, fromCard: Bool = true,
+                covered: @escaping () -> Void = {}) {
+        DetailTransition.shared.openStage(ContinueActions.title(progress), fromCard: fromCard) { picture in
+            covered()
             let (meta, video) = await progressStore.playIdentity(for: progress)
             await Self.stageReady(meta)
             // Always a fresh link, the first one, as Play: a remembered URL expires.
@@ -50,8 +54,9 @@ extension RootView {
     /// Continue Watching's Select, playing what Details' Play would (a
     /// show's next episode, `SeriesEpisodes.playTarget`), or held, its
     /// source list.
-    func playTitle(_ item: MetaItem, sources: Bool) {
-        DetailTransition.shared.openStage(item) { picture in
+    func playTitle(_ item: MetaItem, sources: Bool, fromCard: Bool = true, covered: @escaping () -> Void = {}) {
+        DetailTransition.shared.openStage(item, fromCard: fromCard) { picture in
+            covered()
             let meta = await SeriesEpisodes.fullMeta(for: item, addonManager: addonManager)
             let video = meta.isSeries
                 ? SeriesEpisodes.playTarget(meta.id, in: SeriesEpisodes.inPlayOrder(meta),

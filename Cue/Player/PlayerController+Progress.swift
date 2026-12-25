@@ -35,11 +35,29 @@ extension PlayerController {
         guard away, !closed, let engine else { return }
         away = false
         // Silent, because a paused load (`autoplay`) draws no picture, even after a seek.
-        mountPaused = mountPaused || hasPlayed
+        mountPaused = !carriesOn && (mountPaused || hasPlayed)
+        carriesOn = false
         if mountPaused { engine.volume = 0 }
         transport.dismissed = false
         reload(engine, from: leftAt)
         tick()
+    }
+
+    func plays(_ press: TopShelfPress) -> Bool {
+        meta.id == press.id && video?.season == press.season && video?.episode == press.episode
+    }
+
+    /// What plays was pressed on the Top Shelf: on with it, not paused as a
+    /// plain return is (the link may come before or after `cameBack`).
+    func carryOn() {
+        if away {
+            carriesOn = true
+        } else if mountPaused {
+            mountPaused = false
+            engine?.volume = 1
+        } else if engine?.state == .paused {
+            engine?.play()
+        }
     }
 
     /// Free scrub extractors and cached preview frames on memory pressure.

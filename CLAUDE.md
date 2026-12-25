@@ -143,6 +143,7 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   `AppWiring.swift` (stores to services and the Nuvio sync, once),
   `DevLaunch.swift` (every dev launch arg the root acts on: a new one goes
   there), `Launch.swift` (`LaunchPreloader`, `LoadQueue`, the curtain),
+  `TopShelfPress.swift` (a Top Shelf card's press, from any state),
   `PagePreparer.swift` (`TitlePreloader` too), `Input.swift` (`BackCatch`,
   `InputHold`), `AddonInstallPrompt.swift`, `FocusTrace.swift`.
 - `Cue/Components/TitleBlock.swift` (`ModeSwap`, shared title parts),
@@ -1758,6 +1759,19 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   (Dynamic, the focused title's colours, and the title's blurred picture
   behind the rows were too much going on.) Details' dim for bright pictures
   reaches 0.28 under it (`StageArt.brightestBelow`; 0.50 never took).
+- **Top Shelf presses** (`TopShelfPress`, 2026-12-25): Continue Watching
+  (Select and Play/Pause) resumes the card's episode through the stage;
+  Saved for Later opens Details, Play/Pause plays as Details' Play. Back
+  goes to Home, whatever was open before. The link carries the title,
+  episode and profile, so nothing is looked up first and a card out of
+  date still does what it shows. No "Who's watching?" (cold start, or 4 h
+  away): the shelf is that profile's; a locked one asks its PIN, another
+  profile picked there drops the press; a link with no profile (from
+  elsewhere) keeps the gate. Cold, the stage or Details comes up at once
+  while Home gets ready under it (left before it is: the launch's line
+  until then). What's playing already plays on; anything else replaces it,
+  its place saved. The launch's link is read before the first frame
+  (`CueAppDelegate`): `onOpenURL` comes after the gate would have shown.
 - **App icon and Top Shelf** are generated, never hand-edited:
   `swift Tools/AppIcon/render.swift`.
 

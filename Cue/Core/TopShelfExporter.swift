@@ -45,6 +45,13 @@ enum TopShelfExporter {
         /// Optional so older snapshots still decode (the extension ignores
         /// it — it's only for the app's renderer).
         var timeLeft: String? = nil
+        /// Whose shelf it is: a press opens the app as them, no "Who's
+        /// watching?" (`TopShelfPress`).
+        var profile: Int? = nil
+    }
+
+    private static var activeProfile: Int {
+        UserDefaults.standard.object(forKey: "cue.profiles.active") as? Int ?? 1
     }
 
     /// Build the export entries on the caller's (main) side — cheap — so the
@@ -84,7 +91,8 @@ enum TopShelfExporter {
                 posterURL: sharper(p.poster ?? p.background, size: "w780"),
                 season: p.season,
                 episode: p.episode,
-                timeLeft: p.remainingTimeText.map { "\($0) left" }
+                timeLeft: p.remainingTimeText.map { "\($0) left" },
+                profile: activeProfile
             )
         }
     }
@@ -105,7 +113,7 @@ enum TopShelfExporter {
     static func libraryEntries(from items: [SavedLibraryItem]) -> [Entry] {
         items.prefix(15).map { item in
             Entry(id: item.id, type: item.type, title: item.name,
-                  subtitle: nil, imageURL: item.poster ?? item.background)
+                  subtitle: nil, imageURL: item.poster ?? item.background, profile: activeProfile)
         }
     }
 
@@ -133,7 +141,7 @@ enum TopShelfExporter {
     fileprivate static var activeProfileIsLocked: Bool {
         struct Row: Decodable { let id: Int; let pinEnabled: Bool? }
         let defaults = UserDefaults.standard
-        let active = defaults.object(forKey: "cue.profiles.active") as? Int ?? 1
+        let active = activeProfile
         guard let data = defaults.data(forKey: "cue.profiles.v1"),
               let rows = try? JSONDecoder().decode([Row].self, from: data)
         else { return false }
@@ -244,7 +252,8 @@ private actor TopShelfWriter {
                 progress: nil,   // baked into the image instead
                 caption: entry.caption,
                 backdropURL: entry.backdropURL, posterURL: entry.posterURL,
-                season: entry.season, episode: entry.episode, timeLeft: entry.timeLeft)
+                season: entry.season, episode: entry.episode, timeLeft: entry.timeLeft,
+                profile: entry.profile)
         }
         // A newer snapshot arrived while this one was rendering: it wins.
         guard sequence == lastSequence else { return }

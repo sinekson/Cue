@@ -148,9 +148,24 @@ final class DetailTransition {
     /// `from`: a window grown out of a card showing Details' own picture
     /// (Home's billboard card, Tonight's cards). `back`: the card's window
     /// at Back, for Details as a layer to shrink into.
+    /// `fromCard: false`: nothing on screen was pressed (the Top Shelf): it
+    /// comes from a little smaller than Details' card.
     func open(_ item: MetaItem, keepsPicture: Bool = false, trailer: AVPlayer? = nil,
-              from grown: Window? = nil, back: (() -> Window?)? = nil, push: @escaping () -> Void) {
-        open(item, keepsPicture: keepsPicture, trailer: trailer, from: grown, back: back, push: push, stage: nil)
+              from grown: Window? = nil, fromCard: Bool = true, back: (() -> Window?)? = nil,
+              push: @escaping () -> Void) {
+        open(item, keepsPicture: keepsPicture, trailer: trailer, from: grown, fromCard: fromCard, back: back,
+             push: push, stage: nil)
+    }
+
+    /// Returns once a move can start: none running, the app in front (a
+    /// link comes before it is, and nothing animates until then). 3 s at most.
+    func free() async {
+        let asked = CACurrentMediaTime()
+        while CACurrentMediaTime() - asked < 3,
+              busy || PageFade.shared.busy || Self.window == nil
+                || UIApplication.shared.applicationState != .active {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
     }
 
     /// Into the stage (Continue Watching's Select, Start Over and Choose
@@ -159,14 +174,14 @@ final class DetailTransition {
     /// under the cover (given Details' picture; it waits on what the stage
     /// draws), and the cover fades off over it: the stage's parts appear
     /// where Details' would.
-    func openStage(_ item: MetaItem, show: @escaping (_ picture: String?) async -> Void) {
+    func openStage(_ item: MetaItem, fromCard: Bool = true, show: @escaping (_ picture: String?) async -> Void) {
         // The row focus is in, at the press: the cover takes focus from it.
         FixedFocusRowsController.keepReturnRows()
-        open(item, keepsPicture: false, trailer: nil, from: nil, back: nil, push: {}, stage: show)
+        open(item, keepsPicture: false, trailer: nil, from: nil, fromCard: fromCard, back: nil, push: {}, stage: show)
     }
 
     private func open(_ item: MetaItem, keepsPicture: Bool, trailer: AVPlayer?, from grown: Window?,
-                      back: (() -> Window?)?, push: @escaping () -> Void, stage: ((String?) async -> Void)?) {
+                      fromCard: Bool, back: (() -> Window?)?, push: @escaping () -> Void, stage: ((String?) async -> Void)?) {
         guard !busy, !PageFade.shared.busy, let window = Self.window else { return }
         let trailer = trailer ?? StageTrailer.carried(for: item.id)
         // Details' picture is a card (`StagePictureView.detailsCard`): every
@@ -179,11 +194,12 @@ final class DetailTransition {
         // small and as calm.)
         // (No card found: from a little smaller than Details', as a whole.)
         let small = target.insetBy(dx: target.width * 0.025, dy: target.height * 0.025)
-        let card = grown?.card ?? StageTrailer.carriedFrame(for: item.id) ?? Self.focusedCard(in: window) ?? small
+        let card = !fromCard ? small
+            : grown?.card ?? StageTrailer.carriedFrame(for: item.id) ?? Self.focusedCard(in: window) ?? small
         let carriedFrame = grown == nil ? StageTrailer.carriedFrame(for: item.id) : nil
         if let back {
             backInto[item.id] = back
-        } else if stage == nil, let cell = UIFocusSystem.focusSystem(for: window)?.focusedItem as? FixedFocusShowcaseCell,
+        } else if stage == nil, fromCard, let cell = UIFocusSystem.focusSystem(for: window)?.focusedItem as? FixedFocusShowcaseCell,
                   cell.spotlight, cell.item?.id == item.id {
             backInto[item.id] = { [weak cell] in cell?.backWindow() }
         }
@@ -588,7 +604,7 @@ final class DetailTransition {
         CATransaction.commit()
     }
 
-    private static var window: UIWindow? {
+    static var window: UIWindow? {
         UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
     }
 

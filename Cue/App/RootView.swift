@@ -127,7 +127,13 @@ struct RootView: View {
                 showWelcome = (DevLaunch.forcesWelcome
                                || OnboardingState.shouldShow(signedIn: account.authState.isSignedIn)) && !demo
                 launch.onGateClosed = { picked in afterProfileGate(picked: picked) }
-                if !showWelcome, !demo { launch.showGate(.launch) } else { launch.noGate() }
+                if showWelcome || demo {
+                    launch.noGate()
+                } else if TopShelfPresses.shared.pending != nil {
+                    openShelfPress()
+                } else {
+                    launch.showGate(.launch)
+                }
                 if let tab = DevLaunch.initialTab { selectedTab = tab.rawValue }
                 if let route = DevLaunch.browseRoute {
                     Task { @MainActor in
@@ -157,7 +163,7 @@ struct RootView: View {
                 // Coming back after hours away: who's watching, again. From
                 // the first phase out of the background, so it's there as
                 // the app shows.
-                if phase == .background { launch.wentAway() }
+                if phase == .background { launch.wentAway(); TopShelfPresses.shared.wentAway() }
                 if old == .background, phase != .background {
                     launch.cameBack(needed: playback == nil && !showWelcome)
                     // Back in the app: another shape for the background.
@@ -346,7 +352,7 @@ struct RootView: View {
         .task { await buildTabsAhead() }
     }
 
-    private func dropRoutes(_ routes: [Route]) {
+    func dropRoutes(_ routes: [Route]) {
         for route in routes {
             if case .detail(let item) = route {
                 DetailTransition.shared.dropped(itemID: item.id)
@@ -485,12 +491,13 @@ struct RootView: View {
     /// button), the top bar settling first (it would take the first focus).
     /// Closed with Back (opened from the top bar): focus back on the avatar.
     func afterProfileGate(picked: Bool) {
+        let goesOn = goOnAfterGate(picked: picked)
         guard picked else {
             focusTopBar(-1)
             return
         }
         TopBar.shared.settle(for: TopBar.settleTime)
-        if selectedTab == AppTab.home.rawValue { HomeBack.shared.toBillboard?() }
+        if selectedTab == AppTab.home.rawValue, !goesOn { HomeBack.shared.toBillboard?() }
     }
 }
 

@@ -22,6 +22,8 @@ final class PlayerController: UIViewController, UIGestureRecognizerDelegate {
     /// Background preloading stands down while a title plays. Set by the
     /// player alone.
     static var isPlaying = false
+    /// The one on screen.
+    static weak var current: PlayerController?
 
     static let tickInterval: TimeInterval = 0.2
     /// Links tried silently after the first, then the source list (two in a
@@ -111,6 +113,8 @@ final class PlayerController: UIViewController, UIGestureRecognizerDelegate {
     var leftAt: Double = 0
     var away = false
     var mountPaused = false
+    /// Pressed on the Top Shelf while away: the return plays (`carryOn`).
+    var carriesOn = false
     /// From lights down until the film has risen: no controls (it's held
     /// paused at first), and presses dropped but Back (most are a stray
     /// second Play).
@@ -326,6 +330,7 @@ final class PlayerController: UIViewController, UIGestureRecognizerDelegate {
         guard !started else { return }
         started = true
         Self.isPlaying = true
+        Self.current = self
         setNeedsFocusUpdate()
         timer = Timer.scheduledTimer(withTimeInterval: Self.tickInterval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }

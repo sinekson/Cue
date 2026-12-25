@@ -145,7 +145,9 @@ final class LaunchPreloader: ObservableObject {
         loadProgress = 1
         line(String(format: "Total     %.2f s  (%@)", elapsed, note))
         ready = true
-        if gate == nil { lift() }
+        guard gate == nil else { return }
+        // Uncovered already (`uncover`): only what the lift would start.
+        if curtain { lift() } else { LateLoads.watch() }
     }
 
     /// Returns once the curtain has lifted (at once if it has), or the
@@ -208,6 +210,42 @@ final class LaunchPreloader: ObservableObject {
         }
     }
 
+    /// The gate asks this profile's PIN at once (a Top Shelf card of a
+    /// locked one).
+    @Published var asksPIN: Int?
+
+    /// Away long enough for the gate, before `cameBack` has decided (a link
+    /// may come first).
+    var gateDue: Bool {
+        wentAwayAt.map { Date().timeIntervalSince($0) >= Self.awayForGate } ?? false
+    }
+
+    /// A Top Shelf press: its profile is known, no "Who's watching?".
+    /// Home not ready, the curtain stays (the stage goes over it); another
+    /// profile than before, its Home gets ready the launch's way.
+    func passGate(switched: Bool) {
+        gateDecided = true
+        wentAwayAt = nil
+        gate = nil
+        if switched, started {
+            curtain = true
+            start(firstLaunch: false)
+        } else if ready {
+            lift()
+        }
+    }
+
+    /// Details over a Home still getting ready (from the Top Shelf): the
+    /// curtain gone at once, back if Details is left before it is.
+    func uncover() { setCurtain(false) }
+    func coverAgain() { if !ready, gate == nil { setCurtain(true) } }
+    private func setCurtain(_ on: Bool) {
+        guard curtain != on else { return }
+        var instant = Transaction()
+        instant.disablesAnimations = true
+        withTransaction(instant) { curtain = on }
+    }
+
     /// A profile picked at the gate. Another one than before: the stores
     /// have switched (`setActive`) — its Home gets ready the launch's way,
     /// counted from the pick.
@@ -220,6 +258,7 @@ final class LaunchPreloader: ObservableObject {
     /// The picked avatar has landed on the top bar: the gate is gone.
     func gateLanded() {
         gate = nil
+        asksPIN = nil
         lift()
         onGateClosed(true)
     }
@@ -228,6 +267,7 @@ final class LaunchPreloader: ObservableObject {
     func cancelGate() {
         guard gate == .topBar else { return }
         gate = nil
+        asksPIN = nil
         lift()
         onGateClosed(false)
     }

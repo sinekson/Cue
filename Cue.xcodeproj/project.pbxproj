@@ -44,6 +44,7 @@
 		2BEF8A289B89B0330D99CF40 /* GlassSidebar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58D8180984B4284D3CA243B6 /* GlassSidebar.swift */; };
 		3012C5AAD989E7AAF24903F4 /* TMDBIDs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FF04BDDE4F4F8AF2A5DE89F /* TMDBIDs.swift */; };
 		314F78F6F012203CFF7BF161 /* TMDBSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5D591A220B6DBB42B4C3752 /* TMDBSearch.swift */; };
+		376E1F45AF7818A5A2E99287 /* TopShelfPress.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10631F87C03731A17BD00CAD /* TopShelfPress.swift */; };
 		38065B64097111CBD3F90A75 /* AudioLanguageMatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 450294311D741DD3D74B3947 /* AudioLanguageMatch.swift */; };
 		3E3D82E4A3816F1ECB275F5E /* TMDBDetails.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83B383462BA5C9F685A0234C /* TMDBDetails.swift */; };
 		3E59D937B112BA15C42B459E /* PlayerController+Tracks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 714E527A1B0D272337994179 /* PlayerController+Tracks.swift */; };
@@ -190,6 +191,7 @@
 		07DF3D9FAD1ADDB52B542B87 /* BillboardCardFocus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BillboardCardFocus.swift; sourceTree = "<group>"; };
 		0BA894D72DA9D303CF149252 /* UISettingsPageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UISettingsPageView.swift; sourceTree = "<group>"; };
 		0DD915573A0855D6D5E17575 /* TopShelfExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TopShelfExporter.swift; sourceTree = "<group>"; };
+		10631F87C03731A17BD00CAD /* TopShelfPress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TopShelfPress.swift; sourceTree = "<group>"; };
 		11EDE0A18FEE5671CAE1B78F /* KeyHandoffServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyHandoffServer.swift; sourceTree = "<group>"; };
 		160874C4B50D16ACDEE84E46 /* NuvioAuthModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NuvioAuthModels.swift; sourceTree = "<group>"; };
 		187DF84826DC68D109534E01 /* NuvioConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NuvioConfig.swift; sourceTree = "<group>"; };
@@ -474,6 +476,7 @@
 				36B9C17636E02393C9E95614 /* RootView+Navigation.swift */,
 				CD15F081216B0B83BE7B6329 /* RootView+Playback.swift */,
 				F228C27917038696A91C1D6F /* Route.swift */,
+				10631F87C03731A17BD00CAD /* TopShelfPress.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -862,6 +865,7 @@
 				E303B16F4051754930856F2B /* TonightModel.swift in Sources */,
 				F803DF4AE4CE39071452DAEF /* TonightView.swift in Sources */,
 				657BC4948ED2D0F52036FA1A /* TopShelfExporter.swift in Sources */,
+				376E1F45AF7818A5A2E99287 /* TopShelfPress.swift in Sources */,
 				F14F67F5E126E55018101D35 /* TrackChoice.swift in Sources */,
 				291A7A1DD8E6AA35FD797B3B /* TrailerPlayer.swift in Sources */,
 				5A9DAD255CFD7B3CBFE2AED1 /* Typography.swift in Sources */,

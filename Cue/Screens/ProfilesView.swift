@@ -186,6 +186,7 @@ struct ProfileGate: View {
                     },
                     onCancel: {
                         pinProfile = nil
+                        launch.asksPIN = nil
                         let back = pinToEdit && editFromPencil ? Self.pencilID(locked.id) : locked.id
                         pinToEdit = false
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { focused = back }
@@ -219,6 +220,13 @@ struct ProfileGate: View {
             else if phase == .choosing, !adding { launch.cancelGate() }
         }
         .onChange(of: launch.ready) { _, ready in if ready, phase == .waiting { fly() } }
+        .onChange(of: launch.asksPIN, initial: true) { _, id in
+            guard phase == .choosing, let locked = profiles.profiles.first(where: { $0.id == id }) else { return }
+            editing = nil
+            adding = false
+            pinToEdit = false
+            pinProfile = locked
+        }
         .onAppear {
             // Over a page that just lost its focus (the top bar's avatar):
             // asked, once the gate is there.

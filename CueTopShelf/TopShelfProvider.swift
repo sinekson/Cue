@@ -7,8 +7,9 @@ import TVServices
 /// Data flows one way: the app exports a small JSON snapshot of the Continue
 /// Watching list into the shared app-group container every time progress
 /// changes (see TopShelfExporter); this extension just reads and renders it.
-/// Selecting an item deep-links into the app via cue://meta?type=…&id=…
-/// (handled by DeepLinkService), which opens the title's detail page.
+/// Pressing an item deep-links into the app via cue://shelf?action=… (the
+/// app's `TopShelfPress`): Continue Watching plays on, Saved for Later opens
+/// Details, or plays with Play/Pause.
 ///
 /// If the app group isn't available (e.g. a sideload signer that strips the
 /// entitlement), the container URL is nil and the shelf simply stays empty —
@@ -25,6 +26,9 @@ final class TopShelfProvider: TVTopShelfContentProvider {
         let imageURL: String?
         var progress: Double? = nil
         var caption: String? = nil
+        var season: Int? = nil
+        var episode: Int? = nil
+        var profile: Int? = nil
     }
 
     override func loadTopShelfContent(completionHandler: @escaping (TVTopShelfContent?) -> Void) {
@@ -49,7 +53,7 @@ final class TopShelfProvider: TVTopShelfContentProvider {
             let items = continueEntries.map { entry -> TVTopShelfSectionedItem in
                 // The app pre-renders these cards (art + state line), so
                 // the image already has the right shape and its own bar.
-                let item = makeItem(entry, scheme: scheme, shape: .hdtv)
+                let item = makeItem(entry, scheme: scheme, shape: .hdtv, select: "resume", play: "resume")
                 // Just the episode title (the movie's name for a movie).
                 item.title = entry.caption ?? entry.title
                 // Only when the app couldn't render a card: system bar.
@@ -63,7 +67,7 @@ final class TopShelfProvider: TVTopShelfContentProvider {
 
         let libraryEntries = load("topshelf-library.json")
         if !libraryEntries.isEmpty {
-            let items = libraryEntries.map { makeItem($0, scheme: scheme, shape: .poster) }
+            let items = libraryEntries.map { makeItem($0, scheme: scheme, shape: .poster, select: "detail", play: "play") }
             let section = TVTopShelfItemCollection(items: items)
             section.title = "Saved for Later"
             sections.append(section)
@@ -83,9 +87,10 @@ final class TopShelfProvider: TVTopShelfContentProvider {
         return entries
     }
 
-    /// One card: image, shape, and a deep link into the title's detail page.
+    /// One card: image, shape, and what Select and Play/Pause do.
     private static func makeItem(_ entry: Entry, scheme: String,
-                                 shape: TVTopShelfSectionedItem.ImageShape) -> TVTopShelfSectionedItem {
+                                 shape: TVTopShelfSectionedItem.ImageShape,
+                                 select: String, play: String) -> TVTopShelfSectionedItem {
         // Identifier scoped by shape: a title can be in both sections.
         let item = TVTopShelfSectionedItem(identifier: "\(shape.rawValue)|\(entry.id)")
         item.title = entry.title
@@ -93,18 +98,25 @@ final class TopShelfProvider: TVTopShelfContentProvider {
         if let urlString = entry.imageURL, let url = URL(string: urlString) {
             item.setImageURL(url, for: [.screenScale1x, .screenScale2x])
         }
+        item.displayAction = link(entry, scheme: scheme, action: select).map { TVTopShelfAction(url: $0) }
+        item.playAction = link(entry, scheme: scheme, action: play).map { TVTopShelfAction(url: $0) }
+        return item
+    }
+
+    /// Everything the app needs to act on it, whatever it knows by then.
+    private static func link(_ entry: Entry, scheme: String, action: String) -> URL? {
         var comps = URLComponents()
         comps.scheme = scheme
-        comps.host = "meta"
-        comps.queryItems = [
-            URLQueryItem(name: "type", value: entry.type),
-            URLQueryItem(name: "id", value: entry.id)
+        comps.host = "shelf"
+        let values: [(String, String?)] = [
+            ("action", action), ("type", entry.type), ("id", entry.id), ("name", entry.title),
+            ("season", entry.season.map(String.init)), ("episode", entry.episode.map(String.init)),
+            // (The caption of an episode with no title is "S1:E3".)
+            ("episodeTitle", entry.caption == entry.subtitle ? nil : entry.caption),
+            ("profile", entry.profile.map(String.init))
         ]
-        if let url = comps.url {
-            item.displayAction = TVTopShelfAction(url: url)
-            item.playAction = TVTopShelfAction(url: url)
-        }
-        return item
+        comps.queryItems = values.compactMap { name, value in value.map { URLQueryItem(name: name, value: $0) } }
+        return comps.url
     }
 }
 

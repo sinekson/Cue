@@ -121,7 +121,7 @@ final class HoldMenu: NSObject, UIGestureRecognizerDelegate, ObservableObject {
         }
     }
 
-    fileprivate func closed() { isOpen = false }
+    func closed() { isOpen = false }
 
     /// From a pick to a still screen: the panel faded, the card back at its
     /// focus size. A page a pick opens goes in then (`PageFade`'s still
