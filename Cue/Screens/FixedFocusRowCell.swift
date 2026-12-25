@@ -707,11 +707,18 @@ final class FixedFocusRowCell: UICollectionViewCell, UICollectionViewDataSource,
     /// The same titles with new pictures: the cards on screen reconfigured
     /// in place (focus, scroll and cells kept), the rest as they come.
     func refreshArt() {
-        guard let row else { return }
-        shownRow = (row.id, row.contentKey)
-        for cv in [strip, destinationStrip].compactMap({ $0 }) where !cv.isHidden {
-            cv.reconfigureItems(at: cv.indexPathsForVisibleItems)
+        guard let row, let controller else { return }
+        let shown = [strip, destinationStrip].compactMap { $0 }.filter { !$0.isHidden }
+        // The row got more or fewer titles since its cards were loaded (one
+        // coming back takes its pictures a turn later, `configure`): loaded
+        // anew. Reconfigured, UIKit found the counts apart and crashed.
+        guard shown.allSatisfy({ $0.numberOfItems(inSection: 0) == row.items.count }) else {
+            shownRow = nil
+            configure(rowIndex: rowIndex, controller: controller)
+            return
         }
+        shownRow = (row.id, row.contentKey)
+        for cv in shown { cv.reconfigureItems(at: cv.indexPathsForVisibleItems) }
     }
 
     /// The same row with titles taken out or put in (Saved for Later, a
