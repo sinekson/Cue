@@ -684,30 +684,13 @@ final class FixedFocusShowcaseCell: UICollectionViewCell, FixedFocusDestinationI
     private(set) var detailsShown = true
     private var titleDrop: CGFloat = 0
     /// The lowered logo's foot above the card's text foot.
-    private static let lowFoot: CGFloat = 6
-    /// The logo's rise and settle (the rows' move is 0.5 s).
-    private static let titleMove: Double = 0.35
-
+    static let lowFoot: CGFloat = 6
     func setDetailsShown(_ shown: Bool, animated: Bool) {
         guard shown != detailsShown else { return }
         detailsShown = shown
         let texts: [UIView] = [badges, facts, tagline]
         let lowered = CGAffineTransform(translationX: 0, y: titleDrop)
-        // The text in the rows' move (its spring), as the captions. The
-        // logo on a shorter spring of its own: on the rows' 0.5 s its
-        // movement went on after the fade read as done.
-        let from = title.layer.presentation()?.transform ?? title.layer.transform
-        UIView.performWithoutAnimation { title.transform = shown ? .identity : lowered }
-        if animated, window != nil {
-            let move = CASpringAnimation(perceptualDuration: Self.titleMove, bounce: 0)
-            move.keyPath = "transform"
-            move.fromValue = from
-            move.toValue = title.layer.transform
-            move.duration = move.settlingDuration
-            title.layer.add(move, forKey: "transform")
-        } else {
-            title.layer.removeAnimation(forKey: "transform")
-        }
+        FixedFocusDetails.move(title, to: shown ? .identity : lowered, animated: animated)
         FixedFocusDetails.fade(texts, shown: shown, animated: animated)
     }
 
@@ -1665,7 +1648,27 @@ final class FixedFocusPosterCell: UICollectionViewCell {
     }
 }
 
+/// What a card says beside its logo, only while its row has focus (the
+/// rows' cards, Home's billboard card): the text fades in the rows' move
+/// (its spring), as the captions, and the logo moves into its room.
+@MainActor
 enum FixedFocusDetails {
+    /// The logo's rise and settle, on a shorter spring of its own: on the
+    /// rows' 0.5 s its movement went on after the fade read as done.
+    private static let titleMove: Double = 0.35
+
+    static func move(_ title: UIView, to transform: CGAffineTransform, animated: Bool) {
+        let from = title.layer.presentation()?.transform ?? title.layer.transform
+        UIView.performWithoutAnimation { title.transform = transform }
+        guard animated, title.window != nil else { return title.layer.removeAnimation(forKey: "transform") }
+        let move = CASpringAnimation(perceptualDuration: titleMove, bounce: 0)
+        move.keyPath = "transform"
+        move.fromValue = from
+        move.toValue = title.layer.transform
+        move.duration = move.settlingDuration
+        title.layer.add(move, forKey: "transform")
+    }
+
     static func fade(_ views: [UIView], shown: Bool, animated: Bool) {
         let apply = { for view in views { view.alpha = shown ? 1 : 0 } }
         if animated { apply() } else { UIView.performWithoutAnimation(apply) }

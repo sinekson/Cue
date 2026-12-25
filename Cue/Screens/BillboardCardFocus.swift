@@ -23,6 +23,10 @@ struct BillboardCardFocus {
     var lit = false {
         didSet { if !lit { pressed = false; held = false } }
     }
+    /// Its tags, ratings, facts, tagline and dots showing: focus on it, or
+    /// gone from it into what it opened (Back finds it as it was); the
+    /// logo alone from the rows and the top bar.
+    var details = false
     /// Select down on it: a little less grown (the press reaches the hidden
     /// focus cell, not the card).
     var pressed = false

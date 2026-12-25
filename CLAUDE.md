@@ -871,7 +871,13 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   retargeted); its trailer plays in the card with nothing moved or hidden (the top bar, the dots and the peeking row moved out for it, Details' episodes too, from the full-screen billboard, until 2026-11-18); Select opens Details, held the card's hold menu (Library… as every card). The
   text bottom left, 63 pt from the card's side and foot (`cardMargin`):
   logo, facts, tagline; the dots bottom right, their foot on the
-  tagline's line, no pill. Trying the cards' layout (`BillboardCorners`):
+  tagline's line, no pill. Only in focus, as the rows' cards'
+  (`FixedFocusDetails`, 2026-12-25): the plates, facts, tagline and dots;
+  from the rows and the top bar the logo alone, lowered to the tagline's
+  baseline (83 pt; 34 and 58 sat too high), kept while Details is up.
+  From the rows in the scroll's move; to and from the top bar growth and
+  details in one 0.4 s move, the logo on its 0.35 (0.3 felt rushed, 0.5
+  too slow, the parts on different lengths out of step). Trying the cards' layout (`BillboardCorners`):
   top left the reason, the status and one fact, each on the cards'
   plate (the picture's deep colour, its ink), top right the ratings
   (first three) on one plate; the plates' contents on the text's edges

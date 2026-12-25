@@ -126,6 +126,9 @@ struct FixedFocusRows: UIViewControllerRepresentable {
     /// The billboard's text ON its pictures (Home): each picture carries
     /// its title's text — one card, sliding as one (`StagePictureView`).
     var billboardPageText: ((MetaItem) -> AnyView)? = nil
+    /// What of it only shows in focus (Home's card; `billboardPageText` is
+    /// then its logo alone), as the rows' cards' (`FixedFocusDetails`).
+    var billboardPageDetails: ((MetaItem) -> AnyView)? = nil
     /// RIGID billboard (Home): its picture doesn't scroll with the rows — it
     /// stays, blurs and darkens on the way down, then gives way to the
     /// background's colours (`StagePictureView.blursBelow`).
@@ -183,6 +186,7 @@ struct FixedFocusRows: UIViewControllerRepresentable {
         controller.environment = { [mdblist] in
             AnyView($0.environmentObject(mdblist))
         }
+        controller.billboardPageDetails = billboardPageDetails
         controller.billboardPageText = billboardPageText
         controller.onFocusItem = onFocusItem
         controller.onDepth = onDepth
@@ -867,7 +871,9 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
             // part of the rows' (on its own 0.3 s spring beside the scroll's
             // 0.6 the gap closed on two clocks). To and from the top bar:
             // focus's.
-            setBillboardLit(rows[1].map { isFeatured($0) } ?? false,
+            let lit = rows[1].map { isFeatured($0) } ?? false
+            let kept = rows[1] == nil && !(context.nextFocusedView is TopBarItem) && cardFocus.details
+            setBillboardLit(lit, details: lit || kept,
                             inScroll: rows[0] != nil && rows[1] != nil && rows[0] != rows[1])
         }
         // Back in view after hiding, the system puts focus on the first
@@ -1486,9 +1492,18 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
     /// `FixedFocusRows.billboardPageText`).
     var billboardPageText: ((MetaItem) -> AnyView)? {
         didSet {
-            pinnedStage?.text = billboardPageText.map { text in { [weak self] in self?.environment(text($0)) ?? text($0) } }
-            pinnedStage?.refreshText()
+            guard let pinnedStage else { return }
+            setText(of: pinnedStage)
+            pinnedStage.refreshText()
         }
+    }
+    var billboardPageDetails: ((MetaItem) -> AnyView)?
+    private func setText(of stage: StagePictureView) {
+        func inEnvironment(_ text: ((MetaItem) -> AnyView)?) -> ((MetaItem) -> AnyView)? {
+            text.map { text in { [weak self] in self?.environment(text($0)) ?? text($0) } }
+        }
+        stage.text = inEnvironment(billboardPageText)
+        stage.details = inEnvironment(billboardPageDetails)
     }
 
     private func makePinnedStage() {
@@ -1497,7 +1512,7 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
         stage.blursBelow = rigidBillboardTravel == nil
         stage.cardFrame = billboardCard
         if billboardCardFocus { StagePictureView.homeCardShown = stage }
-        stage.text = billboardPageText.map { text in { [weak self] in self?.environment(text($0)) ?? text($0) } }
+        setText(of: stage)
         view.insertSubview(stage, at: 0)
         stage.bounds = CGRect(origin: .zero, size: StagePictureView.pictureSize)
         stage.center = CGPoint(x: stage.bounds.midX, y: stage.bounds.midY)
@@ -1539,6 +1554,8 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
             billboardShadow?.transform = stage.transform
             billboardShadow?.alpha = cardFocus.lit ? 1 : 0
             stage.cardLit = cardFocus.lit
+            // (Animated inside a move or focus's spring; set as it is else.)
+            stage.setDetailsShown(cardFocus.details, animated: UIView.inheritedAnimationDuration > 0)
             // Home's top bar with the card — set here, in the same
             // animation, so it moves as printed on the page with it. Its
             // place, not its growth (following the top edge as it grew,
@@ -1712,16 +1729,22 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
         }
     }
 
-    private func setBillboardLit(_ lit: Bool, inScroll: Bool = false) {
-        guard lit != cardFocus.lit, billboardCardFocus, pinnedStage?.cardFrame != nil else { return }
+    private func setBillboardLit(_ lit: Bool, details: Bool, inScroll: Bool) {
+        guard lit != cardFocus.lit || details != cardFocus.details, billboardCardFocus, pinnedStage?.cardFrame != nil else { return }
         cardFocus.lit = lit
+        cardFocus.details = details
         // The scroll's move places it (`applyOverlayPosition`), grown or not.
         if inScroll { return }
-        UIView.animate(springDuration: Motion.focusDuration, bounce: 0, initialSpringVelocity: 0, delay: 0,
-                       options: [.beginFromCurrentState, .allowUserInteraction]) {
+        // To and from the top bar: all of it at once, growth, details and
+        // dots, the logo on its shorter spring, as from the rows.
+        FixedFocusMotion.run(duration: Self.billboardFocusMove) {
             self.applyOverlayPosition()
-        }
+        } completion: { _ in }
     }
+    /// On focus's 0.3 s it felt rushed, the logo (0.35) arriving last; at the
+    /// scroll's 0.5 too slow; the details and logo alone at 0.5 beside the
+    /// card's 0.3 fell out of step.
+    private static let billboardFocusMove: Double = 0.4
 
     /// The overlay where the billboard is: scrolled up with it, and above
     /// the rows. Inside a move: on its animation.
@@ -1732,7 +1755,8 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
         let scroll = billboardUp(depth: depth)
         if let moved = overlayHost?.view {
             moved.transform = CGAffineTransform(translationX: 0, y: -scroll).scaledBy(x: cardScale, y: cardScale)
-            moved.alpha = 1
+            // (Home's: the dots, there with its details.)
+            moved.alpha = billboardCardFocus && !cardFocus.details ? 0 : 1
         }
     }
 

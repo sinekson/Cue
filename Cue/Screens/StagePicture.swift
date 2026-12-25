@@ -115,19 +115,35 @@ final class StagePictureView: UIView {
         /// found, it stays centred).
         var faces: CGFloat? { didSet { if faces != oldValue { setNeedsLayout() } } }
         private var textHost: UIHostingController<AnyView>?
+        /// Home's card: what's only there in focus (`setDetailsShown`).
+        private var detailsHost: UIHostingController<AnyView>?
         /// Its text (the trailer full screen: out).
         var textView: UIView? { textHost?.view }
 
-        func setText(_ content: AnyView?) {
+        func setText(_ content: AnyView?, details: AnyView?, detailsShown: Bool) {
+            let new = detailsHost == nil && details != nil
+            textHost = host(content, in: textHost)
+            detailsHost = host(details, in: detailsHost)
+            if new { setDetailsShown(detailsShown, animated: false) }
+        }
+
+        /// Out of focus: the logo alone, lowered to the text's foot.
+        func setDetailsShown(_ shown: Bool, animated: Bool) {
+            guard let logo = textHost?.view, let details = detailsHost?.view else { return }
+            FixedFocusDetails.move(logo, to: shown ? .identity
+                : CGAffineTransform(translationX: 0, y: FixedFocusBillboardText.logoDrop), animated: animated)
+            FixedFocusDetails.fade([details], shown: shown, animated: animated)
+        }
+
+        private func host(_ content: AnyView?, in host: UIHostingController<AnyView>?) -> UIHostingController<AnyView>? {
             guard let content else {
-                textHost?.view.removeFromSuperview()
-                textHost = nil
-                return
+                host?.view.removeFromSuperview()
+                return nil
             }
             let screen = content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            if let textHost {
-                textHost.rootView = AnyView(screen)
-                return
+            if let host {
+                host.rootView = AnyView(screen)
+                return host
             }
             let host = UIHostingController(rootView: AnyView(screen))
             // On the picture: dark in both appearances (`CueInk`).
@@ -136,8 +152,8 @@ final class StagePictureView: UIView {
             host.view.isUserInteractionEnabled = false
             host.safeAreaRegions = []
             addSubview(host.view)
-            textHost = host
             setNeedsLayout()
+            return host
         }
 
         override init(frame: CGRect) {
@@ -168,8 +184,11 @@ final class StagePictureView: UIView {
                                      width: StagePictureView.pictureSize.width, height: bounds.height)
             }
             // The text in screen points (the screen's part of the picture).
-            textHost?.view.frame = CGRect(x: StagePictureView.drift, y: 0,
-                                          width: StagePictureView.pictureSize.width, height: bounds.height)
+            // (Bounds and centre: the logo may be lowered, transformed.)
+            for view in [textHost?.view, detailsHost?.view].compactMap({ $0 }) {
+                view.bounds = CGRect(x: 0, y: 0, width: StagePictureView.pictureSize.width, height: bounds.height)
+                view.center = CGPoint(x: StagePictureView.drift + view.bounds.midX, y: view.bounds.midY)
+            }
         }
     }
 
@@ -182,6 +201,19 @@ final class StagePictureView: UIView {
     private var shadeAlpha: CGFloat = 1
     /// Home's billboard: each picture's text, for its title (nil: none).
     var text: ((MetaItem) -> AnyView)?
+    /// Home's card: the rest of its text, only shown in focus; `text` is
+    /// then the logo alone (nil: all of it in `text`, always there).
+    var details: ((MetaItem) -> AnyView)?
+    private var detailsShown = false
+    func setDetailsShown(_ shown: Bool, animated: Bool) {
+        guard shown != detailsShown else { return }
+        detailsShown = shown
+        for case let page as Page in zoom.subviews { page.setDetailsShown(shown, animated: animated) }
+    }
+    private func setText(on page: Page) {
+        page.setText(shownItem.flatMap { text?($0) }, details: shownItem.flatMap { details?($0) },
+                     detailsShown: detailsShown)
+    }
     private var shownItem: MetaItem?
     /// The card a slide is taking out, while it's moving (a change back to
     /// it reverses the slide).
@@ -197,7 +229,7 @@ final class StagePictureView: UIView {
     /// The current title's text again (its data arriving: a rating, the
     /// tagline).
     func refreshText() {
-        page.setText(shownItem.flatMap { text?($0) })
+        setText(on: page)
     }
     private var shownURL: String?
     /// PINNED (Home's rigid billboard — see `FixedFocusRows.pinnedBillboardPicture`):
@@ -380,7 +412,7 @@ final class StagePictureView: UIView {
             page.url = url
             page.faces = nil
             load(url, into: page.picture)
-            page.setText(item.flatMap { text?($0) })
+            setText(on: page)
             return
         }
         // HOME'S CARD: the next title dissolves in over the old in place
@@ -395,7 +427,7 @@ final class StagePictureView: UIView {
             incoming.shade.alpha = shadeAlpha
             incoming.inCard = true
             load(url, into: incoming.picture)
-            incoming.setText(item.flatMap { text?($0) })
+            setText(on: incoming)
             incoming.alpha = 0
             zoom.insertSubview(incoming, belowSubview: blurred)
             leaving = page
@@ -450,7 +482,7 @@ final class StagePictureView: UIView {
         incoming.shade.alpha = shadeAlpha
         incoming.inCard = cardFrame != nil
         load(url, into: incoming.picture)
-        incoming.setText(item.flatMap { text?($0) })
+        setText(on: incoming)
         zoom.insertSubview(incoming, belowSubview: blurred)
         let outgoing = page
         page = incoming

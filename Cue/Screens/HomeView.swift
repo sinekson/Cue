@@ -1056,7 +1056,12 @@ struct HomeUIKitView: View {
                            billboardOverlay: billboardOverlay,
                            billboardOverlayBelowRows: true,
                            // Its text on its pictures: each title one card.
-                           billboardPageText: { AnyView(billboardText($0)) },
+                           // (The record's count read here: only in the
+                           // closures, a rating coming in redrew nothing.)
+                           billboardPageText: { AnyView(billboardText($0, part: .logo)) },
+                           billboardPageDetails: { [billboardRecord] in
+                               AnyView(billboardDetails($0, record: billboardRecord))
+                           },
                            // The picture under the text: the controller's own,
                            // moved with the billboard's distance.
                            pinnedBillboardPicture: true,
@@ -1110,6 +1115,10 @@ struct FixedFocusBillboardText: View {
     /// (`BillboardCorners`: Home's card, Details): only logo, facts and
     /// tagline (Details' line still over the logo).
     var corners = false
+    /// Home's card: its logo alone, or the lines under it alone, each in
+    /// its place in the block (they come and go apart: `FixedFocusDetails`).
+    enum Part { case all, logo, lines }
+    var part = Part.all
 
     static let width = FixedFocusMetrics.boxWidth - 2 * FixedFocusMetrics.textIndent
     static let logoToChips: CGFloat = 20
@@ -1168,6 +1177,12 @@ struct FixedFocusBillboardText: View {
     static let textSize: CGFloat = 26
     static let lineHeight: CGFloat = 32
     static let lineInset: CGFloat = 7
+    /// Home's card out of focus: its logo lowered this much, its foot by
+    /// the tagline's baseline, as the rows' cards'. (Higher, for less
+    /// movement and clear of the facts coming in, 34 and 58 pt: sat too
+    /// high; exactly as far from the card's foot as from its side, 89, was
+    /// tried too.)
+    static let logoDrop = space + 2 * lineHeight + gap - 4 * lineInset - FixedFocusShowcaseCell.lowFoot
     /// How many rating sources show (the first ones, in Settings' order).
     static let ratingsShown = 3
     /// The description under the tagline (`VibrantSummary`): five lines'
@@ -1236,7 +1251,7 @@ struct FixedFocusBillboardText: View {
             .frame(height: 30, alignment: .leading)
             .padding(.bottom, Self.space - Self.labelInset)
             }
-            logoView
+            if part != .lines { logoView }
 
             VStack(alignment: .leading, spacing: 0) {
                 // The status badge, a fact and the ratings.
@@ -1263,6 +1278,7 @@ struct FixedFocusBillboardText: View {
                     .frame(height: Self.lineHeight, alignment: .leading)
                     .padding(.top, Self.gap - 2 * Self.lineInset)
             }
+            .opacity(part == .logo ? 0 : 1)
         }
     }
 }
@@ -1610,6 +1626,7 @@ extension HomeUIKitView {
             BillboardSight.shared.set(seen, for: sightKey)
         }
         .onDisappear { BillboardSight.shared.set(false, for: sightKey) }
+        .onReceive(NotificationCenter.default.publisher(for: TitleRecords.badgesSettled)) { _ in billboardRecord += 1 }
         // THE BILLBOARD PAGING BY ITSELF: resting on it, the next title
         // after `BillboardAutoPage.interval` (the current segment fills over
         // it). Any press — a new title — starts it over; off the billboard,
@@ -1750,30 +1767,35 @@ extension HomeUIKitView {
     /// bottom line — it grows up — the buttons below it).
     /// (The reason — Details has none — goes with the swap; the rest stays
     /// exactly: Details' text is the billboard's.)
-    private func billboardText(_ item: MetaItem) -> some View {
+    private func billboardText(_ item: MetaItem, part: FixedFocusBillboardText.Part) -> some View {
         // (What's in memory already — loaded ahead, `TitleExtras` — draws
         // with the text, not a moment after it.)
-        let _ = billboardRecord
         let records = TitleRecords.shared
         let card = StagePictureView.homeCard
+        return FixedFocusBillboardText(item: item, info: records.size(item),
+                                       reason: nil,
+                                       ratings: nil,
+                                       tagline: records.tagline(item),
+                                       corners: true,
+                                       part: part)
+            .frame(height: StagePictureView.textBottom(card), alignment: .bottomLeading)
+            .padding(.leading, FixedFocusMetrics.titleInset + StagePictureView.textIn(card))
+    }
+
+    /// What the card only says in focus: the reason, status and fact on
+    /// plates top left, the ratings on one top right, the facts and tagline
+    /// under the logo.
+    private func billboardDetails(_ item: MetaItem, record: Int) -> some View {
+        let card = StagePictureView.homeCard
         let margin = StagePictureView.cardMargin
-        // TRYING: the cards' layout — the reason, status and fact on plates
-        // top left, the ratings on one top right; logo, facts and tagline
-        // at the foot.
         return ZStack(alignment: .topLeading) {
-            FixedFocusBillboardText(item: item, info: records.size(item),
-                                    reason: nil,
-                                    ratings: nil,
-                                    tagline: records.tagline(item),
-                                    corners: true)
-                .frame(height: StagePictureView.textBottom(card), alignment: .bottomLeading)
-                .padding(.leading, FixedFocusMetrics.titleInset + StagePictureView.textIn(card))
+            billboardText(item, part: .lines)
             // The plates' contents on the text's edges (the reason's symbol
             // over the logo's left, the last score over the dots' right
             // end), the plates past them; as far from the top as from the
             // side, as on the cards.
             let inset = margin - FixedFocusBadges.padding
-            BillboardCorners(item: item, reason: billboardReasons[item.id])
+            BillboardCorners(item: item, reason: billboardReasons[item.id], revision: record)
                 .frame(width: card.width - 2 * inset, alignment: .topLeading)
                 .offset(x: card.minX + inset, y: card.minY + inset)
         }
