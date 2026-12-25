@@ -1,0 +1,4 @@
+FFmpeg (libavcodec, libavfilter, libavformat, libavutil, libswresample, libswscale)
+Copyright (c) the FFmpeg developers
+
+Licensed under the GNU Lesser General Public License, version 2.1 or later, in full below. Built with local patches; the source, the patches and the build script: github.com/superuser404notfound/FFmpegBuild

@@ -444,9 +444,14 @@ final class CardSettingsController: UIViewController {
     // MARK: For the pages
 
     /// A screen over everything (sign-in, a new profile, a PIN).
-    func present(_ content: some View) {
+    /// `over`: the page stays under it (About's panel blurs it), fading in.
+    func present(_ content: some View, over: Bool = false) {
         let host = UIHostingController(rootView: env.wrap(content))
-        host.modalPresentationStyle = .fullScreen
+        host.modalPresentationStyle = over ? .overFullScreen : .fullScreen
+        if over {
+            host.modalTransitionStyle = .crossDissolve
+            host.view.backgroundColor = .clear
+        }
         present(host, animated: true)
     }
 

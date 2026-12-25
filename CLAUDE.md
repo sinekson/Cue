@@ -201,8 +201,10 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   before: row names at 46 % read faint; the controls' words to full
   black; 85 % read near-black, tvOS's 38 % title grey too light). Dark always, whatever the setting: everything on a
   picture (the billboard card's text and dots, Details' card (its text
-  and buttons) and About panel, the stage's card, player,
+  and buttons) and About (its picture blurred full screen, black 50 %
+  over it; the page blurred as it stood was tried: a trailer's frame in it), the stage's card, player,
   trailers, cards' contents, menus and panels, glass). The top bar,
+  the licences' texts (About's panel, in the mode there),
   the next row's name and Details' page (rows, captions, seasons) are on
   the page now (the billboard and Details' picture cards): page
   ink (the full-screen billboard's switching inks, `onPicture` and
@@ -1660,6 +1662,10 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   over it sends focus to the chosen pill or the nearest button
   (SwiftUI's `focusSection`); the page scrolls only by us on Core
   Animation (the engine's scroll stopped, Upcoming's way).
+- **Licenses & Credits, Privacy** (Settings → About, 2026-12-25): TMDB's logo
+  (as it is, its terms ask for it) and notice; each library's full licence
+  text, from `Cue/Licenses`, on Details' About panel (`DetailSummaryPanel`). A new package needs its text there, a new
+  service a line on the Privacy page.
 - **Storage** (Settings → Storage): Cache and Search History, each a row
   with a chevron to its page (what it holds, a clear on top, no
   confirmation), then free space. Cache (`CacheStorage` at the end of
@@ -1901,7 +1907,6 @@ as its show info was read (45 s of dropped frames after a launch).
   first openings still waited a little).
 - Home performance (render-bound: glass/blur/scrims) —
   parked until features are done.
-- TMDB's logo on Licenses & Credits (its terms ask for it; the notice is there).
 - Player rework (merged into main 2026-11-08): KSPlayer, VLC and the old player
   are gone (a second FFmpeg can take the engine's calls, so they can't
   sit beside it). The new player is `CuePlayer` (`Cue/Player/`, see the code map):

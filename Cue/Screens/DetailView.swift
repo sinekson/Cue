@@ -534,6 +534,9 @@ struct DetailView: View {
     @State private var aboutContentHeight: CGFloat = 0
     /// Info's glass panel (the summary) is open.
     @State private var summaryShown = false
+    /// This page's picture, blurred: what's behind About (never the page as
+    /// it stands: a playing trailer's frame was in it).
+    @State private var aboutPicture: UIImage?
     /// Focus going back onto Info as its panel closes: not redirected to
     /// Play.
     @State private var returningTo: ActionControl?
@@ -614,14 +617,15 @@ struct DetailView: View {
         ZStack {
             rowsLayer
 
-            // About: full screen over the page, blurred; Back (or Select)
+            // About: full screen over its picture, blurred; Back (or Select)
             // closes it, focus back on its button.
             if summaryShown, viewModel.meta.description?.isEmpty == false {
                 DetailSummaryPanel(title: viewModel.meta.name,
                                    genres: about.genres.map(\.name).joined(separator: " · "),
                                    summary: viewModel.meta.description ?? "",
                                    facts: about.factsBox(across: 2, width: SummaryPanelMetrics.columnWidth)
-                                       .environmentObject(mdblist)) {
+                                       .environmentObject(mdblist),
+                                   behind: aboutPicture) {
                     summaryShown = false
                     returningTo = .info
                     actionFocus = .info
@@ -1350,8 +1354,12 @@ struct DetailView: View {
                         icon: "text.alignleft", title: "About",
                         isPrimary: false, lit: litAction == .info, bare: true, untintedGlass: true,
                         action: {
-                            if viewModel.meta.description?.isEmpty == false { summaryShown = true }
-                            else { ToastCenter.shared.show("No summary for this title", icon: "text.alignleft") }
+                            if viewModel.meta.description?.isEmpty == false {
+                                Task {
+                                    aboutPicture = await BlurredBackdrop.image(for: viewModel.backdropURL)
+                                    summaryShown = true
+                                }
+                            } else { ToastCenter.shared.show("No summary for this title", icon: "text.alignleft") }
                         }
                     )
                     .focused(focus, equals: .info)

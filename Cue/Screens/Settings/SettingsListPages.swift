@@ -436,58 +436,140 @@ private final class UILogSessionPage: UISettingsPage {
 }
 
 /// Only to read: focus stays on the page, unseen.
-/// Privacy, only to read: that nothing's collected, then each service Cue
-/// talks to and what for, their policies' line under them.
+/// Privacy, only to read and on one screen: that nothing's collected, the
+/// log, then each service Cue talks to and what for, their policies' line
+/// under them. A service added to Cue goes here too.
 final class UIPrivacyPage: UISettingsPage {
     override var title: String? { "Privacy" }
+    private static let services = [
+        ("Nuvio", "Syncs your account"), ("Your Add-ons", "Streams, subtitles"),
+        ("TMDB", "Search, details, pictures"), ("Cinemeta", "Episode lists"),
+        ("MDBList", "Ratings, with your key"), ("IMDb", "Ratings for the rows"),
+        ("AniList", "Anime seasons, genres"), ("GitHub", "Anime id list"),
+        ("IntroDB", "Intros and credits"), ("MetaHub", "Title logos"),
+        ("YouTube", "Trailers"),
+    ]
     override func sections() -> [UISettingsSection] {
         [
-            UISettingsSection(rows: [.info(title: "Cue collects nothing about you", value: "No analytics, no tracking")]),
+            UISettingsSection(rows: [
+                .info(title: "Cue collects nothing about you", value: "No analytics, no tracking"),
+                .info(title: "The log stays on this Apple TV", value: "Unless you share it in Developer"),
+            ]),
             UISettingsSection(label: "What Cue Talks To", rows: [
-                ("Nuvio", "Syncs your account"), ("TMDB", "Search, details and pictures"),
-                ("MDBList", "Ratings, with your key"), ("Your Add-ons", "Streams and subtitles"),
-                ("Cinemeta", "Episode lists"), ("YouTube", "Trailers"),
-            ].map { .info(title: $0.0, value: $0.1) } + [
+                .hosted(.init(id: "privacy.services", key: "services", readOnly: true) {
+                    AnyView(PairsGrid(pairs: Self.services))
+                }),
                 .note("What they receive is covered by their own privacy policies."),
             ]),
         ]
     }
 }
 
-/// Licenses & Credits, only to read and on one screen: Cue's licence, its
-/// source and TMDB's notice (its terms ask for it, so it's never below the
-/// fold), then what Cue is built with in two columns.
+/// Licenses & Credits: Cue's licence, its source and TMDB's notice (its
+/// terms ask for it, so it's never below the fold), then everything Cue is
+/// built with, each opening its licence's full text on Details' About panel (the
+/// licences ask for it in the app). The texts are in `Cue/Licenses`; a new package needs its own.
 final class UILicensesPage: UISettingsPage {
     override var title: String? { "Licenses & Credits" }
-    static let parts = [
-        ("AetherEngine", "LGPLv3"), ("FFmpeg", "LGPLv2.1"), ("libass", "ISC"),
-        ("FriBidi", "LGPLv2.1"), ("HarfBuzz", "MIT"), ("FreeType", "FTL"), ("Fontconfig", "MIT"),
-        ("YouTubeKit", "MIT"), ("libdovi", "MIT"),
+    /// Name, licence, and the texts' files, one after the other.
+    private static let parts: [(name: String, licence: String, files: [String])] = [
+        ("AetherEngine", "LGPLv3", ["AetherEngine"]),
+        ("combine-schedulers", "MIT", ["PointFree"]),
+        ("dav1d", "BSD", ["dav1d"]),
+        ("Expat", "MIT", ["Expat"]),
+        ("FFmpeg", "LGPLv2.1", ["FFmpeg", "LGPL-2.1"]),
+        ("Fontconfig", "MIT", ["Fontconfig"]),
+        ("FreeType", "FTL", ["FreeType"]),
+        ("FriBidi", "LGPLv2.1", ["FriBidi", "LGPL-2.1"]),
+        ("HarfBuzz", "MIT", ["HarfBuzz"]),
+        ("libass", "ISC", ["libass"]),
+        ("libdovi", "MIT", ["libdovi"]),
+        ("libpng", "libpng", ["libpng"]),
+        ("libzvbi", "LGPLv2.1", ["libzvbi", "LGPL-2.1"]),
+        ("swift-ass-renderer", "MIT", ["swift-ass-renderer"]),
+        ("YouTubeKit", "MIT", ["YouTubeKit"]),
+        ("zimg", "WTFPL", ["zimg"]),
     ]
     override func sections() -> [UISettingsSection] {
         [
             UISettingsSection(rows: [
-                .info(title: "Cue", value: "GNU GPL v3"),
+                licence("Cue", "GNU GPL v3", ["GPL-3.0"]),
                 .info(title: "Source Code", value: DiagnosticsService.sourceAddress),
-                .info(title: "TMDB", value: "Uses the TMDB API; not endorsed or certified by TMDB"),
+                .hosted(.init(id: "lic.tmdb", key: "tmdb", readOnly: true) { AnyView(TMDBCredit()) }),
             ]),
-            UISettingsSection(label: "Built With", rows: [
-                .hosted(.init(id: "lic.parts", key: "parts", readOnly: true) { AnyView(LicensesGrid(parts: Self.parts)) }),
-            ]),
+            UISettingsSection(label: "Built With", rows: Self.parts.map { licence($0.name, $0.licence, $0.files) }),
         ]
+    }
+
+    private func licence(_ name: String, _ value: String, _ files: [String]) -> UISettingsRow {
+        .link(.init(id: "lic.\(name)", title: name, value: value) { [weak self] in
+            Task {
+                let text = await Task.detached { LicenseText.load(files) }.value
+                guard let host = self?.host, host.presentedViewController == nil else { return }
+                host.present(DetailSummaryPanel(title: name, genres: value, summary: text, facts: EmptyView()) { [weak host] in
+                    host?.dismissPresented()
+                }, over: true)
+            }
+        })
     }
 }
 
-/// What Cue is built with, two columns of name and licence, as the read-only
-/// rows' words (the name medium, the licence at body).
-private struct LicensesGrid: View {
-    let parts: [(String, String)]
+/// A licence's text for reading on About's panel: the files are broken at
+/// 72 letters a line, so a paragraph's lines are joined again (a short line
+/// ends one: a copyright, a heading); rules of "====" left out.
+private enum LicenseText {
+    static func load(_ files: [String]) -> String {
+        files.compactMap { file in
+            Bundle.main.url(forResource: file, withExtension: "txt")
+                .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+        }.map(joined).joined(separator: "\n\n")
+    }
+
+    private static func joined(_ text: String) -> String {
+        var paragraphs: [String] = [], current = "", last = 0
+        func end() {
+            if !current.isEmpty { paragraphs.append(current) }
+            current = ""
+        }
+        for raw in text.components(separatedBy: .newlines) {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.isEmpty { end(); continue }
+            if line.count > 3, line.allSatisfy({ "=-*_".contains($0) }) { continue }
+            if current.isEmpty { current = line }
+            else { current += (last < 50 ? "\n" : " ") + line }
+            last = raw.count
+        }
+        end()
+        return paragraphs.joined(separator: "\n\n")
+    }
+}
+
+/// TMDB's own logo, its colours as they are (its brand rules), and the
+/// notice its terms ask for, as an info row.
+private struct TMDBCredit: View {
+    var body: some View {
+        HStack(spacing: 12) {
+            Image("TMDBLogo").resizable().scaledToFit().frame(height: 20)
+                .accessibilityLabel("TMDB")
+            Spacer(minLength: 12)
+            Text("Uses the TMDB API; not endorsed or certified by TMDB")
+                .font(.system(size: UISettings.textSize)).foregroundStyle(CueInk.body)
+        }
+        .padding(.horizontal, UISettings.rowInset)
+        .padding(.vertical, UISettings.rowVertical)
+    }
+}
+
+/// Names and what goes with them, two columns, as the read-only rows' words
+/// (the name medium, the rest at body).
+private struct PairsGrid: View {
+    let pairs: [(String, String)]
 
     var body: some View {
-        let half = (parts.count + 1) / 2
+        let half = (pairs.count + 1) / 2
         HStack(alignment: .top, spacing: 48) {
-            column(Array(parts.prefix(half)))
-            column(Array(parts.dropFirst(half)))
+            column(Array(pairs.prefix(half)))
+            column(Array(pairs.dropFirst(half)))
         }
         .padding(.horizontal, UISettings.rowInset)
         .padding(.vertical, UISettings.rowVertical)

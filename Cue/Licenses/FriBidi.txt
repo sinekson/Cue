@@ -1,0 +1,4 @@
+GNU FriBidi
+Copyright (c) the FriBidi authors
+
+Licensed under the GNU Lesser General Public License, version 2.1 or later, in full below. Source: github.com/fribidi/fribidi

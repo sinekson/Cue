@@ -299,7 +299,7 @@ private struct AboutChip: View {
     }
 }
 
-/// Details' About: full screen, as tvOS Settings' text pages — the page
+/// Details' About, and Settings' licence texts: full screen, as tvOS Settings' text pages — the page
 /// blurred behind, the name centred at the top, the summary and the facts
 /// and ratings in one column under it, fading out at its foot. Up / Down
 /// scrolls; Select or Back closes it.
@@ -315,6 +315,10 @@ struct DetailSummaryPanel<Facts: View>: View {
     /// The name and the line under it at the column's left (Settings'
     /// panels), not centred (About).
     var leadingTitle = false
+    /// The picture behind it, blurred, dimmed (Details' own, so dark in both
+    /// modes); without one, the system's blur in the
+    /// mode (Settings).
+    var behind: UIImage? = nil
     let onClose: () -> Void
     /// Focus comes to it when it opens (over the UIKit rows: Back must close
     /// it, not the page).
@@ -331,7 +335,13 @@ struct DetailSummaryPanel<Facts: View>: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            FullScreenBlur()
+            if let behind {
+                Image(uiImage: behind).resizable().scaledToFill()
+                    .frame(width: 1920, height: 1080).clipped()
+                Color.black.opacity(SummaryPanelMetrics.dim)
+            } else {
+                FullScreenBlur()
+            }
             Button(action: onClose) {
                 ZStack(alignment: .top) {
                     Color.clear
@@ -398,11 +408,17 @@ struct DetailSummaryPanel<Facts: View>: View {
             .overlay(alignment: .top) {
                 VStack(alignment: .leading, spacing: 44) {
                     if !summary.isEmpty {
-                        Text(summary)
-                            .font(.system(size: SettingsMetrics.descriptionTextSize))
-                            .lineSpacing(9)
-                            .foregroundStyle(CueInk.body)
-                            .fixedSize(horizontal: false, vertical: true)
+                        // A text a paragraph: a licence as one is too tall
+                        // a layer to be drawn.
+                        VStack(alignment: .leading, spacing: 32) {
+                            ForEach(Array(summary.components(separatedBy: "\n\n").enumerated()), id: \.offset) { _, text in
+                                Text(text)
+                                    .font(.system(size: SettingsMetrics.descriptionTextSize))
+                                    .lineSpacing(9)
+                                    .foregroundStyle(CueInk.body)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
                     }
                     facts
                 }
@@ -447,19 +463,22 @@ struct PanelAnchorsKey: PreferenceKey {
 extension View {
 }
 
-/// The About panel's measures (off tvOS's own text pages).
-/// Behind the full-screen panels (About, the sources), as tvOS Settings':
-/// the page blurred, darkened a little.
+/// Behind Settings' texts on the About panel, as tvOS Settings' text pages: the page blurred,
+/// darkened a little; in light mode washed pale: light over a dark picture
+/// too, about the background's own ceiling (0.93) over a light page (the
+/// material alone went murky grey over one, a glaring white over the other).
 struct FullScreenBlur: View {
+    @Environment(\.colorScheme) private var scheme
+
     var body: some View {
         ZStack {
             Rectangle().fill(.regularMaterial)
-                .environment(\.colorScheme, .dark)
-            Color.black.opacity(0.25)
+            scheme == .light ? Color(white: 0.9).opacity(0.55) : Color.black.opacity(0.25)
         }
     }
 }
 
+/// The About panel's measures (off tvOS's own text pages).
 enum SummaryPanelMetrics {
     static let columnWidth: CGFloat = 680
     static let titleTop: CGFloat = 96
@@ -467,6 +486,8 @@ enum SummaryPanelMetrics {
     static let columnBottom: CGFloat = 1040
     static let fade: CGFloat = 60
     static let step: CGFloat = 320
+    /// Black over the blurred picture: white text over bright art, too.
+    static let dim: CGFloat = 0.5
 }
 
 /// The panel draws itself: no focus chrome.
