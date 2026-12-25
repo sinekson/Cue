@@ -228,8 +228,8 @@ final class FocusTilt {
 
         // The sheen's strength on overlay (`makeSheenLayer`): 1.5× what plain
         // white over the picture had, then its centre about a fifth up.
-        static let card = Style(maxAngle: 0.062, maxShift: 7, sheenOpacity: 0.34, foregroundShift: 0, maxEdgeLift: nil)
-        static let landscape = Style(maxAngle: 0.042, maxShift: 7, sheenOpacity: 0.30, foregroundShift: 0, maxEdgeLift: nil)
+        static let card = Style(maxAngle: 0.062, maxShift: 7, sheenOpacity: 0.34, foregroundShift: 4, maxEdgeLift: nil)
+        static let landscape = Style(maxAngle: 0.042, maxShift: 7, sheenOpacity: 0.30, foregroundShift: 5, maxEdgeLift: nil)
         static let showcase = Style(maxAngle: 0.042, maxShift: 7, sheenOpacity: 0.30, foregroundShift: 5, maxEdgeLift: nil)
         static let ranked = Style(maxAngle: 0.058, maxShift: 7, sheenOpacity: 0.34, foregroundShift: 4, maxEdgeLift: nil)
         /// Today's Pick, the full-width card.

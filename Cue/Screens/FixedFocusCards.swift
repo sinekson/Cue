@@ -1268,7 +1268,9 @@ final class FixedFocusDestinationCell: UICollectionViewCell, FixedFocusDestinati
                                             dy: max(Self.logoInset.height, room.height * 0.3))
         if captionOnCard { layoutOnCard() }
         // (As on Continue Watching's fixed-focus cards.)
-        state.frame = card
+        // (Bounds and centre: the tilt shifts it against the picture.)
+        state.bounds = CGRect(origin: .zero, size: card.size)
+        state.center = localCenter
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         stateShade.frame = picture.bounds
@@ -1285,7 +1287,9 @@ final class FixedFocusDestinationCell: UICollectionViewCell, FixedFocusDestinati
     /// lines after need, and they come in under it (`setOnCardFull`).
     private func layoutOnCard() {
         onCardShade.frame = picture.bounds
-        onCardText.frame = picture.bounds
+        // (Bounds and centre: the tilt shifts it against the picture.)
+        onCardText.bounds = picture.bounds
+        onCardText.center = CGPoint(x: picture.bounds.midX, y: picture.bounds.midY)
         let inset = FixedFocusMetrics.textIndent + 8
         let width = picture.bounds.width - 2 * inset
         let step = FixedFocusMetrics.captionLineOffset
@@ -1640,7 +1644,7 @@ final class FixedFocusDestinationCell: UICollectionViewCell, FixedFocusDestinati
         let focusedScale = focused && grows ? 1 + lift : 1
         captionGap.constant = FixedFocusMetrics.infoGap + cardHeight * (focusedScale - 1) / 2
         tilt.setActive(focused && !isPlaceholder && !held && !Self.lift, on: self,
-                       target: tiltStage, sheen: sheenLayer,
+                       target: tiltStage, sheen: sheenLayer, foreground: captionOnCard ? onCardText : state,
                        style: cardFrame.width > cardFrame.height ? .landscape : .card)
         if focused { superview?.bringSubviewToFront(self) }
     }
