@@ -17,8 +17,8 @@ final class PlayStage: ObservableObject {
     struct Scene: Equatable {
         let meta: MetaItem
         var title: String { meta.name }
-        /// The card's picture: an episode's still, else TMDB's backdrop, as
-        /// Details' and the billboard's.
+        /// The card's picture: TMDB's backdrop, as Details'; an episode's
+        /// still only for one picked in the player with no link found.
         var art: String?
         /// The page's bands come from this (Details': its backdrop).
         var bands: String?
@@ -67,7 +67,7 @@ final class PlayStage: ObservableObject {
     @Published var coverGoing = false
 
     func show(_ meta: MetaItem, _ video: MetaVideo?, art: String? = nil, bands: String? = nil,
-              grown: Bool = false) {
+              logo: String? = nil, grown: Bool = false) {
         if scene == nil { coverGoing = false }
         let same = scene?.title == meta.name
         var name = same ? scene?.episodeName : nil, number = same ? scene?.episodeNumber : nil
@@ -83,7 +83,7 @@ final class PlayStage: ObservableObject {
                       grown: grown || (same && scene?.grown == true),
                       // Kept for the same title: a show's full record can
                       // name another logo file (it swapped in mid-move).
-                      logo: (same ? scene?.logo : nil) ?? meta.logo ?? BillboardPicks.metaHubLogo(meta.id),
+                      logo: (same ? scene?.logo : nil) ?? logo ?? meta.logo ?? BillboardPicks.metaHubLogo(meta.id),
                       episodeName: name, episodeNumber: number,
                       searchingLine: same ? scene?.searchingLine ?? Self.pick(Self.searchingLines, not: nil)
                           : Self.pick(Self.searchingLines, not: scene?.searchingLine ?? lastSearching),
@@ -93,7 +93,7 @@ final class PlayStage: ObservableObject {
         lastStarting = scene?.startingLine
         artTask?.cancel()
         if let knownBands {
-            Task { await TitleBands.shared.image(for: knownBands, saturation: BandsPicture.stageSaturation) }
+            Task { await TitleBands.shared.image(for: knownBands) }
         }
         guard known == nil || knownBands == nil else { return }
         // Not handed one (a card's hold menu): TMDB's backdrop, as Details
@@ -172,9 +172,9 @@ final class SourcePicker: ObservableObject {
     @Published var listShown = false
 
     func open(_ meta: MetaItem, _ video: MetaVideo?, fromStart: Bool = false, art: String? = nil,
-              bands: String? = nil, grown: Bool = false) {
+              bands: String? = nil, logo: String? = nil, grown: Bool = false) {
         if request?.meta.id != meta.id || request?.video?.id != video?.id { failed = [] }
-        PlayStage.shared.show(meta, video, art: art, bands: bands, grown: grown)
+        PlayStage.shared.show(meta, video, art: art, bands: bands, logo: logo, grown: grown)
         picked = false
         searching = false
         empty = false

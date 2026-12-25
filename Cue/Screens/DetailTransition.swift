@@ -240,14 +240,12 @@ final class DetailTransition {
             // Details is built meanwhile.)
             watch.begin("move 1")
             var moves: [Task<Void, Never>] = []
-            // The stage's bands are a step more vivid than Details'.
-            let saturation = stage != nil ? BandsPicture.stageSaturation : nil
             let known = DetailPreparer.shared.peek(item.id)?.picture
-            self.overlay.backdrop(TitleBands.shared.cached(known, saturation: saturation))
+            self.overlay.backdrop(TitleBands.shared.cached(known))
             // The colours started at the press, beside the picture (after
             // it, they came late).
-            let bandsReady = TitleBands.shared.cached(known, saturation: saturation) != nil
-            if let known, !bandsReady { Task { await TitleBands.shared.image(for: known, saturation: saturation) } }
+            let bandsReady = TitleBands.shared.cached(known) != nil
+            if let known, !bandsReady { Task { await TitleBands.shared.image(for: known) } }
             // The page goes with the window's start (going at the press, a
             // picture still loading left the background alone a moment).
             let pageGoes = {
@@ -272,19 +270,19 @@ final class DetailTransition {
             // (In the system log too: Xcode's console on the TV.)
             let bandsLine = String(format: "details bands: %@, %.0f ms after the press",
                                    bandsReady && known == url ? "ready"
-                                       : TitleBands.shared.cached(url, saturation: saturation) != nil
+                                       : TitleBands.shared.cached(url) != nil
                                        ? "drawn at the press" : "late", bandsIn)
             AppProbe.data(bandsLine)
             NSLog("[CueBands] %@", bandsLine)
-            if let url, TitleBands.shared.cached(url, saturation: saturation) == nil {
+            if let url, TitleBands.shared.cached(url) == nil {
                 Task { @MainActor in
-                    if let bands = await TitleBands.shared.image(for: url, saturation: saturation), self.busy {
+                    if let bands = await TitleBands.shared.image(for: url), self.busy {
                         self.overlay.backdrop(bands, fade: Motion.fadeDuration)
                     }
                 }
             } else if let url, !(bandsReady && known == url) {
                 // In before the window starts: the page goes into them.
-                self.overlay.backdrop(TitleBands.shared.cached(url, saturation: saturation))
+                self.overlay.backdrop(TitleBands.shared.cached(url))
             }
             let wait = Self.pictureDelay * k - (CACurrentMediaTime() - start)
             if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }

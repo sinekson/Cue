@@ -460,7 +460,7 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   only a change of titles waits, new pictures for the same titles go in
   at once there too (Details' episode stills waited for focus to leave).
   **Episode pictures, one rule everywhere** (`EpisodePicture`, 2026-11-29:
-  Details' episodes and stage, the player's shelf, Next Episode card and
+  Details' episodes, the player's shelf, Next Episode card and
   stage, Continue Watching, the Top Shelf, Details' preloads): TMDB's still
   in full size, where TMDB numbers the show otherwise (Frieren's S2:E3 is
   its S1:E31) the TMDB episode aired the same day in an earlier season;
@@ -1274,17 +1274,17 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   way into the player goes through Details' card, where Details has it
   (`StagePictureView.detailsCard`, its picture moved for faces, its
   bottom fade), on the title's bands as Details' page, following the
-  setting, a step more vivid (saturation 1.8, 2.2 before: Home 1.2, Details 1.5; dark, `stageSpot` 0.115;
-  the same layout deepening as the stage comes in, closer to the film;
-  `BandsPicture.stageSaturation`) (Details passes its backdrop for them; dark bands whatever the
-  setting were first: a second change, and lights down goes dark
-  anyway): from Details nothing moves, the buttons fade and the text
+  setting, the very same ones (a step more vivid was before: seen as the
+  background changing; dark bands whatever the
+  setting were first): from Details nothing moves or changes, picture, logo
+  and colours are its own (2026-12-25), the buttons fade and the text
   swaps. The card dark always; the list on the page in its ink (the
-  tabs Details' season pills, Refresh a flat control: `PanelTab.onPage`). The picture: an episode's TMDB still in
-  full size, else TMDB's backdrop as Details' (from Continue Watching
+  tabs Details' season pills, Refresh a flat control: `PanelTab.onPage`). The picture: TMDB's
+  backdrop as Details' (an episode's still was before: another picture, on
+  the same title; from Continue Watching
   looked up at the press, 1.5 s at most, else the card's own background;
   never the poster). In it, bottom left as Details' text: the logo
-  (Details' fit; MetaHub's by IMDb id where the item has none; the name
+  (Details' own, handed over; elsewhere the item's, MetaHub's by IMDb id where it has none; the name
   where none loads), then a show's "Season 2, Episode 5" over the
   episode's name, a film's facts over its tagline. Bottom right, where
   Details' buttons were, what's happening, right-aligned, 28 pt medium,

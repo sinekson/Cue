@@ -264,7 +264,6 @@ enum BandsPicture {
 
     /// Details' and the stage's spots, dark: stronger (closer to the film).
     static let detailsSpot: CGFloat = 0.09
-    static let stageSpot: CGFloat = 0.115
     /// A palette colour this far from its grey (a channel) has a hue;
     /// greyer ones give no spot (a grey picture: grey areas only).
     static let hueFloor = 0.035
@@ -359,20 +358,20 @@ enum BandsPicture {
     /// picture's colours as pools in a layout of their own (`seed`: the
     /// same picture, the same layout). Dark: `darkPools`. Light: the
     /// darkest the base, the rest spread across the screen at random, each
-    /// colour by its share, its saturation pushed out (`strongSaturation`,
-    /// the stage's `chosen`), lifted (`liftedStrong`).
+    /// colour by its share, its saturation pushed out (`strongSaturation`),
+    /// lifted (`liftedStrong`).
     static func pools(from palette: [(r: Double, g: Double, b: Double, share: Double)],
-                      light: Bool = false, saturation chosen: Double? = nil,
+                      light: Bool = false,
                       seed: UInt64) -> (base: (CGFloat, CGFloat, CGFloat), pools: [Pool])? {
         guard light else {
-            return darkPools(from: palette, seed: seed, spot: chosen != nil ? stageSpot : detailsSpot)
+            return darkPools(from: palette, seed: seed, spot: detailsSpot)
         }
         guard let darkest = palette.first else { return nil }
         func shaded(_ c: (r: Double, g: Double, b: Double, share: Double), _ extra: Double = 1) -> (CGFloat, CGFloat, CGFloat) {
             // The picture's hues pushed out from its grey (k-means averages
             // and the blur pull them toward grey).
             var c = c
-            let saturation = chosen ?? Self.strongSaturation
+            let saturation = Self.strongSaturation
             let y = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
             func out(_ v: Double) -> Double { min(1, max(0, y + (v - y) * saturation)) }
             (c.r, c.g, c.b) = (out(c.r), out(c.g), out(c.b))
@@ -449,9 +448,6 @@ enum BandsPicture {
     /// too colourful on an OLED with tvOS in Dolby Vision, which lifts
     /// colour far more than light).
     static let strongSaturation = 1.5
-    /// The play stage's: a step past Details', the same bands deepening as
-    /// it comes in (closer to the film).
-    static let stageSaturation = 1.8
 }
 
 /// The same numbers for the same seed (a picture's layout drawn again).
@@ -987,13 +983,12 @@ final class TitleBands {
     private var order: [String] = []
     private var working: [String: Task<UIImage?, Never>] = [:]
 
-    /// `saturation`: other than Details' (the play stage's).
-    private static func key(_ url: String, _ saturation: Double?) -> String {
-        url + (BackgroundPicks.Mode.now == .light ? "#light" : "") + (saturation.map { "#s\($0)" } ?? "")
+    private static func key(_ url: String) -> String {
+        url + (BackgroundPicks.Mode.now == .light ? "#light" : "")
     }
 
-    func cached(_ url: String?, saturation: Double? = nil) -> UIImage? {
-        url.flatMap { images[Self.key($0, saturation)] }
+    func cached(_ url: String?) -> UIImage? {
+        url.flatMap { images[Self.key($0)] }
     }
 
     /// Each picture's colours (a few numbers), for many more titles than
@@ -1044,8 +1039,8 @@ final class TitleBands {
 
     /// Drawn (or being drawn) for `url`; nil if it can't be.
     @discardableResult
-    func image(for url: String, saturation: Double? = nil) async -> UIImage? {
-        let key = Self.key(url, saturation)
+    func image(for url: String) async -> UIImage? {
+        let key = Self.key(url)
         if let image = images[key] { return image }
         if let task = working[key] { return await task.value }
         let light = BackgroundPicks.Mode.now == .light
@@ -1053,8 +1048,7 @@ final class TitleBands {
         let task = Task<UIImage?, Never> {
             guard let palette = await self.palette(for: url) else { return nil }
             return await Task.detached(priority: .userInitiated) { () -> UIImage? in
-                guard let bands = BandsPicture.pools(from: palette, light: light, saturation: saturation,
-                                                     seed: seed),
+                guard let bands = BandsPicture.pools(from: palette, light: light, seed: seed),
                       let picture = BandsPicture.render(base: bands.base, pools: bands.pools)
                 else { return nil }
                 return UIImage(cgImage: picture).preparingForDisplay()
@@ -1089,16 +1083,12 @@ final class TitleBands {
 /// they come late; until then the app's.
 struct TitleBandsBackground: View {
     let url: String?
-    /// Other than Details' (the play stage's); until drawn, Details' own.
-    var saturation: Double? = nil
     @Environment(\.colorScheme) private var scheme
     @State private var image: UIImage?
 
-    init(url: String?, saturation: Double? = nil) {
+    init(url: String?) {
         self.url = url
-        self.saturation = saturation
-        _image = State(initialValue: TitleBands.shared.cached(url, saturation: saturation)
-                       ?? (saturation == nil ? nil : TitleBands.shared.cached(url)))
+        _image = State(initialValue: TitleBands.shared.cached(url))
     }
 
     var body: some View {
@@ -1114,8 +1104,8 @@ struct TitleBandsBackground: View {
         .animation(.easeInOut(duration: Motion.fadeDuration), value: image)
         .task(id: "\(url ?? "")|\(scheme == .light)") {
             guard let url else { image = nil; return }
-            if let known = TitleBands.shared.cached(url, saturation: saturation) { image = known; return }
-            image = await TitleBands.shared.image(for: url, saturation: saturation)
+            if let known = TitleBands.shared.cached(url) { image = known; return }
+            image = await TitleBands.shared.image(for: url)
         }
     }
 }

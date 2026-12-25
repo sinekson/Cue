@@ -121,8 +121,8 @@ extension PlayerController {
         }
     }
 
-    /// The stage's picture, as Details passes it: the still, else `backdrop`
-    /// (nil: the stage keeps the one it shows, the same episode's).
+    /// The stage's picture for another episode picked here: its still, else
+    /// `backdrop`.
     func stageArt(_ episode: MetaVideo?, backdrop: String?) -> String? {
         let extra = episode.flatMap { e in e.episode.flatMap { showExtras[e.season ?? 0]?[$0] } }
         return EpisodePicture.pick(extra, seasonKnown: true, thumbnail: nil, backdrop: backdrop)

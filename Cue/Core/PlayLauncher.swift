@@ -42,9 +42,9 @@ final class PlayLauncher: ObservableObject {
 
     /// This title or episode.
     func play(_ meta: MetaItem, _ video: MetaVideo?, fromStart: Bool = false, art: String? = nil,
-              bands: String? = nil, grown: Bool = false) {
+              bands: String? = nil, logo: String? = nil, grown: Bool = false) {
         cancel()
-        PlayStage.shared.show(meta, video, art: art, bands: bands, grown: grown)
+        PlayStage.shared.show(meta, video, art: art, bands: bands, logo: logo, grown: grown)
         searching = Self.key(meta, video)
         task = Task { [weak self] in await self?.find(meta, video, fromStart: fromStart) }
     }

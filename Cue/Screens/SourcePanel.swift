@@ -77,8 +77,7 @@ struct PlayStageView<Sources: View>: View {
     /// The page follows the setting, as Details'; the card is dark always.
     var body: some View {
         ZStack(alignment: .topLeading) {
-            // Details' bands a step more vivid: closer to the film.
-            TitleBandsBackground(url: scene.bands, saturation: BandsPicture.stageSaturation)
+            TitleBandsBackground(url: scene.bands)
                 .frame(width: 1920, height: 1080)
             Group {
                 picture

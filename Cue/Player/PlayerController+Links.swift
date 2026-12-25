@@ -128,7 +128,8 @@ extension PlayerController {
             } else {
                 let (meta, video, fromStart) = (meta, video, resume == nil)
                 close()
-                picker.open(meta, video, fromStart: fromStart, art: stageArt(video, backdrop: nil))
+                // (No picture: the stage keeps the one it shows.)
+                picker.open(meta, video, fromStart: fromStart)
                 PlayStage.shared.note = .allFailed(tried: tried.count)
                 picker.failed.formUnion(tried)
             }
