@@ -881,7 +881,11 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   (Full screen, edge to edge, was before, with a left fade, then tried:
   a bottom fade, no fade, a uniform dim; the buttons under the text,
   then bottom right over the dots, the dots right of the buttons: none
-  sat right.) Select opens Details as a window growing out of the card
+  sat right. Tried again 2026-12-25 and rejected for good: more impact,
+  but the tabs were lost on bright pictures (a top fade, none, a uniform
+  dim), and the tags and ratings sat right nowhere without the card's
+  corners (at the top, over the logo, under the text, under the dots);
+  the picture edge to edge under the tabs was ugly.) Select opens Details as a window growing out of the card
   (below). It never pages while Details is up or opening (from the
   press, `DetailTransition.busy`): Back finds the title it left; one
   that changed is a bug.
