@@ -186,7 +186,7 @@ final class DetailTransition {
         // Details' picture is a card (`StagePictureView.detailsCard`): every
         // way in grows into it, from the card pressed (a trailer playing in
         // it: from where it plays).
-        let target = StagePictureView.detailsCard
+        let target = StagePictureView.detailsFrame
         // (Not from Home's billboard card: the same picture, nearly the
         // same size and place — a second copy fading in a little off it
         // read as a doubled picture; out of its own card the move is
@@ -456,14 +456,16 @@ final class DetailTransition {
         let picture = card.subviews[0], shade = card.subviews[1]
         // The edge (`cardCover`), with the card.
         if card.subviews.count > 2 {
-            move(card.subviews[2].layer, from: CGRect(origin: .zero, size: StagePictureView.detailsCard.size),
+            move(card.subviews[2].layer, from: CGRect(origin: .zero, size: StagePictureView.detailsFrame.size),
                  to: CGRect(origin: .zero, size: into.card.size), shrinkTime * length, shrinkCurve)
+            animate(card.subviews[2].layer, "opacity", from: 0, to: 1, shrinkTime * length, shrinkCurve)
         }
-        let target = StagePictureView.detailsCard
+        let target = StagePictureView.detailsFrame
         let k = length
         let time = shrinkTime * k
         animate(background.layer, "opacity", from: 1, to: 0, detailsBack * k, inOut)
         move(card.layer, from: target, to: into.card, time, shrinkCurve)
+        animate(card.layer, "cornerRadius", from: 0, to: Spotlight.cornerRadius, time, shrinkCurve)
         if let end = into.picture {
             move(picture.layer, from: picture.frame,
                  to: end.offsetBy(dx: -into.card.minX, dy: -into.card.minY), time, shrinkCurve)
@@ -490,7 +492,7 @@ final class DetailTransition {
         guard let itemID, !playing.contains(itemID), let url = pictures[itemID],
               let image = Self.decoded(url) else { return nil }
         let screen = Self.screen
-        let target = StagePictureView.detailsCard
+        let target = StagePictureView.detailsFrame
         let cover = UIView(frame: screen)
         let background = UIImageView(frame: screen)
         background.contentMode = .scaleToFill
@@ -499,7 +501,6 @@ final class DetailTransition {
         cover.addSubview(background)
         let card = UIView(frame: target)
         card.clipsToBounds = true
-        card.layer.cornerRadius = Spotlight.cornerRadius
         card.layer.cornerCurve = .continuous
         let picture = UIImageView(image: image)
         picture.contentMode = .scaleAspectFill
@@ -513,6 +514,8 @@ final class DetailTransition {
         if let rim = FixedFocusCardEdge.rim {
             let edge = UIImageView(image: rim)
             edge.frame = card.bounds
+            // The card's, coming in as it shrinks into one (`shrink`).
+            edge.layer.opacity = 0
             card.addSubview(edge)
         }
         cover.addSubview(card)
@@ -1028,7 +1031,6 @@ final class DetailTransitionOverlay {
         let mask = CALayer()
         mask.backgroundColor = UIColor.black.cgColor
         mask.cornerCurve = .continuous
-        mask.cornerRadius = Spotlight.cornerRadius
         DetailTransition.place(mask, target)
         pictureFrame.layer.mask = mask
     }
@@ -1046,6 +1048,7 @@ final class DetailTransitionOverlay {
         cardMask(target)
         if let mask = pictureFrame.layer.mask {
             DetailTransition.move(mask, from: grown.card, to: target, duration, curve)
+            DetailTransition.animate(mask, "cornerRadius", from: Spotlight.cornerRadius, to: 0, duration, curve)
         }
         DetailTransition.move(picture.layer, from: grown.picture ?? framed, to: framed, duration, curve)
         // The shade drawn for Details' card over the screen: scaled as the
@@ -1059,6 +1062,7 @@ final class DetailTransitionOverlay {
         DetailTransition.move(shade.layer, from: shadeStart, to: screen, duration, curve)
         edge.image = FixedFocusCardEdge.rim
         DetailTransition.move(edge.layer, from: grown.card, to: target, duration, curve)
+        DetailTransition.animate(edge.layer, "opacity", from: 1, to: 0, duration, curve)
         video.player = player
         video.alpha = player == nil ? 0 : 1
         if player != nil {

@@ -49,6 +49,9 @@ final class StagePictureView: UIView {
         CGRect(x: detailsInset, y: detailsInset, width: 1920 - 2 * detailsInset,
                height: 1080 - 2 * detailsInset)
     }
+    /// Details' picture: out to the screen's top and sides, square, its foot
+    /// `detailsCard`'s, which still places what's on it.
+    static var detailsFrame: CGRect { CGRect(x: 0, y: 0, width: pictureSize.width, height: detailsCard.maxY) }
     /// Details' buttons, in its card bottom right where Home's dots are:
     /// their foot on the tagline's line, Play's caption ("S1:E5") under
     /// them in the margin.
@@ -78,6 +81,9 @@ final class StagePictureView: UIView {
     /// nil: the whole picture.
     var cardFrame: CGRect? { didSet { setNeedsLayout() } }
     private let cardMask = UIView()
+    /// Out to the screen's sides (Details'): square, no edge.
+    private var bleeds: Bool { cardFrame?.minX == 0 }
+    private var cardCorner: CGFloat { bleeds ? 0 : Spotlight.cornerRadius }
     /// The card's edge, as every card's (Card Outlines): the rim
     /// (`FixedFocusCardEdge.rim`), and the bright edge while focused
     /// (`cardLit`: Home's card). Inside the card's mask, over everything.
@@ -245,7 +251,7 @@ final class StagePictureView: UIView {
         if let cardFrame {
             if cardMask.layer.animationKeys()?.isEmpty ?? true {
                 cardMask.frame = fullScreen ? CGRect(origin: .zero, size: Self.pictureSize) : cardFrame
-                cardMask.layer.cornerRadius = fullScreen ? 0 : Spotlight.cornerRadius
+                cardMask.layer.cornerRadius = fullScreen ? 0 : cardCorner
             }
             cardMask.backgroundColor = .black
             cardMask.layer.cornerCurve = .continuous
@@ -255,7 +261,7 @@ final class StagePictureView: UIView {
         } else {
             if mask != nil { mask = nil }
         }
-        cardRim.image = cardFrame == nil ? nil : FixedFocusCardEdge.rim
+        cardRim.image = cardFrame == nil || bleeds ? nil : FixedFocusCardEdge.rim
         cardOutline.layer.borderWidth = cardFrame == nil ? 0 : FixedFocusRing.width
     }
 
@@ -279,9 +285,9 @@ final class StagePictureView: UIView {
         let current = layer.presentation()
         let start = current?.bounds ?? CGRect(origin: .zero, size: from.size)
         let startPosition = current?.position ?? CGPoint(x: from.midX, y: from.midY)
-        let startRadius = current?.cornerRadius ?? (full ? Spotlight.cornerRadius : 0)
+        let startRadius = current?.cornerRadius ?? (full ? cardCorner : 0)
         cardMask.frame = to
-        layer.cornerRadius = full ? 0 : Spotlight.cornerRadius
+        layer.cornerRadius = full ? 0 : cardCorner
         let group = CAAnimationGroup()
         let bounds = CABasicAnimation(keyPath: "bounds")
         bounds.fromValue = start
@@ -302,6 +308,9 @@ final class StagePictureView: UIView {
             self.cardRim.alpha = full ? 0 : 1
         }
     }
+
+    /// Its text: gone while Details' rows have focus, on their move.
+    func setTextShown(_ shown: Bool) { page.textView?.alpha = shown ? 1 : 0 }
 
     /// The card on the screen as it's drawn now — Details' opening grows
     /// a window out of it (`DetailTransition.Window`): the card, its

@@ -68,6 +68,12 @@ struct PlayStageView<Sources: View>: View {
         return short ? card.offsetBy(dx: 0, dy: -ShelfShape.stageScroll) : card
     }
 
+    /// The picture's: Details', the whole screen while a link starts.
+    private var frame: CGRect {
+        if expanded { return CGRect(origin: .zero, size: StagePictureView.pictureSize) }
+        return StagePictureView.detailsFrame.offsetBy(dx: 0, dy: short ? -ShelfShape.stageScroll : 0)
+    }
+
     /// The page follows the setting, as Details'; the card is dark always.
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -206,10 +212,10 @@ struct PlayStageView<Sources: View>: View {
     /// The card: the picture as Details' card shows it (a window onto the
     /// screen-sized picture, moved for its faces), its bottom fade.
     private var picture: some View {
-        let card = card
+        let card = frame
         // The picture goes with the card (scrolled with it, as Details').
-        let full = StagePictureView.cardPicture(in: StagePictureView.detailsCard, url: scene.art)
-        let shown = full.offsetBy(dx: 0, dy: card.minY - StagePictureView.detailsCard.minY)
+        let full = StagePictureView.cardPicture(in: StagePictureView.detailsFrame, url: scene.art)
+        let shown = full.offsetBy(dx: 0, dy: card.minY - StagePictureView.detailsFrame.minY)
         return ZStack(alignment: .topLeading) {
             Color.black
             ZStack(alignment: .topLeading) {
@@ -222,13 +228,7 @@ struct PlayStageView<Sources: View>: View {
             }
         }
         .frame(width: card.width, height: card.height, alignment: .topLeading)
-        // The cards' edge (Card Outlines), Details' card's.
-        .overlay {
-            RoundedRectangle(cornerRadius: Spotlight.cornerRadius, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.3), lineWidth: 2)
-                .opacity(FixedFocusRing.outlines == .off ? 0 : 1)
-        }
-        .clipShape(RoundedRectangle(cornerRadius: Spotlight.cornerRadius, style: .continuous))
+        .clipped()
         .offset(x: card.minX, y: card.minY)
     }
 

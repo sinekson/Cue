@@ -892,11 +892,21 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   sideways shimmer. Full screen, edge to edge, twice, rejected for good
   2026-12-25: more impact, but the tabs were lost on bright pictures, and
   the tags and ratings sat right nowhere without the card's corners.)
-- **Details** (in progress, 2026-11-17; may be reverted): Home's
-  billboard card, opened: the picture a card at the top
+- **Details**: Home's billboard card, opened. Its picture runs out to the
+  screen's top and sides, square, no edge line, its foot a hard line on the
+  page (`StagePictureView.detailsFrame`, decided 2026-12-25: with a gap
+  round it, a bright picture's edges clashed with the background; a glow of
+  the picture round the card was tried: bad); what's on it is still laid
+  out by the card it was. While the rows have focus the picture is
+  bare: logo, facts, badges and buttons go up with it, fading on the
+  scroll, the same for every title (the logo staying, lowered as on Home's
+  cards, was tried: moving against the scroll it looked out of step, and
+  it didn't fit over tall cards). The buttons really go (alpha 0):
+  Up lands on the billboard row's own hidden card, which brings them back
+  in the move, then focus goes on to Play. The card
   (`StagePictureView.detailsCard`: 24 pt from the screen's top and
   sides, `detailsInset` (the rows' edges, 84, was before), its foot
-  40 pt above the episodes' name, as Home's card's), the cards' edge by Card Outlines as Home's card, never the bright one (focus is on the buttons; the opening's window, Back's cover and the stage carry it too; at 24 pt from the screen it may read as a frame: judge on the TV), the text in it as Home's card (`cardText`: logo, facts,
+  40 pt above the episodes' name, as Home's card's), the text in it as Home's card (`cardText`: logo, facts,
   tagline; the trailer line, "Watch the trailer", is over the buttons, right-aligned, 24 pt above them, only while focus is on them, as Up from them opens it (over the logo, in Home's reason's place, was before)), its badges as the card's
   (`BillboardCorners(details:)`: status and one fact top left, all its
   ratings top right), the card's bottom fade (`StageArt.cardShade`); the
@@ -974,14 +984,16 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   picture and the title's tint behind the rows went before). Down
   scrolls the card away with the rows. (Full screen with the screen-wide
   bottom fade was just before; the strong left fade, `BillboardShade`,
-  was disliked beside the card's.) Pages opened from Details (a person, a studio or network,
+  was disliked beside the card's. Full screen again, 2026-12-25, dropped
+  for good: the picture edge to edge, staying blurred and dark behind the
+  rows, always dark, the logo peeking over the first row: it looked good,
+  but the card is better and fits the app; a setting for both was tried.) Pages opened from Details (a person, a studio or network,
   a genre, a tag) are Discover's page (below) on Details' bands,
   following the setting. Into Details is
   `DetailTransition`, all Core Animation, the same from every card: the
   page goes into Details' background (the title's bands, 0.3 s, with
   the window's start, not the press: a picture still loading left the
-  background alone a moment); the card pressed grows into Details' card (0.55 s, the old zoom's curve,
-  corners kept; `DetailTransition.Window`: Home's billboard card, Today's Pick
+  background alone a moment); the card pressed grows into Details' card (0.55 s, the old zoom's curve, corners and edge easing off; `DetailTransition.Window`: Home's billboard card, Today's Pick
   and Tonight's their own picture and shade; any other card where it is,
   `focusedCard`), the picture crossfading in over the card's, framed for its faces as
   Details will (found ahead at focus, `prepareFaces`, else waited on
@@ -1334,15 +1346,8 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   (nothing saved; the episode's IntroDB spans, so its Skip prompts show).
   All links failing brings the row up. The player's cover is clear so the
   stage stays under it until the first frame. A link starting (no list,
-  nothing searched), the card grows at its foot to the same 24 pt gap as
-  its top and sides (`StagePictureView.startingCard`, the scroll's move;
-  from the list one move with its way down; back with the list). Then the
-  film grows out of it (trying 2026-11-28, `CuePlayer.reveal`): its first frame,
-  held paused (no controls for that pause), dissolves in over the card's
-  picture in the card (0.35 s; laid out on the whole screen, the card a
-  window onto it, the trailer's way), then the window grows to the
-  screen, corners easing off (0.55 s, the opening's curve), the film
-  playing, its sound rising from silence over 0.8 s; Core Animation in
+  nothing searched), the picture grows at its foot to the whole screen (its text placed by `StagePictureView.startingCard`, the scroll's move;
+  from the list one move with its way down; back with the list). Then the film's first frame, held paused (no controls for that pause), dissolves in over it (`CuePlayer.reveal`, 0.35 s; growing out of the card was before), then it plays, its sound rising from silence over 0.8 s; Core Animation in
   the player's view (a mask). Presses but Back are dropped until it's
   full, and the controls' wake from the setup ends with it (they came up
   for its last moment, then went); leaving is one fade straight to the page. (Lights down was

@@ -120,8 +120,7 @@ extension PlayerController {
         engine.pause()
         let window = CALayer()
         window.backgroundColor = UIColor.black.cgColor
-        window.frame = StagePictureView.startingCard
-        window.cornerRadius = Spotlight.cornerRadius
+        window.frame = CGRect(origin: .zero, size: StagePictureView.pictureSize)
         window.cornerCurve = .continuous
         // A mask is outside the layer tree: `-slowMo`'s window speed
         // doesn't reach it.
@@ -166,7 +165,6 @@ extension PlayerController {
         }
         animate("bounds", CGRect(origin: .zero, size: from.size))
         animate("position", CGPoint(x: from.midX, y: from.midY))
-        animate("cornerRadius", Spotlight.cornerRadius)
         CATransaction.commit()
     }
 

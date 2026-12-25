@@ -1625,10 +1625,19 @@ final class FixedFocusDestinationCell: UICollectionViewCell, FixedFocusDestinati
             setOnCardFull(focused, animated: true)
             return
         }
-        // On Home's curve and timing, with the row's scroll.
+        // On Home's curve and timing. Up/Down, the caption's step as long as
+        // the rows' scroll, which its fade is on (`setCaptionShown`): on the
+        // card's shorter growth it settled before the scroll.
+        let vertical = context.focusHeading.contains(.up) || context.focusHeading.contains(.down)
         let animated = FixedFocusMotion.focusChange(context) {
-            self.applyFocus(focused)
-            self.layoutIfNeeded()
+            self.applyFocus(focused, caption: !vertical)
+            if !vertical { self.layoutIfNeeded() }
+        }
+        if vertical {
+            _ = FixedFocusMotion.focusChange(context, duration: Motion.verticalDuration) {
+                self.placeCaption()
+                self.layoutIfNeeded()
+            }
         }
         // (Its own timing: outside the move's spring.)
         setOnCardFull(focused, animated: animated)
@@ -1667,7 +1676,8 @@ final class FixedFocusDestinationCell: UICollectionViewCell, FixedFocusDestinati
         super.pressesCancelled(presses, with: event)
     }
 
-    private func applyFocus(_ focused: Bool) {
+    /// `caption`: its place under the card too (`placeCaption`).
+    private func applyFocus(_ focused: Bool, caption: Bool = true) {
         focusedNow = focused
         // Out of focus one level down: the name secondary, the line tertiary.
         name.textColor = CueInk.ui(TextLevel.titleLevel(focused: focused))
@@ -1694,14 +1704,18 @@ final class FixedFocusDestinationCell: UICollectionViewCell, FixedFocusDestinati
         outline.bounds = CGRect(origin: .zero, size: CGSize(width: cardFrame.width * scale, height: cardHeight * scale))
         outline.layer.cornerRadius = Spotlight.cornerRadius * scale
         outline.alpha = focused ? 1 : 0
-        // The caption keeps its distance to the card at its FOCUSED size:
-        // pressing or holding (brief, the card's own feedback) doesn't move it.
-        let focusedScale = focused && grows ? 1 + lift : 1
-        captionGap.constant = FixedFocusMetrics.infoGap + cardHeight * (focusedScale - 1) / 2
+        if caption { placeCaption() }
         tilt.setActive(focused && !isPlaceholder && !held && !Self.lift, on: self,
                        target: tiltStage, sheen: sheenLayer, foreground: captionOnCard ? onCardText : state,
                        style: cardFrame.width > cardFrame.height ? .landscape : .card)
         if focused { superview?.bringSubviewToFront(self) }
+    }
+
+    /// The caption keeps its distance to the card at its FOCUSED size:
+    /// pressing or holding (brief, the card's own feedback) doesn't move it.
+    private func placeCaption() {
+        let lift = focusedNow && !Self.lift ? max(FixedFocusMetrics.focusLift(cardFrame.size), 0) : 0
+        captionGap.constant = FixedFocusMetrics.infoGap + cardHeight * lift / 2
     }
 
 }

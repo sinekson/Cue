@@ -852,7 +852,7 @@ struct DetailView: View {
                            pinnedBillboardPicture: true,
                            billboardTrailer: trailer,
                            rigidBillboardTravel: HomeUIKitView.rigidBillboardTravel,
-                           billboardCard: StagePictureView.detailsCard,
+                           billboardCard: StagePictureView.detailsFrame,
                            // The trailer full screen: the card opens to it.
                            billboardFull: trailerFull,
                            billboardPicture: viewModel.backdropURL,

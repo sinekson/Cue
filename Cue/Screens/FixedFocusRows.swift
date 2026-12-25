@@ -1536,7 +1536,15 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
 
     /// The pinned picture goes as far up as the billboard does.
     private func applyPinnedStage(depth: Int) {
-        pinnedStage?.transform = CGAffineTransform(translationX: 0, y: -billboardUp(depth: depth))
+        guard let pinnedStage else { return }
+        pinnedStage.transform = CGAffineTransform(translationX: 0, y: -billboardUp(depth: depth))
+        // The rows in focus: the picture alone, its text and buttons fading
+        // with the scroll. (Really gone, alpha 0: Up lands on the
+        // billboard's own hidden card, which brings them back in this move,
+        // then hands focus on: `focusBillboardOutside`.)
+        let shown = depth == 0 && !billboardFull
+        pinnedStage.setTextShown(shown)
+        overlayHost?.view.alpha = shown ? 1 : 0
     }
 
     // MARK: Page header (a folder page)
