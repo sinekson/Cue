@@ -168,6 +168,7 @@ struct RootView: View {
                     launch.cameBack(needed: playback == nil && !showWelcome)
                     // Back in the app: another shape for the background.
                     BackgroundStore.shared.reshape()
+                    ReopenCover.shared.cameBack()
                 }
                 if phase == .active {
                     // Opening the app syncs the whole account (at most

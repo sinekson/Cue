@@ -126,6 +126,7 @@
 		BFF7F5BF901AB53093874A7D /* StremioAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A71AB2161724E58DB238EE8 /* StremioAPI.swift */; };
 		C04C7938B27A77940032B355 /* StreamsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 740D162CDAEB78E4F823B830 /* StreamsView.swift */; };
 		C05BA3DC2040C74FEF7DB06D /* DetailAbout.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9E1BA33775847CEF217F4C0 /* DetailAbout.swift */; };
+		C1064C86AC899D0BF3B54EDF /* ReopenCover.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC2AA7274F38259F7B82EE41 /* ReopenCover.swift */; };
 		C1233146060E7CBB95FF9B65 /* TMDBSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6439CC305D061645070B93A4 /* TMDBSettings.swift */; };
 		C268FBEDA75789E2627DCCE2 /* PlayerControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9742ABC2D309023DD11F4514 /* PlayerControls.swift */; };
 		C2FF788CF68F1FFE5BEECBA3 /* PosterHoldMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA51396247C368D25CDB0DF7 /* PosterHoldMenu.swift */; };
@@ -288,6 +289,7 @@
 		A4BBC739E3399FA6DA063F27 /* ProfilesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfilesView.swift; sourceTree = "<group>"; };
 		A8C7FC4A725E236D997C68EC /* CueTopShelf-Debug.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "CueTopShelf-Debug.entitlements"; sourceTree = "<group>"; };
 		AAA211BD72C7848ABD27A194 /* SettingsPieces.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsPieces.swift; sourceTree = "<group>"; };
+		AC2AA7274F38259F7B82EE41 /* ReopenCover.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReopenCover.swift; sourceTree = "<group>"; };
 		AEA0960344B0D81FE22B610C /* PlayerController+Progress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PlayerController+Progress.swift"; sourceTree = "<group>"; };
 		AF398ABD1B4BF441EE90F3E1 /* RequestCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RequestCache.swift; sourceTree = "<group>"; };
 		AF6F975216498863474A0FA4 /* SourcePanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourcePanel.swift; sourceTree = "<group>"; };
@@ -472,6 +474,7 @@
 				D863BF538AC13D2C6D3AA29E /* Input.swift */,
 				B52C2E3B52623EC04CF3CCCD /* Launch.swift */,
 				42ABFAFDADC22145E01483C3 /* PagePreparer.swift */,
+				AC2AA7274F38259F7B82EE41 /* ReopenCover.swift */,
 				44B76EE1329D1673C52A52D9 /* RootView.swift */,
 				36B9C17636E02393C9E95614 /* RootView+Navigation.swift */,
 				CD15F081216B0B83BE7B6329 /* RootView+Playback.swift */,
@@ -812,6 +815,7 @@
 				B612F8D2A6D567BA53009C7F /* ProgressStore.swift in Sources */,
 				96B7EAEA3625F7A34B03B1CD /* Prompts.swift in Sources */,
 				A61540069D44C473DC292C1C /* QRCode.swift in Sources */,
+				C1064C86AC899D0BF3B54EDF /* ReopenCover.swift in Sources */,
 				FFA909B3C427FEBBED8DF4D3 /* RequestCache.swift in Sources */,
 				790493B727207E26EF7218A0 /* RootView+Navigation.swift in Sources */,
 				B8AD61838E36E6AD30D84EF5 /* RootView+Playback.swift in Sources */,

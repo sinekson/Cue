@@ -158,12 +158,13 @@ final class DetailTransition {
     }
 
     /// Returns once a move can start: none running, the app in front (a
-    /// link comes before it is, and nothing animates until then). 3 s at most.
-    func free() async {
+    /// link comes before it is, and nothing animates until then; under
+    /// `ReopenCover` nothing has to). 3 s at most.
+    func free(inFront: Bool = true) async {
         let asked = CACurrentMediaTime()
         while CACurrentMediaTime() - asked < 3,
               busy || PageFade.shared.busy || Self.window == nil
-                || UIApplication.shared.applicationState != .active {
+                || (inFront && UIApplication.shared.applicationState != .active) {
             try? await Task.sleep(for: .milliseconds(20))
         }
     }
@@ -216,7 +217,11 @@ final class DetailTransition {
         // Kept: Back dissolves into it at once (`close`).
         if let page, stage == nil { PageFade.shared.keep(page, for: item.id) }
         let watch = FrameWatch()
-        let k = Self.length
+        // Under the grey (`ReopenCover`) nothing of the moves is seen: over at
+        // once, and the page shown whole at the end.
+        let unseen = ReopenCover.shared.held
+        ReopenCover.shared.stayOnTop()
+        let k = unseen ? 0.01 : Self.length
         Task { @MainActor in
             let start = CACurrentMediaTime()
             let ring = Task { @MainActor in
@@ -365,6 +370,7 @@ final class DetailTransition {
             watch.end()
             overlay.remove()
             busy = false
+            if unseen { ReopenCover.shared.reveal() }
         }
     }
 

@@ -40,6 +40,10 @@ final class TopShelfPresses {
         pending = press
     }
 
+    /// Launched by a press not yet acted on, whose shelf is known (else the
+    /// gate comes first).
+    var launching: Bool { launchedWith != nil && pending?.profile != nil }
+
     /// True for the launch's own link, already taken.
     func isLaunchLink(_ url: URL) -> Bool {
         defer { launchedWith = nil }
@@ -64,7 +68,9 @@ extension RootView {
     /// shelf it was, so "Who's watching?" is skipped; a locked one asks its
     /// PIN first (`afterProfileGate` goes on from there).
     func openShelfPress() {
-        guard let press = TopShelfPresses.shared.pending, !showWelcome else { return }
+        guard let press = TopShelfPresses.shared.pending, !showWelcome else {
+            return ReopenCover.shared.lift()
+        }
         // What's playing is what was pressed: it plays on.
         if press.action == .resume, playback != nil, press.profile == profiles.activeProfileID,
            let player = PlayerController.current, player.plays(press) {
@@ -72,6 +78,7 @@ extension RootView {
             AppProbe.nav("top shelf: \(press.id) is already playing")
             return player.carryOn()
         }
+        ReopenCover.shared.hold()
         // In the app already, as whoever it is.
         let inside = launch.gateDecided && launch.gate == nil && !launch.curtain
             && (playback != nil || !launch.gateDue)
@@ -84,6 +91,8 @@ extension RootView {
                 await clearCovers()
                 launch.asksPIN = profile?.id
                 launch.showGate(launch.ready ? .resume : .launch)
+                // (Under it: a turn later, once it's drawn.)
+                DispatchQueue.main.async { ReopenCover.shared.reveal() }
             }
             return
         }
@@ -112,17 +121,22 @@ extension RootView {
     private func go(to press: TopShelfPress) {
         Task { @MainActor in
             await clearCovers()
-            await DetailTransition.shared.free()
+            // Its Details is what's open: as it was.
+            if press.action == .detail, selectedTab == AppTab.home.rawValue, let layer = detailLayers[selectedTab],
+               !layer.leaving, layer.path.isEmpty, case .detail(let shown) = layer.root, shown.id == press.id {
+                return ReopenCover.shared.lift()
+            }
+            // Under the grey it's made at once, before Cue is in front, and
+            // shown whole (the transition lifts it).
+            await DetailTransition.shared.free(inFront: !ReopenCover.shared.held)
+            defer { if !DetailTransition.shared.busy { ReopenCover.shared.reveal() } }
             switch press.action {
             case .resume:
                 resume(continuing(press), fromCard: false) { homeAtItsRoot() }
             case .play:
                 playTitle(title(press), sources: false, fromCard: false) { homeAtItsRoot() }
             case .detail:
-                let item = title(press)
-                if selectedTab == AppTab.home.rawValue, let layer = detailLayers[selectedTab], !layer.leaving,
-                   layer.path.isEmpty, case .detail(let shown) = layer.root, shown.id == item.id { return }
-                openDetail(item, fromCard: false) { route in
+                openDetail(title(press), fromCard: false) { route in
                     homeAtItsRoot()
                     launch.uncover()
                     openFromHome(route, tab: .home, path: $homePath)

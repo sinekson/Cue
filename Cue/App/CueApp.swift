@@ -45,6 +45,7 @@ struct CueApp: App {
         AppProbe.installLevels()
         BackCatch.install()
         InputHold.install()
+        ReopenCover.shared.install()
         // Cue's own Light or Dark on the window before its first frame.
         AppAppearance.install()
         // The background, in before the gate (it fades in under the line).

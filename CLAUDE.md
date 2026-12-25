@@ -144,6 +144,7 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   `DevLaunch.swift` (every dev launch arg the root acts on: a new one goes
   there), `Launch.swift` (`LaunchPreloader`, `LoadQueue`, the curtain),
   `TopShelfPress.swift` (a Top Shelf card's press, from any state),
+  `ReopenCover.swift` (nothing old shown on coming back),
   `PagePreparer.swift` (`TitlePreloader` too), `Input.swift` (`BackCatch`,
   `InputHold`), `AddonInstallPrompt.swift`, `FocusTrace.swift`.
 - `Cue/Components/TitleBlock.swift` (`ModeSwap`, shared title parts),
@@ -1772,6 +1773,15 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   until then). What's playing already plays on; anything else replaces it,
   its place saved. The launch's link is read before the first frame
   (`CueAppDelegate`): `onOpenURL` comes after the gate would have shown.
+  Nothing old on coming back (`ReopenCover`, 2026-12-25): away, the launch
+  screen's own grey (`AppBackground`) covers everything, for tvOS's snapshot
+  (its launch image after a kill, the app switcher's card), gone before Cue
+  is seen again. A press: it stays, the title opened under it at once, its
+  moves over unseen, then the whole page in one cut, once it's ready and
+  tvOS's own opening is over; the loading dots on it after 2.5 s. (Tried:
+  the page left open showing for a second; the background, the card growing
+  out of it: two steps; the background away and grey from the press: a
+  flicker; a 0.2 s fade at the end, under tvOS's zoom: a weird brightening.)
 - **App icon and Top Shelf** are generated, never hand-edited:
   `swift Tools/AppIcon/render.swift`.
 
