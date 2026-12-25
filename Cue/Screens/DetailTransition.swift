@@ -195,7 +195,8 @@ final class DetailTransition {
         // Details' picture is a card (`StagePictureView.detailsCard`): every
         // way in grows into it, from the card pressed (a trailer playing in
         // it: from where it plays).
-        let target = StagePictureView.detailsFrame
+        // The stage's: the whole screen, where Details' has opened to.
+        let target = stage == nil ? StagePictureView.detailsFrame : Self.screen
         // (Not from Home's billboard card: the same picture, nearly the
         // same size and place — a second copy fading in a little off it
         // read as a doubled picture; out of its own card the move is
@@ -306,7 +307,8 @@ final class DetailTransition {
                     await Self.run {
                         // The window from the card into Details', the
                         // picture crossfading in over the card's.
-                        self.overlay.window(from, into: target, picture: framed, player: trailer,
+                        self.overlay.window(from, into: target, picture: framed, shade: stage == nil ? target
+                                                : StagePictureView.detailsFrame, player: trailer,
                                             Self.pictureSettle * k, Self.zoomInCurve)
                         Self.animate(self.overlay.pictureFrame.layer, "opacity", from: 0, to: 1,
                                      Self.windowFade * k, Self.out)
@@ -1056,7 +1058,7 @@ final class DetailTransitionOverlay {
     /// most cards have a fade already); a trailer from the card's screen
     /// part to the screen.
     func window(_ grown: DetailTransition.Window, into target: CGRect, picture framed: CGRect,
-                player: AVPlayer?, _ duration: Double, _ curve: CAMediaTimingFunction) {
+                shade shaded: CGRect, player: AVPlayer?, _ duration: Double, _ curve: CAMediaTimingFunction) {
         pictureFrame.backgroundColor = .clear
         cardMask(target)
         if let mask = pictureFrame.layer.mask {
@@ -1075,7 +1077,7 @@ final class DetailTransitionOverlay {
         DetailTransition.move(picture.layer, from: grown.picture ?? framed, to: framed, duration, curve)
         // The shade drawn for Details' card over the screen: its foot on
         // the window's all the way.
-        shade.image = StageArt.cardShade(target)
+        shade.image = StageArt.cardShade(shaded)
         let screen = DetailTransition.screen
         let shadeStart = StageArt.shadeFrame(target, at: grown.card)
         DetailTransition.set(shade.layer, "opacity", 1)

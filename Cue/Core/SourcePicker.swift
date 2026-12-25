@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// The stage: Details' card on the title's dark bands, its picture and
-/// what plays in it.
+/// The stage: Details' picture down to the screen's foot, and what plays.
 /// Every way into the player goes through it, from the press until the film's
 /// first frame has come up over it. The root shows it while `scene` is set.
 @MainActor
@@ -10,9 +9,19 @@ final class PlayStage: ObservableObject {
 
     /// Coming up, slower than a page's fade: the room going dark before a film.
     nonisolated static let fadeInDuration: Double = 0.7
-    /// Opening on the list (Choose Source): the page round the card
-    /// changes as into Details (its background's 0.3 s), then it scrolls.
+    /// Opening on the list (Choose Source): as into Details.
     nonisolated static let listFadeIn: Double = 0.3
+    /// Out of Details' card: its parts fade, then the picture opens down to
+    /// the screen's foot, pushing the page under it out; closing on Back.
+    nonisolated static let partsOut = 0.25
+    nonisolated static let openDelay = 0.1
+    nonisolated static let openTime = 0.5
+    nonisolated static let closeTime = 0.4
+    /// The status and the add-ons' names, in the opening's last third.
+    nonisolated static let statusAt = openDelay + openTime * 0.66
+    /// The shelf up this long after them at the soonest: the opening over,
+    /// then a moment's rest.
+    nonisolated static let shelfRest = 0.5
 
     struct Scene: Equatable {
         let meta: MetaItem
@@ -20,8 +29,6 @@ final class PlayStage: ObservableObject {
         /// The card's picture: TMDB's backdrop, as Details'; an episode's
         /// still only for one picked in the player with no link found.
         var art: String?
-        /// The page's bands come from this (Details': its backdrop).
-        var bands: String?
         /// Grown out of a card on Home as into Details
         /// (`DetailTransition.openStage`): there at once under the cover,
         /// Back one fade off.
@@ -66,9 +73,12 @@ final class PlayStage: ObservableObject {
     /// scrolls with it, `DetailTransition.openStage`).
     @Published var coverGoing = false
 
-    func show(_ meta: MetaItem, _ video: MetaVideo?, art: String? = nil, bands: String? = nil,
-              logo: String? = nil, grown: Bool = false) {
-        if scene == nil { coverGoing = false }
+    func show(_ meta: MetaItem, _ video: MetaVideo?, art: String? = nil,
+              logo: String? = nil, grown: Bool = false, opens: Bool = false) {
+        if scene == nil {
+            coverGoing = false
+            still = opens ? Still() : nil
+        }
         let same = scene?.title == meta.name
         var name = same ? scene?.episodeName : nil, number = same ? scene?.episodeNumber : nil
         if let video, let season = video.season, let episode = video.episode {
@@ -77,9 +87,8 @@ final class PlayStage: ObservableObject {
         }
         // The caller's picture (`EpisodePicture`), else the one up for this title.
         let known = art ?? (same ? scene?.art : nil)
-        let knownBands = bands ?? (same ? scene?.bands : nil)
         if !same { note = nil }
-        scene = Scene(meta: meta, art: known, bands: knownBands,
+        scene = Scene(meta: meta, art: known,
                       grown: grown || (same && scene?.grown == true),
                       // Kept for the same title: a show's full record can
                       // name another logo file (it swapped in mid-move).
@@ -92,10 +101,7 @@ final class PlayStage: ObservableObject {
         lastSearching = scene?.searchingLine
         lastStarting = scene?.startingLine
         artTask?.cancel()
-        if let knownBands {
-            Task { await TitleBands.shared.image(for: knownBands) }
-        }
-        guard known == nil || knownBands == nil else { return }
+        guard known == nil else { return }
         // Not handed one (a card's hold menu): TMDB's backdrop, as Details
         // shows it; the card's own background only where TMDB has none or
         // takes too long. Never the poster (a smear, stretched to 16:9).
@@ -104,9 +110,29 @@ final class PlayStage: ObservableObject {
             let found = await Self.backdrop(meta) ?? fallback
             guard !Task.isCancelled, let self, self.scene?.title == meta.name else { return }
             if self.scene?.art == nil { self.scene?.art = found }
-            if self.scene?.bands == nil { self.scene?.bands = found ?? self.scene?.art }
         }
     }
+
+    /// Details as it stood at the press, its card in place: what's on the
+    /// card, and the page under it.
+    struct Still {
+        let card: UIView
+        let page: UIView
+        @MainActor init?() {
+            let foot = StagePictureView.detailsFrame.maxY
+            let size = StagePictureView.pictureSize
+            guard let window = DetailTransition.window,
+                  let card = window.resizableSnapshotView(from: CGRect(x: 0, y: 0, width: size.width, height: foot),
+                                                          afterScreenUpdates: false, withCapInsets: .zero),
+                  let page = window.resizableSnapshotView(from: CGRect(x: 0, y: foot, width: size.width,
+                                                                       height: size.height - foot),
+                                                          afterScreenUpdates: false, withCapInsets: .zero)
+            else { return nil }
+            self.card = card
+            self.page = page
+        }
+    }
+    private(set) var still: Still?
 
     private var artTask: Task<Void, Never>?
     /// The last press's lines: the next press says something else.
@@ -130,8 +156,18 @@ final class PlayStage: ObservableObject {
 
     private static let artWait = 1.5
 
+    /// The way in reversed (`PlayStageView`), then what's given. Nil: at once.
+    var move: ((@escaping () -> Void) -> Void)?
+
+    /// Back: off as it came, then gone.
+    func leave(_ then: (() -> Void)? = nil) {
+        let then = then ?? { self.clear() }
+        if scene != nil, let move { move(then) } else { then() }
+    }
+
     func clear() {
         scene = nil
+        still = nil
         coverGoing = false
         note = nil
     }
@@ -152,6 +188,9 @@ final class SourcePicker: ObservableObject {
         let video: MetaVideo?
         /// Play the pick from the start (else from the saved position).
         var fromStart = false
+        /// Opened by hand: the add-ons are asked, whatever's kept from the
+        /// last minutes. Not after links that didn't play: those are listed.
+        var fresh = false
     }
 
     @Published private(set) var request: Request?
@@ -162,36 +201,30 @@ final class SourcePicker: ObservableObject {
     @Published var empty = false
     /// No add-on gives links at all.
     @Published var noAddons = false
-    /// Links are in: the stage's card makes room for their row.
-    @Published var hasLinks = false
     /// Links tried for this title that didn't play (`rejectionKey`), marked
     /// on the list until it closes or Refresh brings new links.
     @Published var failed: Set<String> = []
     /// The stage's holding view has had focus: it goes, and focus falls into
     /// the list (`PlayStageView`).
     @Published var listShown = false
+    /// Links are in: the shelf comes up from its names (`PlayStageView`).
+    @Published var found = false
 
-    func open(_ meta: MetaItem, _ video: MetaVideo?, fromStart: Bool = false, art: String? = nil,
-              bands: String? = nil, logo: String? = nil, grown: Bool = false) {
+    func open(_ meta: MetaItem, _ video: MetaVideo?, fromStart: Bool = false, fresh: Bool = false, art: String? = nil,
+              logo: String? = nil, grown: Bool = false, opens: Bool = false) {
         if request?.meta.id != meta.id || request?.video?.id != video?.id { failed = [] }
-        PlayStage.shared.show(meta, video, art: art, bands: bands, logo: logo, grown: grown)
+        PlayStage.shared.show(meta, video, art: art, logo: logo, grown: grown, opens: opens)
         picked = false
         searching = false
         empty = false
         noAddons = false
-        hasLinks = false
         listShown = false
-        request = Request(meta: meta, video: video, fromStart: fromStart)
+        found = false
+        request = Request(meta: meta, video: video, fromStart: fromStart, fresh: fresh)
     }
-
-    /// The stage's way out of the list (`PlayStageView`): the way in
-    /// reversed. Nil: closed at once.
-    var leave: (() -> Void)?
 
     /// Back from the list.
-    func back() {
-        if let leave { leave() } else { close() }
-    }
+    func back() { PlayStage.shared.leave { self.close() } }
 
     func close() {
         request = nil
@@ -199,9 +232,9 @@ final class SourcePicker: ObservableObject {
         searching = false
         empty = false
         noAddons = false
-        hasLinks = false
         failed = []
         listShown = false
+        found = false
         PlayStage.shared.clear()
     }
 }

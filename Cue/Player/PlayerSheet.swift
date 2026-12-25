@@ -70,16 +70,6 @@ final class PanelTab: UIView {
     /// Folded away it can't take focus.
     var available = true
 
-    /// On the page (the stage's list), not on glass over a picture: the
-    /// page's ink, no shadow; chosen, Details' season pill; a button (Refresh)
-    /// a flat control, not glass.
-    var onPage = false {
-        didSet {
-            glass?.isHidden = onPage
-            paint()
-        }
-    }
-
     /// Asks every add-on again, past the caches.
     static func refresh() -> PanelTab { PanelTab(symbol: "arrow.trianglehead.2.clockwise.rotate.90", named: "Refresh") }
 
@@ -130,7 +120,6 @@ final class PanelTab: UIView {
         title.layer.shadowRadius = 8
         for sub in [platter, title, icon] as [UIView] { addSubview(sub) }
         paint()
-        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (tab: PanelTab, _) in tab.paint() }
     }
 
     @available(*, unavailable)
@@ -181,15 +170,11 @@ final class PanelTab: UIView {
     private func paint() {
         let level = chosen || glass != nil ? TextLevel.primary : TextLevel.body
         title.textColor = isFocused ? UIColor.black.withAlphaComponent(0.85)
-            : onPage ? CueInk.ui(level) : UIColor.white.withAlphaComponent(level)
+            : UIColor.white.withAlphaComponent(level)
         icon.tintColor = title.textColor
-        title.layer.shadowOpacity = isFocused || onPage ? 0 : 0.8
+        title.layer.shadowOpacity = isFocused ? 0 : 0.8
         icon.layer.shadowOpacity = title.layer.shadowOpacity
-        // On the page `FlatControl`'s fills (white, lighter on light).
-        let light = traitCollection.userInterfaceStyle == .light
-        let chosenFill = onPage && light ? 0.55 : Self.chosenFill
-        let restFill: CGFloat = onPage && glass != nil ? (light ? 0.32 : 0.13) : 0
-        platter.alpha = isFocused ? 1 : chosen && marksChosen && glass == nil ? chosenFill : restFill
+        platter.alpha = isFocused ? 1 : chosen && marksChosen && glass == nil ? Self.chosenFill : 0
     }
 
     /// A tab 5 %, a button (Refresh) as Details' buttons.
@@ -239,22 +224,15 @@ class PlayerSheet: UIView {
     private var heldExtra: String?
     /// The stage's: the fold is all there is, unfolded for good, nothing before it.
     var foldOnly = false
-    /// The stage's: on the page, no glass; the cards run on past its edges
-    /// as a row's, the tabs over the cards' edge.
-    var onPage = false {
-        didSet {
-            glass.isHidden = onPage
-            clip.clipsToBounds = !onPage
-            for tab in tabs + [again] { tab.onPage = onPage }
-            found.layer.shadowOpacity = onPage ? 0 : 0.8
-            setNeedsLayout()
-        }
-    }
     private var unfolded: Bool { foldOnly || fold?.extras.contains(current) == true }
     /// On the folded tab or one it unfolded into, open: Refresh and when the
     /// links were found come out after them.
     private var inFold: Bool {
-        place == .open && (fold.map { $0.tab == current || $0.extras.contains(current) } ?? false)
+        (place == .open || offersRefresh) && (fold.map { $0.tab == current || $0.extras.contains(current) } ?? false)
+    }
+    /// Refresh out in the peek too: the stage's, with nothing found.
+    var offersRefresh = false {
+        didSet { if offersRefresh != oldValue { showFoldMoving() } }
     }
     let again = PanelTab.refresh()
     /// The player's shelf: Mark, at the tab row's right end, while the log runs.
@@ -495,7 +473,7 @@ class PlayerSheet: UIView {
         super.layoutSubviews()
         let panel = bounds.inset(by: UIEdgeInsets(top: Self.tabRow, left: 0, bottom: 0, right: 0))
         tabRow.bounds = CGRect(x: 0, y: 0, width: bounds.width, height: PanelTab.height)
-        tabRow.center = CGPoint(x: bounds.midX + (onPage ? ShelfShape.cardsIn : 0), y: PanelTab.height / 2)
+        tabRow.center = CGPoint(x: bounds.midX, y: PanelTab.height / 2)
         glass.frame = panel
         clip.frame = panel
         var x: CGFloat = 0
@@ -541,7 +519,7 @@ class PlayerSheet: UIView {
             let start = tabs.count
             for title in titles {
                 let extra = PanelTab(title)
-                extra.onPage = onPage
+                extra.marksChosen = place == .open
                 tabRow.insertSubview(extra, belowSubview: again)
                 tabs.append(extra)
                 pages.append(pages[tab])
@@ -568,6 +546,12 @@ class PlayerSheet: UIView {
         return index - fold.extras.lowerBound
     }
 
+    /// The add-on at this place in the fold.
+    func chooseExtra(_ index: Int) {
+        guard let fold else { return }
+        choose(fold.extras.lowerBound + index)
+    }
+
     private func showFold() {
         guard let fold else { return }
         again.alpha = inFold ? 1 : 0
@@ -577,7 +561,8 @@ class PlayerSheet: UIView {
         tabs[fold.tab].available = !unfolded
         for extra in fold.extras {
             tabs[extra].alpha = unfolded ? 1 : 0
-            tabs[extra].available = unfolded
+            // (Peeking on the stage with nothing found, only Refresh.)
+            tabs[extra].available = unfolded && place == .open
         }
     }
 
@@ -627,7 +612,7 @@ class PlayerSheet: UIView {
             }
             heldExtra = nil
             showTab()
-        } else if place == .open, unfolded, let fold {
+        } else if place == .open, unfolded, !foldOnly, let fold {
             // Folded as it goes; the page keeps its links until it's gone.
             heldExtra = tabs[current].text
             lastExtra = current
@@ -647,14 +632,19 @@ class PlayerSheet: UIView {
         place = new
         isUserInteractionEnabled = new == .open
         for tab in tabs { tab.marksChosen = new == .open }
-        UIView.animate(withDuration: Motion.presentDuration, delay: 0, usingSpringWithDamping: 1, initialSpringVelocity: 0) {
-            self.transform = self.transform(for: new)
-        }
+        if foldOnly { showFoldMoving() }
+        Self.animateMove { self.transform = self.transform(for: new) }
         UIView.animate(withDuration: Motion.fadeDuration) {
             self.alpha = new == .away ? 0 : 1
         } completion: { _ in
             if self.place == .away { self.isHidden = true }
         }
+    }
+
+    /// The shelf's move, for what rides with it too.
+    static func animateMove(_ change: @escaping () -> Void) {
+        UIView.animate(withDuration: Motion.presentDuration, delay: 0, usingSpringWithDamping: 1,
+                       initialSpringVelocity: 0, animations: change)
     }
 
     private func transform(for place: Place) -> CGAffineTransform {
@@ -663,7 +653,8 @@ class PlayerSheet: UIView {
         switch place {
         case .open: return .identity
         case .peek: return CGAffineTransform(translationX: 0, y: page - Self.tabRow - top)
-        case .away: return CGAffineTransform(translationX: 0, y: page - Self.tabRow - top + Self.drop)
+        // (The stage's names come in where they stand.)
+        case .away: return CGAffineTransform(translationX: 0, y: page - Self.tabRow - top + (foldOnly ? 0 : Self.drop))
         }
     }
 
@@ -767,10 +758,10 @@ final class DetailsPage: UIView {
         let lines = max(leftCount, rows.count - leftCount)
         let pitch = (PlayerShelf.cardRow - font.capHeight) / CGFloat(max(lines - 1, 1))
         let capTop = (pitch - font.lineHeight) / 2 + font.ascender - font.capHeight
-        let top = ShelfShape.rowInsets.top - capTop
+        let top = PlayerShelf.rowInsets.top - capTop
         for (index, row) in rows.enumerated() {
             let left = index < leftCount
-            row.frame = CGRect(x: left ? ShelfShape.rowInsets.left : bounds.midX + 20,
+            row.frame = CGRect(x: left ? PlayerShelf.rowInsets.left : bounds.midX + 20,
                                y: top + CGFloat(left ? index : index - leftCount) * pitch,
                                width: column, height: pitch)
         }
@@ -817,7 +808,7 @@ class ShelfRow: UICollectionView {
         layout.scrollDirection = .horizontal
         layout.itemSize = item
         layout.minimumLineSpacing = Self.gap
-        var insets = ShelfShape.rowInsets
+        var insets = PlayerShelf.rowInsets
         insets.left += Self.over
         insets.right += Self.over
         layout.sectionInset = insets
@@ -872,7 +863,7 @@ class ShelfRow: UICollectionView {
         if index > windowStart + shown - 1 { windowStart = index - shown + 1 }
         windowStart = min(windowStart, max(0, count - shown))
         guard windowStart > 0 else { return 0 }
-        let insets = ShelfShape.rowInsets
+        let insets = PlayerShelf.rowInsets
         let edge = (width - CGFloat(shown) * card - CGFloat(shown - 1) * gap) / 2
         let content = insets.left + insets.right + CGFloat(count) * pitch - gap
         return min(insets.left + CGFloat(windowStart) * pitch - edge, max(0, content - width))
@@ -927,30 +918,7 @@ final class SourcesRow: ShelfRow {
     }
 }
 
-enum ShelfShape {
-    /// The cards' left edge in the sheet.
-    static let cardsIn = PlayerSheet.inset + PlayerShelf.rowInsets.left
-    /// On the stage's page: the cards at the rows' edge, the sheet's foot
-    /// `StagePictureView.detailsInset` above the screen's (no glass: its
-    /// inset there shows as nothing).
-    static let stageX = Spotlight.screenInset - cardsIn
-    static let stageWidth = 1920 - 2 * stageX
-    static var stageTop: CGFloat {
-        1080 - StagePictureView.detailsInset - PlayerShelf.height + PlayerSheet.inset
-    }
-    /// How far the stage scrolls for the links: the card from Details' place
-    /// to `cardGap` above them, the row up from under it.
-    static var stageScroll: CGFloat {
-        StagePictureView.detailsCard.maxY + StagePictureView.cardGap - stageTop
-    }
-    /// Details' scroll (`Motion.verticalDuration`, the rows' no-bounce spring).
-    static let stageScrollAnimation: Animation = .spring(duration: Motion.verticalDuration, bounce: 0)
-    static let height = PlayerShelf.height
-    static let rowInsets = PlayerShelf.rowInsets
-}
-
-/// The shelf's measures, for the stage's: it has the same shelf for the links.
-/// The stage's source list: the player's sheet, open, its Sources the whole
+/// The stage's source list: the player's sheet, its Sources the whole
 /// row of tabs (the add-ons, Refresh, when they were found) over the links.
 final class StageSheet: PlayerSheet, UICollectionViewDataSource, UICollectionViewDelegate {
     var onPick: (StreamEntry) -> Void = { _ in }
@@ -970,15 +938,12 @@ final class StageSheet: PlayerSheet, UICollectionViewDataSource, UICollectionVie
     private var preferred: UUID?
     /// Where focus starts, until the first link is in.
     private var waitsOnRefresh = true
-    /// Focus has come in from the stage once.
-    private var entered = false
     /// A card to focus once its add-on's page is in.
     private var pendingFocus = false
 
     init() {
         super.init(tabs: ["Sources"], height: PlayerShelf.height)
         foldOnly = true
-        onPage = true
         row.dataSource = self
         row.delegate = self
         row.register(SourceCard.self, forCellWithReuseIdentifier: "card")
@@ -992,17 +957,30 @@ final class StageSheet: PlayerSheet, UICollectionViewDataSource, UICollectionVie
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        guard window != nil, place != .open else { return }
-        // Open from the start: the stage fades in as a whole. The add-ons may
-        // be in already: their tabs again, open, so Refresh comes out with them.
-        UIView.performWithoutAnimation {
-            move(to: .open)
-            setFold(0, into: addons, preferred: nil)
-        }
+        guard window != nil else { return }
+        apply()
     }
 
-    /// The links as they come, into a shelf that's there from the start
-    /// (glass, the add-ons' tabs, Refresh searching).
+    /// Its names up the screen's foot while the add-ons are asked, open once
+    /// there are links, away with one picked.
+    func show(_ place: Place, active: Bool) {
+        wanted = (place, active)
+        apply()
+    }
+    private var wanted: (place: Place, active: Bool) = (.away, false)
+
+    private func apply() {
+        guard window != nil else { return }
+        // Peeking with nothing found: Refresh comes out beside the names.
+        offersRefresh = wanted.place == .peek && wanted.active
+        // Coming up on an add-on with links.
+        if wanted.place == .open, place != .open, shown.isEmpty, let first = entries.first,
+           let at = addons.firstIndex(of: first.addonName) { chooseExtra(at) }
+        move(to: wanted.place)
+        isUserInteractionEnabled = wanted.active
+    }
+
+    /// The add-ons' names, then the links as they come.
     func update(entries new: [StreamEntry], addons names: [String], loading: Bool, active: Bool) {
         row.isUserInteractionEnabled = active
         guard new.map(\.id) != entries.map(\.id) || names != addons else { return }
@@ -1055,15 +1033,15 @@ final class StageSheet: PlayerSheet, UICollectionViewDataSource, UICollectionVie
         }
     }
 
-    /// Focus falls in from the stage where SwiftUI likes (a tab): on to the
-    /// card it should be on.
+    /// Focus falls in from the stage, or from the player as it closes, where
+    /// SwiftUI likes (a tab): on to the card it should be on.
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         super.didUpdateFocus(in: context, with: coordinator)
         if !tabRow.isUserInteractionEnabled, let next = context.nextFocusedView, !next.isDescendant(of: tabRow) {
             tabRow.isUserInteractionEnabled = true
         }
-        guard !entered, let next = context.nextFocusedView, next.isDescendant(of: self) else { return }
-        entered = true
+        guard let next = context.nextFocusedView, next.isDescendant(of: self),
+              context.previouslyFocusedView?.isDescendant(of: self) != true else { return }
         if !waitsOnRefresh, let id = shown.first(where: { $0.id == preferred })?.id ?? shown.first?.id ?? preferred {
             focus(on: id)
         }
@@ -1090,7 +1068,8 @@ final class StageSheet: PlayerSheet, UICollectionViewDataSource, UICollectionVie
     func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
         let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "card", for: indexPath)
         let entry = shown[indexPath.item]
-        (cell as? SourceCard)?.show(entry, style: row.style, playing: false, failed: failed.contains(entry.rejectionKey))
+        (cell as? SourceCard)?.show(entry, style: row.style, playing: false, failed: failed.contains(entry.rejectionKey),
+                                   overFilm: true)
         return cell
     }
 
@@ -1165,6 +1144,9 @@ final class PlayerShelf: PlayerSheet, UICollectionViewDataSource, UICollectionVi
     static let height = PlayerSheet.tabRow + PlayerSheet.inset * 2 + cardRow + growth * 2
     /// Its foot above the screen's.
     static let margin: CGFloat = 30
+    static let width: CGFloat = 1920 - 160
+    /// From the names' peek to open, on the stage.
+    static let stageRise = height + margin - PlayerSheet.tabRow
 
     /// Filled as it opens: what's playing may have changed.
     var fill: () -> (episodes: [Episode], sources: [Source]) = { ([], []) }

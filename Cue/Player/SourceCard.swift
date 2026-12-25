@@ -274,7 +274,7 @@ final class SourceCard: UICollectionViewCell {
 
     /// `failed`: tried and didn't play: set aside, still to pick (a link that
     /// timed out can work a minute later).
-    /// `overFilm`: on the player's shelf, its glass coloured by the film: the
+    /// `overFilm`: on the shelf's glass, coloured by the picture under it: the
     /// card's colour lets that through a little.
     /// `style`: the list's look (Settings', or swapped there for a moment).
     func show(_ entry: StreamEntry, style: SourceCardStyle, playing isPlaying: Bool, failed: Bool = false, overFilm: Bool = false) {

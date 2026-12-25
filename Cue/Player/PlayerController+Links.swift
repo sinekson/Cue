@@ -127,11 +127,12 @@ extension PlayerController {
                 close()
             } else {
                 let (meta, video, fromStart) = (meta, video, resume == nil)
-                close()
+                // Open before the player goes, or the stage leaves with it.
                 // (No picture: the stage keeps the one it shows.)
                 picker.open(meta, video, fromStart: fromStart)
                 PlayStage.shared.note = .allFailed(tried: tried.count)
                 picker.failed.formUnion(tried)
+                close()
             }
             return
         }

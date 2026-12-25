@@ -126,6 +126,16 @@ final class StreamsViewModel: ObservableObject {
         }
     }
 
+    /// The add-on whose links come first in the installed order, once every
+    /// one before it has answered (Play's order).
+    var firstWithLinks: String? {
+        for name in addonNames {
+            if entries.contains(where: { $0.addonName == name }) { return name }
+            guard finishedAddonNames.contains(name) else { return nil }
+        }
+        return nil
+    }
+
     /// The running sweep: a newer one (Search Again mid-search) makes an older
     /// one stop adding to the list.
     private var sweep = UUID()
@@ -147,6 +157,7 @@ final class StreamsViewModel: ObservableObject {
         entries = []
         addonNames = []
         finishedAddons = 0
+        isLoading = true
         // NOTE: the view resets its one-shot focus latch around this call —
         // `reload` regenerates every entry id, so the previously focused row no
         // longer exists, and the retry button that held focus disappears the

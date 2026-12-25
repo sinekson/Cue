@@ -466,17 +466,18 @@ struct DetailView: View {
     /// Play: the stage, the first source found on it (`PlayLauncher`), the player.
     @ObservedObject private var launcher = PlayLauncher.shared
 
-    private func play(_ video: MetaVideo?, fromStart: Bool = false) {
+    /// `opens`: from the buttons, the card in place: it opens to the screen's foot.
+    private func play(_ video: MetaVideo?, fromStart: Bool = false, opens: Bool = false) {
         launcher.play(viewModel.meta, video, fromStart: fromStart, art: viewModel.backdropURL,
-                      bands: viewModel.backdropURL, logo: viewModel.shownLogo)
+                      logo: viewModel.shownLogo, opens: opens)
     }
 
     /// Hold Play (or an episode's "Choose Source"): the source list, on the
     /// stage (`SourcePicker`). As Play: Details' own picture and logo stay,
     /// only the text changes (the episode's still came in before).
-    private func openSources(_ video: MetaVideo?) {
-        SourcePicker.shared.open(viewModel.meta, video, art: viewModel.backdropURL, bands: viewModel.backdropURL,
-                                 logo: viewModel.shownLogo)
+    private func openSources(_ video: MetaVideo?, opens: Bool = false) {
+        SourcePicker.shared.open(viewModel.meta, video, fresh: true, art: viewModel.backdropURL,
+                                 logo: viewModel.shownLogo, opens: opens)
     }
     var onSelectItem: (MetaItem) -> Void = { _ in }
     /// The pages opened from here (a person, a studio, a genre, a tag) get
@@ -661,8 +662,8 @@ struct DetailView: View {
             guard let pending = pendingSeriesPlay, let target = seriesPlayTarget else { return }
             pendingSeriesPlay = nil
             switch pending {
-            case .auto: play(target)
-            case .manual: openSources(target)
+            case .auto: play(target, opens: true)
+            case .manual: openSources(target, opens: true)
             }
         }
         .task {
@@ -692,7 +693,7 @@ struct DetailView: View {
         // (`DetailTransition`). (Read here, not in the body: the depth
         // re-rendering the page made the billboard text lag the rows.)
         .onExitCommand {
-            if launcher.searching != nil { launcher.cancel(); return }
+            if launcher.searching != nil { launcher.stop(); return }
             if rowsDepth.depth > 0 {
                 rowCommand = FixedFocusRowsCommand(action: .focusBillboard)
                 return
@@ -1227,7 +1228,7 @@ struct DetailView: View {
         case .play:
             let target = viewModel.meta.isSeries ? seriesPlayTarget : nil
             if viewModel.meta.isSeries, target == nil { pendingSeriesPlay = .auto }
-            else { play(target) }
+            else { play(target, opens: true) }
         case .back:
             backToBillboard()
         case .down:
@@ -1319,12 +1320,12 @@ struct DetailView: View {
                     caption: target.map(seriesPlayTitle), untintedGlass: true, leadingIcon: true,
                     action: {
                         if viewModel.meta.isSeries, target == nil { pendingSeriesPlay = .auto }
-                        else { play(target) }
+                        else { play(target, opens: true) }
                     },
                     // Hold Select: straight to the source list.
                     onHold: {
                         if viewModel.meta.isSeries, target == nil { pendingSeriesPlay = .manual }
-                        else { openSources(target) }
+                        else { openSources(target, opens: true) }
                     }
                 )
                 .focused(focus, equals: .play)

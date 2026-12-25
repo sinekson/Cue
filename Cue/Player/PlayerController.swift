@@ -321,7 +321,7 @@ final class PlayerController: UIViewController, UIGestureRecognizerDelegate {
         overlay.frame = view.bounds
         subtitles.layout(in: view.bounds)
         placeButtons()
-        shelf.bounds.size = CGSize(width: view.bounds.width - 160, height: PlayerShelf.height)
+        shelf.bounds.size = CGSize(width: PlayerShelf.width, height: PlayerShelf.height)
         shelf.center = CGPoint(x: view.bounds.midX, y: view.bounds.height - PlayerShelf.margin - PlayerShelf.height / 2)
     }
 

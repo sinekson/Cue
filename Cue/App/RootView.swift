@@ -80,11 +80,11 @@ struct RootView: View {
             .overlay {
                 if let scene = stage.scene {
                     PlayStageView(scene: scene, onBack: {
-                        PlayLauncher.shared.cancel()
+                        PlayLauncher.shared.cancel(clears: false)
                         // A link already loading goes too, or it would come up later.
                         setPlayback(nil)
                         playerClosed()
-                    }) { request in sources(request) }
+                    }) { request, place in sources(request, place) }
                     // In: its own fade (`PlayStageView.shownIn`).
                     .transition(.asymmetric(insertion: .identity, removal: .opacity))
                     // (Its going, to the log: a stage left on screen,

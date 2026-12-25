@@ -1270,16 +1270,22 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   its press, and the next hold didn't move it); its release is no press on what has focus by
   then (`HoldMenu.releasePending`: with the links cached, focus was on
   the first card and the release played it)).
-- **The stage** (`PlayStage`, `PlayStageView`, reworked 2026-11-18): every
-  way into the player goes through Details' card, where Details has it
-  (`StagePictureView.detailsCard`, its picture moved for faces, its
-  bottom fade), on the title's bands as Details' page, following the
-  setting, the very same ones (a step more vivid was before: seen as the
-  background changing; dark bands whatever the
-  setting were first): from Details nothing moves or changes, picture, logo
-  and colours are its own (2026-12-25), the buttons fade and the text
-  swaps. The card dark always; the list on the page in its ink (the
-  tabs Details' season pills, Refresh a flat control: `PanelTab.onPage`). The picture: TMDB's
+- **The stage** (`PlayStage`, `PlayStageView`, reworked 2026-12-25): every
+  way into the player goes through Details' picture, dark always, full
+  screen. From Details' buttons it opens (trying): what's on the card fades
+  off (0.25 s), the logo staying, only the lines under it changing; the
+  picture's foot goes down to the screen's, pushing the page under it out at
+  its speed (0.5 s; the picture stands still, one moved up for faces coming
+  down to fill the screen); in the last third the status fades in, for
+  Choose Source the add-ons' names with it, where they stand; the shelf
+  0.5 s after them at the soonest. Back the same reversed (0.4 s), the shelf
+  down first. The page is a still from the press (`PlayStage.Still`: the
+  card's part, the page's), the live one under it. From Details' rows (page
+  scrolled) a fade instead. (Before: the add-ons' names and the picture's
+  foot there at once in one fade: not liked; the shelf there empty
+  from the start, the picture's foot, the text and the shelf all moving:
+  too much; the same with fades only; the card on the title's bands,
+  scrolling up for a list on the page.) The picture: TMDB's
   backdrop as Details' (an episode's still was before: another picture, on
   the same title; from Continue Watching
   looked up at the press, 1.5 s at most, else the card's own background;
@@ -1303,32 +1309,30 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   focus on the first link not tried, until the list closes or Refresh.
   (Before: the picture blurred and dimmed full screen, the logo and lines
   centred, the player's glass shelf over it: outdated beside the cards.)
-  Choose Source (and Play finding nothing): the list on the page under the
-  card (`StageSheet`, the player's sheet with Sources unfolded, `onPage`:
-  no glass, the cards running past its edges as a row's, at the rows'
-  edge): the add-ons' tabs, Refresh (turning with "Searching" for every
-  search, the list's own too: only for one it started was before,
-  2026-12-04), when they were found; until there are links the
-  card stays in Details' place and the tabs and Refresh sit under it,
-  then the card scrolls up whole, picture and text, the row coming up
-  with it, as Details' Down (`ShelfShape.stageScroll`, the rows' 0.5 s
-  no-bounce spring; the card's foot rising over a still picture was
-  first: read as a crop, not a scroll). Opening on the list (Choose Source) as
-  into Details: the stage in over 0.3 s (Play's 0.7; its own fade,
-  `shownIn`, as one composited picture: the root's insertion transition
-  cut it in, and a plain opacity washed it grey), the tabs and the
-  cards' peek in Details' peek's place, then the scroll (moving while
-  fading in read as a move and a fade). From Home only Continue Watching goes to the stage directly (Select
+  Choose Source (and Play finding nothing, or its links failing): the
+  player's glass shelf (`StageSheet`, `PlayerSheet` with Sources unfolded),
+  as in the player (`PlayStageView.place`): the add-ons' names peek at the
+  screen's foot while they're asked, then it comes up, the logo and lines
+  riding up with it as one, as far and on the same spring (`ShelfRide`,
+  UIKit: `PlayerSheet.animateMove`). Up on the first add-on's links, or 3 s
+  after another's (`firstWait`), opening on theirs (at the first of any, it
+  came up on an empty page). Nothing found: it stays down, the names still,
+  only Refresh beside them to focus. Play alone shows neither. Opened by
+  hand it always asks the add-ons again (`Request.fresh`), so it always
+  looks the same; after links that failed, the ones kept. A shade for the
+  text while it's up (`StageArt.shelfGradient`: 55 % at most, or the glass
+  read black). (A shelf at the right was talked over: too wide, no good
+  place for the add-ons' names.) The stage's fade, where it doesn't open: 0.3 s for the
+  list (Play's 0.7; its own, `shownIn`, as one composited picture: the
+  root's insertion transition cut it in, and a plain opacity washed it
+  grey). From Home only Continue Watching goes to the stage directly (Select
   resumes; its hold menu's Start Over and Choose Source). Select, Start Over and
   Choose Source go into the stage by Details' own way in
-  (`DetailTransition.openStage`): the same moves, the same card on the
-  same background (the stage's bands), then the stage's parts appear
+  (`DetailTransition.openStage`): the same moves, but the card
+  growing to the whole screen, then the stage's parts appear
   under the cover's fade where Details' would (it's brought up under the
-  cover with its logo decoded, `stageReady`); links already in (the
-  5-min cache: kept, a refresh each time would wait on the add-ons
-  again), the row waits below the screen and comes up with the card's
-  scroll as the cover goes, one move (fading in at the peek, then the
-  scroll, read as two; `coverGoing`); Back one fade off (0.3 s), focus back on the card (the top bar off for 0.5 s as the stage goes: it
+  cover with its logo decoded, `stageReady`); the names come in as the cover goes
+  (`coverGoing`); Back one fade off (0.3 s), focus back on the card (the top bar off for 0.5 s as the stage goes: it
   took focus first, `stageSettle`).
   (The stage's own grow out of a card, waiting on its picture and logo,
   was before: it fell out of step.) Every other card's hold menu
@@ -1339,19 +1343,14 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   extra press for its one job). Focus: the stage holds it until the list is up, then drops it
   into the sheet: the first card, Refresh while there's none (with no
   add-ons the fold still builds, so Refresh is there: focus was lost and
-  Back stuck). Back with the list up closes it, the way in reversed: the card
-  scrolls back to Details' place, then the stage fades off over Details'
-  same card (0.3 s; `SourcePicker.leave`; moving while fading was before); otherwise it stops the
-  stage. After a pick the card slides back down to Details' place while
-  the link starts, the row going down under it as it fades (the way in
-  reversed); the list back (every link failed, Back from the player), up
+  Back stuck). Back closes the list or stops the stage, the way in reversed
+  (`PlayStage.leave`; links failing open the list before the player closes,
+  or it left with it), focus back on Details' buttons or the row's card. After a pick the shelf goes down, the text with it to Details' place; the list back (every link failed, Back from the player), up
   again; Back returns to it, on that card. Debug builds list a "Test
   Stream" tab (Developer → Test Stream turns it off), Apple's BipBop (`StreamEntry.test`), played as the demo
   (nothing saved; the episode's IntroDB spans, so its Skip prompts show).
   All links failing brings the row up. The player's cover is clear so the
-  stage stays under it until the first frame. A link starting (no list,
-  nothing searched), the picture grows at its foot to the whole screen (its text placed by `StagePictureView.startingCard`, the scroll's move;
-  from the list one move with its way down; back with the list). Then the film's first frame, held paused (no controls for that pause), dissolves in over it (`CuePlayer.reveal`, 0.35 s; growing out of the card was before), then it plays, its sound rising from silence over 0.8 s; Core Animation in
+  stage stays under it until the first frame. The film's first frame, held paused (no controls for that pause), dissolves in over the picture (`CuePlayer.reveal`, 0.35 s; growing out of the card was before), then it plays, its sound rising from silence over 0.8 s; Core Animation in
   the player's view (a mask). Presses but Back are dropped until it's
   full, and the controls' wake from the setup ends with it (they came up
   for its last moment, then went); leaving is one fade straight to the page. (Lights down was

@@ -42,9 +42,9 @@ final class PlayLauncher: ObservableObject {
 
     /// This title or episode.
     func play(_ meta: MetaItem, _ video: MetaVideo?, fromStart: Bool = false, art: String? = nil,
-              bands: String? = nil, logo: String? = nil, grown: Bool = false) {
+              logo: String? = nil, grown: Bool = false, opens: Bool = false) {
         cancel()
-        PlayStage.shared.show(meta, video, art: art, bands: bands, logo: logo, grown: grown)
+        PlayStage.shared.show(meta, video, art: art, logo: logo, grown: grown, opens: opens)
         searching = Self.key(meta, video)
         task = Task { [weak self] in await self?.find(meta, video, fromStart: fromStart) }
     }
@@ -116,12 +116,17 @@ final class PlayLauncher: ObservableObject {
         await model.load(addonManager: context.addonManager, forceRefresh: forceRefresh)
     }
 
-    /// Back while searching: it stops.
-    func cancel() {
+    /// Back while searching: it stops, the stage going as it came.
+    func stop() {
+        cancel(clears: false)
+        PlayStage.shared.leave()
+    }
+
+    func cancel(clears: Bool = true) {
         task?.cancel()
         task = nil
         model = nil
-        if searching != nil { PlayStage.shared.clear() }
+        if clears, searching != nil { PlayStage.shared.clear() }
         searching = nil
     }
 

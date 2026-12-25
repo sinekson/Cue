@@ -30,7 +30,7 @@ extension RootView {
     /// Before its first frame the stage is still under the player: Back from
     /// a picked link lands on the list, else it goes.
     func playerClosed() {
-        if sourcePicker.request != nil { sourcePicker.picked = false } else { stage.clear() }
+        if sourcePicker.request != nil { sourcePicker.picked = false } else { stage.leave() }
     }
 
     /// Continue Watching's Select and Start Over: into the stage as into
@@ -45,7 +45,7 @@ extension RootView {
             let (meta, video) = await progressStore.playIdentity(for: progress)
             await Self.stageReady(meta)
             // Always a fresh link, the first one, as Play: a remembered URL expires.
-            PlayLauncher.shared.play(meta, video, fromStart: fromBeginning, art: picture, bands: picture,
+            PlayLauncher.shared.play(meta, video, fromStart: fromBeginning, art: picture,
                                      grown: true)
         }
     }
@@ -64,9 +64,9 @@ extension RootView {
             await Self.stageReady(meta)
             // A show with no episodes known: its list says so.
             if sources || (meta.isSeries && video == nil) {
-                SourcePicker.shared.open(meta, video, art: picture, bands: picture, grown: true)
+                SourcePicker.shared.open(meta, video, fresh: true, art: picture, grown: true)
             } else {
-                PlayLauncher.shared.play(meta, video, art: picture, bands: picture, grown: true)
+                PlayLauncher.shared.play(meta, video, art: picture, grown: true)
             }
         }
     }
@@ -84,8 +84,8 @@ extension RootView {
     }
 
     /// The source list on the stage.
-    func sources(_ request: SourcePicker.Request) -> some View {
-        SourcePanel(meta: request.meta, video: request.video,
+    func sources(_ request: SourcePicker.Request, _ place: PlayerSheet.Place) -> some View {
+        SourcePanel(meta: request.meta, video: request.video, fresh: request.fresh, place: place,
                     onPlay: { entry, all in
             sourcePicker.picked = true
             stage.note = nil
@@ -104,7 +104,7 @@ extension RootView {
         DetailTransition.shared.openStage(ContinueActions.title(progress)) { picture in
             let (meta, video) = await progressStore.playIdentity(for: progress)
             await Self.stageReady(meta)
-            SourcePicker.shared.open(meta, video, art: picture, bands: picture, grown: true)
+            SourcePicker.shared.open(meta, video, fresh: true, art: picture, grown: true)
         }
     }
 }

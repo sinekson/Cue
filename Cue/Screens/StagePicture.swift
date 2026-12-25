@@ -42,13 +42,6 @@ final class StagePictureView: UIView {
         return CGRect(x: detailsInset, y: detailsInset, width: 1920 - 2 * detailsInset,
                       height: bottom - detailsInset)
     }
-    /// The stage's card while a link starts: Details' grown at its foot to
-    /// the same gap from the screen's edge as its top and sides; the film
-    /// grows from it to the screen (`CuePlayer.reveal`).
-    static var startingCard: CGRect {
-        CGRect(x: detailsInset, y: detailsInset, width: 1920 - 2 * detailsInset,
-               height: 1080 - 2 * detailsInset)
-    }
     /// Details' picture: out to the screen's top and sides, square, its foot
     /// `detailsCard`'s, which still places what's on it.
     static var detailsFrame: CGRect { CGRect(x: 0, y: 0, width: pictureSize.width, height: detailsCard.maxY) }
@@ -416,6 +409,13 @@ enum StageArt {
     static let gradient: [Gradient.Stop] = (0...40).map {
         let share = CGFloat($0) / 40
         return Gradient.Stop(color: .black.opacity(dark(share)), location: share)
+    }
+
+    /// The stage's with the source shelf up, over the whole screen: darkest
+    /// from the text above the shelf on, and no darker under its glass.
+    static let shelfGradient: [Gradient.Stop] = (0...40).map {
+        let t = min(CGFloat($0) / 40 / 0.45, 1)
+        return Gradient.Stop(color: .black.opacity(0.55 * t * t * (3 - 2 * t)), location: CGFloat($0) / 40)
     }
 
     /// DETAILS' shade (and the transition's): the card's bottom fade
