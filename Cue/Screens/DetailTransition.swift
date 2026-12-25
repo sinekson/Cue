@@ -98,9 +98,7 @@ final class DetailTransition {
     static let inOut = CAMediaTimingFunction(name: .easeInEaseOut)
     static let out = CAMediaTimingFunction(name: .easeOut)
 
-    private(set) var busy = false {
-        didSet { DetailsOpen.shared.busy = busy }
-    }
+    private(set) var busy = false
     private var appeared: String?
     /// The picture each opened page shows (Back brings it over it again).
     private var pictures: [String: String] = [:]
@@ -1170,5 +1168,4 @@ final class FrameWatch {
 final class DetailsOpen: ObservableObject {
     static let shared = DetailsOpen()
     @Published var depth = 0
-    @Published var busy = false
 }

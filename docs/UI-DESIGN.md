@@ -374,7 +374,7 @@ curves or timings, the tokens win.
   the rows' peek is built around it). (Tried: segments in the glass capsule
   — pills in a pill; segments alone; circles in the map's levels; a
   page-control pill; 14 pt dots with a gliding 20 pt marker.)
-- **Billboard pages by itself** (2026-10-08, Settings → Appearance →
+- **Billboard pages by itself** (removed 2026-12-25; 2026-10-08, Settings → Appearance →
   Billboard, on by default): resting on the billboard, the next title after
   5 s (`BillboardAutoPage`) — the current pill fills from its left end
   over that time (linear: a clock). It STOPS at the last title (no wrap;

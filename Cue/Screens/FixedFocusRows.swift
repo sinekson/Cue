@@ -1690,20 +1690,7 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
                 }
             }
             requestFocusFar(row: target)
-        case let .page(rowID, index):
-            // (After the page's update: its callbacks set the page's state.)
-            DispatchQueue.main.async { self.page(rowID: rowID, index: index) }
         }
-    }
-
-    /// The billboard paging by itself (`page` command): focus to the card
-    /// at `index`, as a press.
-    private func page(rowID: String, index: Int) {
-        guard let rowIndex = rows.firstIndex(where: { $0.id == rowID }), rows[rowIndex].items.indices.contains(index),
-              let cell = outer.cellForItem(at: IndexPath(item: rowIndex, section: 0)) as? FixedFocusRowCell,
-              let focused = UIFocusSystem.focusSystem(for: view)?.focusedItem as? FixedFocusShowcaseCell,
-              focused.rowCell === cell, let target = cell.posterCell(at: index) else { return }
-        requestFocus(view: target)
     }
 
     /// Focus to the billboard's buttons (`preferredFocusEnvironments`).
@@ -2337,8 +2324,6 @@ struct FixedFocusRowsCommand: Equatable {
         /// Up to the billboard without focus landing on its buttons; `then`
         /// takes focus on (Home's Back: to the top bar).
         case passUp
-        /// The billboard to its title `index`, as a press.
-        case page(rowID: String, index: Int)
     }
     let action: Action
     var then: (() -> Void)? = nil

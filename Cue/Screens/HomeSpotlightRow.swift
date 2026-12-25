@@ -62,13 +62,6 @@ enum Spotlight {
 
 }
 
-/// Settings → Appearance → "Billboard pages by itself": resting on the
-/// billboard, the next title every `interval` seconds.
-enum BillboardAutoPage {
-    static let key = "cue.home.billboardAutoPage"
-    static let interval: Double = 5
-}
-
 /// Settings → Home & Details → Hide watched titles: Home's catalog rows
 /// leave out watched films and shows with every aired episode watched
 /// (Continue Watching, Saved for Later and the collections keep theirs).

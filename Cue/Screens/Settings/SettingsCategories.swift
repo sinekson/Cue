@@ -367,8 +367,8 @@ final class AppearanceSettingsPage: UISettingsPage {
     }
 }
 
-/// Home & Details, one card: Trailers, Auto-Advance, Hide Spoilers, Hide
-/// Watched, Continue Watching Order, then Your Rows and For You (pages).
+/// Home & Details, one card: Trailers, Hide Spoilers, Hide Watched,
+/// Continue Watching Order, then Your Rows and For You (pages).
 final class HomeSettingsPage: UISettingsPage {
     private static let defaults = UserDefaults.standard
 
@@ -405,9 +405,6 @@ final class HomeSettingsPage: UISettingsPage {
                     settings.heroTrailersEnabled = pick != "off"
                     if pick != "off" { settings.heroTrailerSound = pick == "sound" }
                 }),
-            .onOff(id: "h.advance", title: "Auto-Advance Billboard",
-                   description: "The next title every \(Int(BillboardAutoPage.interval)) seconds.",
-                   isOn: flag(BillboardAutoPage.key, true), set: set(BillboardAutoPage.key)),
             .onOff(id: "h.spoilers", title: "Hide Spoilers",
                    description: "Blurs the pictures of episodes you haven't watched, on Home and in Details.",
                    isOn: flag(DetailHideSpoilers.key, false), set: set(DetailHideSpoilers.key)),

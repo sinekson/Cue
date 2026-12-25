@@ -68,7 +68,7 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   (Breaking Bad default; Re:Zero tt5607616, One Piece tt0388629),
   `-transitionSlowMo` (4×), `-slowMo [speed]` (every animation, 0.1 by
   default, from the curtain's lift; timers keep real time), `-detailsHold`, `-holdMenuDemo`, `-browseDemo <person|genre|keyword|company|network> <tmdb id> <name>`,
-  `-welcomeKeyDemo`, `-homeFocusRow <n|last>`, `-cue.home.billboardAutoPage NO`,
+  `-welcomeKeyDemo`, `-homeFocusRow <n|last>`,
   `-playerDemo` (straight into the player on Apple's BipBop HLS; nothing
   saved or synced), `-playerDemoMKV` (an MKV sample), `-playerDemoFailover`
   (three dead links, then the stream), `-playerDemoDead` (dead links only).
@@ -878,11 +878,10 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   parts on different lengths out of step). Its trailer plays in the card,
   nothing moved or hidden. Select opens Details as a window growing out
   of the card (below), held the card's hold menu. No Play: Details is the
-  way to play. Pages by itself every 5 s (Auto-Advance), the same slide: a
-  press only restarts the 5 s, it stops at the last title for the visit,
-  any leave restarts the clock, a trailer pages at its end; never while
-  Details is up or opening (from the press, `DetailTransition.busy`): Back
-  finds the title it left; one that changed is a bug.
+  way to play. It never moves by itself: a trailer over, the card goes
+  back to its picture (Auto-Advance, the next title every 5 s and at a
+  trailer's end, was removed 2026-12-25: the next title peeks now, and
+  the biggest movement on the page came unasked).
   (Tried: one standing card with hidden focus cells, the next title
   dissolving in as it dipped, with progress dots: calm, but it had to
   copy every card behaviour (growth, press, hold, dip, tilt), and its
@@ -1636,7 +1635,7 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   (Rebuild on top, each row's reason, its titles' whys on its page);
   no full-screen panels (See Everything was).
   Home & Details is one card by how often each is changed: Trailers,
-  Auto-Advance, Hide Spoilers (Home's episode rows too), Hide Watched,
+  Hide Spoilers (Home's episode rows too), Hide Watched,
   Continue Watching Order, then Your Rows and For You (Your Taste, Why
   These Rows, Left Out and Rated) as rows opening pages
   (categories of their own were tried: they belong under Home; Your

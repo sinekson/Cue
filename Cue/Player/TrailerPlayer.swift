@@ -823,7 +823,7 @@ final class TrailerGate: ObservableObject {
 /// in its place, under the shade and text. Anything else — a press,
 /// focus off the buttons, leaving — fades it back out to the still; resting again,
 /// it goes on where it was (another title: from its start). Played to its
-/// end: back to the still, `endings` (the billboard moves on), and that
+/// end: back to the still, and that
 /// title's trailer doesn't play again this visit.
 @MainActor
 final class StageTrailer: ObservableObject {
@@ -841,8 +841,6 @@ final class StageTrailer: ObservableObject {
     /// card — `StagePictureView.attachTrailer`; Details': its card's).
     let surface = TrailerSurface()
     weak var stage: TrailerHost?
-    /// Played to their end: Home follows it, with its state of that moment.
-    @Published private(set) var endings = 0
 
     private var itemID: String?
     private var player: AVPlayer?
@@ -1162,7 +1160,6 @@ final class StageTrailer: ObservableObject {
                 if let id = self.itemID { self.ended.insert(id) }
                 self.full = false
                 self.release()
-                self.endings &+= 1
             }
         }
         readyObserver = item.observe(\.status) { [weak self] item, _ in

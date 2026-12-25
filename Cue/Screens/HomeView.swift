@@ -930,22 +930,13 @@ struct HomeUIKitView: View {
 
     /// Focus is on the billboard: which of its titles (nil: in the rows).
     @State private var billboard: FixedFocusBillboardPosition?
-    /// The billboard paging by itself: the next title, as a press would.
+    /// Back's way up to the billboard.
     @State private var billboardCommand: FixedFocusRowsCommand?
-    @AppStorage(BillboardAutoPage.key) private var autoPage = true
     @AppStorage(DetailHideSpoilers.key) private var hideSpoilers = false
     /// The billboard's trailer (Settings → Home & Details → Trailers).
     @StateObject private var trailer = StageTrailer()
     @EnvironmentObject private var homeSettings: HomeCatalogSettingsStore
     @ObservedObject private var trailerGate = TrailerGate.shared
-    /// Moves between the billboard's buttons (each fades the trailer out;
-    /// resting again brings it back).
-    /// Arrivals on the billboard (each starts the paging clock over).
-    @State private var autoPageVisit = 0
-    /// The last title has been reached on this visit to Home: paging by
-    /// itself is done (going back Left doesn't start it again). Reset when
-    /// Home is opened again, the app comes back, or the titles change.
-    @State private var autoPageDone = false
     @Environment(\.scenePhase) private var homeScenePhase
     /// How far below the billboard focus is (1: the first row below, whose
     /// strip of the billboard stays at the top).
@@ -955,12 +946,8 @@ struct HomeUIKitView: View {
     /// Bumped when the billboard title's record changes (`TitleRecords`):
     /// its text reads the record.
     @State private var billboardRecord = 0
-    /// Details (opened from the billboard) is taking / has taken over: the
-    /// billboard's own cues (hint, dots) are out.
-    /// Details is up over Home (the billboard doesn't page behind it).
+    /// Details is up over Home (the billboard's trailer rests).
     @ObservedObject private var detailsOpen = DetailsOpen.shared
-    @ObservedObject private var holdMenu = HoldMenu.shared
-    @ObservedObject private var topBar = TopBar.shared
     /// This tab's say in `BillboardSight`.
     @State private var sightKey = UUID()
     /// …and its picture has stepped closer (see `StagePictureView`).
@@ -1046,8 +1033,7 @@ struct HomeUIKitView: View {
                                if active { HomeBack.shared.depth = $0 }
                            },
                            hiddenTitleRowIDs: [featuredRowID],
-                           // The billboard paging by itself (Settings → Home &
-                           // Details → Auto-Advance), and Back's way up.
+                           // Back's way up.
                            command: billboardCommand,
                            // Its text on its pictures: each title one card.
                            // (The record's count read here: only in the
@@ -1057,11 +1043,6 @@ struct HomeUIKitView: View {
                                AnyView(billboardDetails($0, record: billboardRecord))
                            },
                            billboardTrailer: trailer) { item, position in
-                // Every arrival on the billboard (back from the top bar, on
-                // the same title too) starts its paging clock over.
-                if position != nil { autoPageVisit &+= 1 }
-                // At the last title: done for this visit (see `autoPageDone`).
-                if let position, position.index == position.count - 1 { autoPageDone = true }
                 if let position {
                     // Paging: the text comes in on its picture
                     // (`billboardPageText`; the neighbours' logos are
@@ -1539,26 +1520,6 @@ struct FixedFocusBillboardPosition: Equatable {
 }
 
 extension HomeUIKitView {
-    /// The billboard is paging by itself right now: the setting on, focus
-    /// on it (not Details, a menu, or the app in the background).
-    var autoPageRunning: Bool {
-        // (A trailer playing: it moves on at its end.)
-        autoPagePossible && !autoPageDone && !trailer.playing
-    }
-    /// The setting on, a title to go to, nothing over the billboard.
-    /// A trailer's end needs no more: it pages on after moves along the
-    /// buttons too (`autoPageDone`). Never while Details is up, or opening
-    /// (from the press: it's counted open only once pushed) — Back must
-    /// find the title it left.
-    var autoPagePossible: Bool {
-        guard let billboard else { return false }
-        // It stops at the last title (no wrap back to the first).
-        return autoPage && billboard.index < billboard.count - 1
-            && homeScenePhase == .active && active
-            && detailsOpen.depth == 0 && !detailsOpen.busy
-            && !trailerGate.coverUp && !trailerGate.playerUp
-            && !holdMenu.isOpen && !topBar.inBar
-    }
     /// A new episode's or season's pick: that season's trailer (TMDB's
     /// season airing then).
     private func trailerSeason(_ item: MetaItem) -> (season: Int?, aired: Date?) {
@@ -1578,8 +1539,8 @@ extension HomeUIKitView {
     }
     static var rigidBillboardTravel: CGFloat { 1080 - FixedFocusMetrics.aboveVisible }
 
-    /// What the billboard needs while its row draws it: its title's record,
-    /// paging by itself, its trailer.
+    /// What the billboard needs while its row draws it: its title's record
+    /// and its trailer.
     var billboardUpkeep: some View {
         Color.clear.frame(width: 0, height: 0)
         .ignoresSafeArea()
@@ -1592,9 +1553,7 @@ extension HomeUIKitView {
         }
         // A page opened with focus still in the top bar (Movies / Series on
         // their first visit): the billboard is what's there.
-        .onAppear { primeBillboard(); autoPageDone = false }
-        .onChange(of: active) { _, now in if now { autoPageDone = false } }
-        .onChange(of: homeScenePhase) { _, phase in if phase == .active { autoPageDone = false } }
+        .onAppear { primeBillboard() }
         // Whether this tab's billboard is on screen (or under Details): new
         // picks wait until it isn't.
         .onChange(of: active && (billboard != nil || detailsOpen.depth > 0), initial: true) { _, seen in
@@ -1602,20 +1561,9 @@ extension HomeUIKitView {
         }
         .onDisappear { BillboardSight.shared.set(false, for: sightKey) }
         .onReceive(NotificationCenter.default.publisher(for: TitleRecords.badgesSettled)) { _ in billboardRecord += 1 }
-        // THE BILLBOARD PAGING BY ITSELF: resting on it, the next title
-        // after `BillboardAutoPage.interval` (the current segment fills over
-        // it). Any press — a new title — starts it over; off the billboard,
-        // in Details or a menu, it waits.
-        .task(id: "\(billboard?.index ?? -1)|\(autoPageRunning)|\(autoPageVisit)") {
-            guard autoPageRunning, let position = billboard, position.count > 1 else { return }
-            try? await Task.sleep(for: .seconds(BillboardAutoPage.interval))
-            guard !Task.isCancelled, autoPageRunning, billboard == position else { return }
-            billboardCommand = FixedFocusRowsCommand(
-                action: .page(rowID: featuredRowID, index: position.index + 1))
-        }
         // THE TRAILER: resting on a title, it plays over its picture;
-        // another title, or off the buttons, fades it out. At its end, the billboard moves on (as by
-        // itself — `autoPageRunning`).
+        // another title, or off the buttons, fades it out. At its
+        // end, back to the picture.
         // (Idle ending — a press — rests again: `TrailerGate.idle`.)
         .onChange(of: "\(trailerTitle?.id ?? "")|\(homeSettings.heroTrailerSound)|\(trailerGate.idle)", initial: true) { _, _ in
             // Back from Details: its trailer playing on.
@@ -1638,13 +1586,7 @@ extension HomeUIKitView {
         .onAppear {
             trailer.reset()
         }
-        .onChange(of: trailer.endings) { _, _ in
-            guard autoPagePossible, let position = billboard else { return }
-            billboardCommand = FixedFocusRowsCommand(
-                action: .page(rowID: featuredRowID, index: position.index + 1))
-        }
         .onChange(of: rows.first(where: { $0.id == featuredRowID })?.items.map(\.id)) { _, _ in
-            autoPageDone = false
             primeBillboard()
             refreshBillboardItem()
         }
