@@ -248,7 +248,7 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   neighbours, then up again (shrinking below that was tried). Animate transforms and
   opacity only.
 - **A press mid-animation** hurries motion, never waits: motion with a known
-  end finishes quickly (0.1 s), then the press acts on a settled screen; held,
+  end finishes quickly (0.1 s; the billboard's slide runs out), then the press acts on a settled screen; held,
   never blocked (a press that does nothing reads as missed). Over a load
   (pages, Details) presses are dropped until the page is whole. Long journeys
   (Back's scroll to the top) go at their own pace; a press in their first part
@@ -858,8 +858,10 @@ xcrun simctl launch --terminate-running-process 2DF61D5F-2062-4C19-A952-EB24AC6E
   peeking at the right; focus, growth, press, hold and tilt every card's
   own. No name, no dots, no buttons. Left/Right: the row slides, 0.8 s
   (`FixedFocusMotion.billboardSlide`: a move's 0.35 s was harsh on cards
-  this long); a press mid-slide lands it first, quickly, and a Select in
-  it waits for that (`beginSlide`, `endSlide`). Quick presses: the strip
+  this long); a slide is never hurried: Select in it waits for its end
+  (1.2 s at most, `isSliding`; finished in 0.1 or 0.3 s, its animations
+  replaced halfway, it shot across or wobbled), the press not shown on
+  the card meanwhile; Left/Right add their slide to it. Quick presses: the strip
   is widened for the slide so cards still seen keep their cells
   (`FixedFocusRowCell.keepCards`; one went blank mid-slide). Its shade
   the cards' bottom fade starting higher (`StageArt.cardShade`), black (in

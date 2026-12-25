@@ -1043,19 +1043,32 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
             }
         }
     }
-    /// The billboard's slide along its row, a move too: a Select in it is
-    /// held until it has landed, quickly (`hurryMoves`).
+    /// The billboard's slide along its row, a move too, but never hurried:
+    /// it runs to its end and what a press asked for waits (nearly a
+    /// screen's way: finished quickly it shot across, its animations
+    /// replaced halfway it wobbled).
     func beginSlide() -> Int {
         // A Select held for the slide before: focus has moved on, it's gone.
         heldSelect = nil
         lastMoveID += 1
         liveMoves.insert(lastMoveID)
+        slides.insert(lastMoveID)
         return lastMoveID
     }
     func endSlide(_ id: Int) {
+        slides.remove(id)
         guard endMove(id) else { return }
         runHeldSelect()
+        guard !isSliding else { return }
+        let waiting = afterSlide
+        afterSlide = []
+        waiting.forEach { $0() }
     }
+    /// The slides still running (two quick presses: two).
+    private var slides: Set<Int> = []
+    var isSliding: Bool { !slides.isEmpty }
+    /// What waits for the last one (`land`).
+    private var afterSlide: [() -> Void] = []
     /// False for a move already counted done (hurried).
     private func endMove(_ id: Int) -> Bool { liveMoves.remove(id) != nil }
     /// What focus can reach from here, decoded ahead at the size it shows
@@ -1173,6 +1186,11 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
         // Back's scroll isn't hurried: its end is waited for.
         if let rows = all.allObjects.first(where: { $0.backing && $0.view.window != nil }) {
             rows.afterBack.append { land(then: run) }
+            return
+        }
+        // Nor the billboard's slide.
+        if let rows = all.allObjects.first(where: { $0.isSliding && $0.view.window != nil }) {
+            rows.afterSlide.append { land(then: run) }
             return
         }
         for rows in all.allObjects where rows.isMoving && rows.view.window != nil {
@@ -1832,6 +1850,7 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
     private var heldSelect: (() -> Void)?
     /// At the latest (a move whose end never came).
     static let heldSelectLimit: Double = 1
+    private static let heldSlideLimit: Double = 2
 
     private func runHeldSelect() {
         guard settled, let run = heldSelect else { return }
@@ -1856,9 +1875,9 @@ final class FixedFocusRowsController: UIViewController, UICollectionViewDataSour
             heldSelectToken += 1
             let token = heldSelectToken
             heldSelect = { [weak self] in self?.perform(item, rowIndex: rowIndex) }
-            // The move finishing quickly.
-            if isMoving { hurryMoves { self.runHeldSelect() } }
-            DispatchQueue.main.asyncAfter(deadline: .now() + Self.heldSelectLimit) { [weak self] in
+            // The move finishing quickly (a slide goes on at its own pace).
+            if isMoving, !isSliding { hurryMoves { self.runHeldSelect() } }
+            DispatchQueue.main.asyncAfter(deadline: .now() + (isSliding ? Self.heldSlideLimit : Self.heldSelectLimit)) { [weak self] in
                 guard let self, self.heldSelectToken == token, let held = self.heldSelect else { return }
                 self.heldSelect = nil
                 held()

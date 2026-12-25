@@ -11,6 +11,8 @@ final class FixedFocusRowCell: UICollectionViewCell, UICollectionViewDataSource,
         guard let controller, controller.rows.indices.contains(rowIndex) else { return nil }
         return controller.rows[rowIndex]
     }
+    /// The billboard sliding along its row.
+    var isSliding: Bool { controller?.isSliding == true }
     private var selectedIndex: Int { row.flatMap { controller?.selected[$0.id] } ?? 0 }
     /// Focus kept at the first card's spot (`FixedFocusRows.anchoredRowIDs`).
     var isAnchored: Bool { row.map { controller?.anchoredRowIDs.contains($0.id) == true } ?? false }

@@ -940,6 +940,9 @@ final class FixedFocusShowcaseCell: UICollectionViewCell, FixedFocusDestinationI
 
     private func setPressed(_ pressed: Bool) {
         guard pressed != self.pressed else { return }
+        // The billboard's card growing as it slides in: a press doesn't
+        // show (its quick shrink over the slow growth bobbed), it only waits.
+        if pressed, rowCell?.isSliding == true { return }
         self.pressed = pressed
         UIView.animate(withDuration: pressed ? 0.12 : 0.2, delay: 0,
                        options: [.curveEaseOut, .beginFromCurrentState, .allowUserInteraction]) {
