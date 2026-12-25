@@ -155,8 +155,12 @@ final class HoldMenu: NSObject, UIGestureRecognizerDelegate, ObservableObject {
             var responder: UIResponder? = focused
             while let current = responder {
                 if let provider = current as? HoldMenuProviding {
-                    // The nearest provider decides (nil: no menu here).
-                    return provider.holdMenu(for: focused)
+                    // The nearest provider decides; none of its cards: the
+                    // focused SwiftUI view's own (Details' Play is a UIKit
+                    // view inside the rows, `TiltPillButton`: the rows' nil
+                    // swallowed its hold).
+                    if let request = provider.holdMenu(for: focused) { return request }
+                    break
                 }
                 responder = current.next
             }
