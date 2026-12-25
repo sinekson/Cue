@@ -435,7 +435,7 @@ final class LaunchPreloader: ObservableObject {
             record(first)
             card(row, first)
         }
-        if let progress, let homeSettings {
+        if progress != nil, homeSettings != nil {
             jobs.append(.init(key: "stills", kind: "stills", lane: .data, band: .launch,
                               order: jobs.count, source: "launch") {
                 let watching = Array(await ContinueWatching.shared.current().prefix(6))

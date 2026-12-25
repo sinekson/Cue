@@ -198,7 +198,7 @@ extension PlayerController {
                     $0.audioLanguage = AudioLanguageMatch.language(code: track.language, label: track.name)
                 }
                 Task {
-                    try? await engine.selectAudioTrack(index: track.id)
+                    engine.selectAudioTrack(index: track.id)
                     self.autoSubtitles(engine, replacing: true)
                 }
             }

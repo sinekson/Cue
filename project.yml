@@ -66,11 +66,9 @@ targets:
         UILaunchScreen:
           UIImageName: LaunchScreen
           UIImageRespectsSafeAreaInsets: false
-        # Picture in Picture keeps rendering while the app is not frontmost, and
-        # AVKit refuses to start PiP at all without the audio background mode.
+        # Sound keeps its session as the app leaves the screen.
         UIBackgroundModes:
           - audio
-        # Plus Jakarta Sans — bundled for the Stremio theme's chrome typography.
         # Deep links: cue:// (open a title) + stremio:// (install an addon).
         CFBundleURLTypes:
           - CFBundleURLName: app.cue.deeplink
@@ -78,9 +76,8 @@ targets:
               - cue
               - stremio
           # Install-unique callback scheme (the bundle id). `cue` is
-          # claimed by every sideload of this app on the box, so Infuse's
-          # x-success and the Top Shelf deep links used to land in whichever
-          # one tvOS preferred. AppCallbackScheme reads this back at runtime;
+          # claimed by every sideload of this app on the box, so the Top
+          # Shelf's links could land in whichever one tvOS preferred. AppCallbackScheme reads this back at runtime;
           # DeepLinkService accepts it alongside `cue`.
           - CFBundleURLName: app.cue.callback
             CFBundleURLSchemes:
@@ -104,9 +101,6 @@ targets:
         # Pre-release until 1.0 (after the playback rework).
         MARKETING_VERSION: "0.9"
         CURRENT_PROJECT_VERSION: "1"
-        # The sanitize script below writes into the built .app, so user
-        # script sandboxing must be off or the phase is denied file access.
-        ENABLE_USER_SCRIPT_SANDBOXING: false
         ASSETCATALOG_COMPILER_APPICON_NAME: "App Icon & Top Shelf Image"
         # ─── TOP SHELF (2 of 3) ─── App group entitlement, shared with the
         # extension. Both sides must name the SAME group or the container
