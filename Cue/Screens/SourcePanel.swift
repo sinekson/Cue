@@ -223,34 +223,15 @@ struct PlayStageView<Sources: View>: View {
                     .frame(width: shown.width, height: shown.height)
                     .offset(x: shown.minX - card.minX, y: shown.minY - card.minY)
                 // The card's bottom fade, over the card (not the picture).
-                LinearGradient(stops: Self.shade, startPoint: .top, endPoint: .bottom)
-                    .frame(width: card.width, height: card.height)
+                LinearGradient(stops: StageArt.gradient, startPoint: .top, endPoint: .bottom)
+                    .frame(width: card.width, height: StageArt.cardFade)
+                    .offset(y: card.height - StageArt.cardFade)
             }
         }
         .frame(width: card.width, height: card.height, alignment: .topLeading)
         .clipped()
         .offset(x: card.minX, y: card.minY)
     }
-
-    /// Details' card shade (`StageArt.cardShade`'s stops, eased between),
-    /// as a gradient so it goes with the card's foot.
-    private static var shade: [Gradient.Stop] { StageShade.stops }
-}
-
-/// Details' card shade as gradient stops (`PlayStageView`).
-private enum StageShade {
-    static let stops: [Gradient.Stop] = {
-        let stops: [(CGFloat, CGFloat)] = [(0.3, 0), (0.55, 0.3), (0.8, 0.65), (1, 0.85)]
-        var out = [Gradient.Stop(color: .clear, location: 0)]
-        for (a, b) in zip(stops, stops.dropFirst()) {
-            for i in 0...6 {
-                let t = CGFloat(i) / 6
-                let eased = t * t * (3 - 2 * t)
-                out.append(.init(color: .black.opacity(a.1 + (b.1 - a.1) * eased), location: a.0 + (b.0 - a.0) * t))
-            }
-        }
-        return out
-    }()
 }
 
 extension PlayStageView {

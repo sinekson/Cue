@@ -359,39 +359,56 @@ final class StagePictureView: UIView {
 /// the full-screen billboard's: disliked beside the card's).
 @MainActor
 enum StageArt {
-    /// HOME'S CARD's shade: the cards' bottom fade (`FixedFocusShade`'s
-    /// curve, starting higher: the billboard's text is taller than a
-    /// card's), over the card's height; no left fade. A column of the
-    /// screen's height, stretched across.
+    /// A card's shade: the cards' bottom fade (`FixedFocusShade`'s curve,
+    /// starting higher: the billboard's text is taller than a card's), no
+    /// left fade. Always `cardFade` tall from the card's foot, so the same
+    /// picture is as dark on Home's card and in Details (over each one's
+    /// own height, Details' taller picture was darker in its middle). A
+    /// column of the screen's height, stretched across.
     static func cardShade(_ card: CGRect) -> UIImage {
-        let key = "\(card.minY)-\(card.maxY)"
+        let key = "\(card.maxY)"
         if let made = cardShades[key] { return made }
-        let made = bottomFade(over: card.minY...card.maxY, stops: cardStops)
+        let made = bottomFade(over: (card.maxY - cardFade)...card.maxY)
         cardShades[key] = made
         return made
     }
+    /// For the text at the foot, the same size on every card: a value of
+    /// its own, not a card's height.
+    static let cardFade: CGFloat = 800
+    /// Where `cardShade(drawn)` sits for a window at `card` on its way to or
+    /// from `drawn`: foot on foot, smaller only on cards shorter than the fade.
+    static func shadeFrame(_ drawn: CGRect, at card: CGRect) -> CGRect {
+        let scale = min(1, card.height / cardFade)
+        return CGRect(x: card.minX, y: card.maxY - drawn.maxY * scale,
+                      width: card.width, height: StagePictureView.pictureSize.height * scale)
+    }
     private static var cardShades: [String: UIImage] = [:]
     private static let cardStops: [(at: CGFloat, dark: CGFloat)] = [(0.3, 0), (0.55, 0.3), (0.8, 0.65), (1, 0.85)]
+    /// THE CURVE: how dark at this share of the fade, eased between the
+    /// stops.
+    private static func dark(_ share: CGFloat) -> CGFloat {
+        guard share > cardStops[0].at else { return cardStops[0].dark }
+        for (a, b) in zip(cardStops, cardStops.dropFirst()) where share <= b.at {
+            let t = (share - a.at) / (b.at - a.at)
+            let eased = t * t * (3 - 2 * t)
+            return a.dark + (b.dark - a.dark) * eased
+        }
+        return cardStops[cardStops.count - 1].dark
+    }
+    /// The same, for SwiftUI (`PlayStageView`), `cardFade` tall.
+    static let gradient: [Gradient.Stop] = (0...40).map {
+        let share = CGFloat($0) / 40
+        return Gradient.Stop(color: .black.opacity(dark(share)), location: share)
+    }
 
     /// DETAILS' shade (and the transition's): the card's bottom fade
     /// exactly, over the screen.
-    static let shade: UIImage = bottomFade(over: 0...StagePictureView.pictureSize.height, stops: cardStops)
+    static let shade: UIImage = bottomFade(over: 0...StagePictureView.pictureSize.height)
 
-    /// Black, darker down `span` (in the screen's points) by `stops`
-    /// (share of the span, darkness), eased between them; a column of the
-    /// screen's height, stretched across.
-    private static func bottomFade(over span: ClosedRange<CGFloat>,
-                                   stops: [(at: CGFloat, dark: CGFloat)]) -> UIImage {
+    /// Black, darker down `span` (in the screen's points) by the curve; a
+    /// column of the screen's height, stretched across.
+    private static func bottomFade(over span: ClosedRange<CGFloat>) -> UIImage {
         let h = Int(StagePictureView.pictureSize.height)
-        func dark(_ share: CGFloat) -> CGFloat {
-            guard share > stops[0].at else { return stops[0].dark }
-            for (a, b) in zip(stops, stops.dropFirst()) where share <= b.at {
-                let t = (share - a.at) / (b.at - a.at)
-                let eased = t * t * (3 - 2 * t)
-                return a.dark + (b.dark - a.dark) * eased
-            }
-            return stops[stops.count - 1].dark
-        }
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: 1, height: h),
                                                format: { let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f }())
         return renderer.image { context in

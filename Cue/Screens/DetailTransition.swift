@@ -470,9 +470,7 @@ final class DetailTransition {
             move(picture.layer, from: picture.frame,
                  to: end.offsetBy(dx: -into.card.minX, dy: -into.card.minY), time, shrinkCurve)
         }
-        let sx = into.card.width / target.width, sy = into.card.height / target.height
-        let shadeEnd = CGRect(x: -target.minX * sx, y: -target.minY * sy,
-                              width: screen.width * sx, height: screen.height * sy)
+        let shadeEnd = StageArt.shadeFrame(target, at: into.card).offsetBy(dx: -into.card.minX, dy: -into.card.minY)
         move(shade.layer, from: shade.frame, to: shadeEnd, time, shrinkCurve)
         let fade = CAKeyframeAnimation(keyPath: "opacity")
         fade.values = [1, 1, 0]
@@ -1051,13 +1049,11 @@ final class DetailTransitionOverlay {
             DetailTransition.animate(mask, "cornerRadius", from: Spotlight.cornerRadius, to: 0, duration, curve)
         }
         DetailTransition.move(picture.layer, from: grown.picture ?? framed, to: framed, duration, curve)
-        // The shade drawn for Details' card over the screen: scaled as the
-        // window is, so its fade sits on the card all the way.
+        // The shade drawn for Details' card over the screen: its foot on
+        // the window's all the way.
         shade.image = StageArt.cardShade(target)
-        let sx = grown.card.width / target.width, sy = grown.card.height / target.height
         let screen = DetailTransition.screen
-        let shadeStart = CGRect(x: grown.card.minX - target.minX * sx, y: grown.card.minY - target.minY * sy,
-                                width: screen.width * sx, height: screen.height * sy)
+        let shadeStart = StageArt.shadeFrame(target, at: grown.card)
         DetailTransition.set(shade.layer, "opacity", 1)
         DetailTransition.move(shade.layer, from: shadeStart, to: screen, duration, curve)
         edge.image = FixedFocusCardEdge.rim
